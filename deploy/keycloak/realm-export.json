@@ -32,7 +32,7 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "https://chat.example.com/* https://auth.example.com/*"
+        "post.logout.redirect.uris": "https://chat.example.com/*##https://auth.example.com/*"
       },
       "protocolMappers": [
         {
