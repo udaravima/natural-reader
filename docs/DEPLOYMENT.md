@@ -10,8 +10,8 @@ Worked example uses two hostnames:
 
 | Hostname | Serves | nginx sample |
 | --- | --- | --- |
-| `chat.example.com` | the built SPA **and** the `/v1/*` backend (one origin) | [`chat.example.com.sample`](chat.example.com.sample) |
-| `auth.example.com` | Keycloak (OIDC provider) | [`auth.example.com.sample`](auth.example.com.sample) |
+| `chat.example.com` | the built SPA **and** the `/v1/*` backend (one origin) | [`chat.example.com.sample`](sample_configs/chat.example.com.sample) |
+| `auth.example.com` | Keycloak (OIDC provider) | [`auth.example.com.sample`](sample_configs/auth.example.com.sample) |
 
 ## The one rule that dictates the topology: same origin
 
@@ -124,8 +124,10 @@ for a *fresh* database.
     -s 'webOrigins=["https://chat.example.com","http://localhost:8080"]'
   ```
 
-Keep the export in sync anyway (done already) so a rebuilt database starts
-correct — it's documentation, not the live config.
+The checked-in export lists only the `localhost` dev URIs (`:8080` and Vite's
+`:5173`), for sign-in and for after logout. A deployment adds its own public
+origin to its live realm this way; to have a rebuilt database start correct,
+add the same URIs to a private copy of the export, never to the checked-in one.
 
 **Same trap, different field — logout ("Invalid redirect uri" on
 `/protocol/openid-connect/logout`).** RP-initiated logout sends

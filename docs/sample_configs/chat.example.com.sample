@@ -1,7 +1,7 @@
 # Production nginx site for Natural Reader — serves the built SPA AND proxies the
 # backend on ONE origin (required for the OIDC session cookie; see DEPLOYMENT.md
 # § "same origin"). Keycloak lives on a separate origin — its companion vhost is
-# auth.example.com.sample. Full walkthrough + traps: ./DEPLOYMENT.md.
+# auth.example.com.sample. Full walkthrough + traps: ../DEPLOYMENT.md.
 
 server {
     listen 80;
