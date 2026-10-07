@@ -6,7 +6,7 @@
 # and cert paths, symlink into sites-enabled/, then `nginx -t && systemctl reload
 # nginx`. Nothing here edits system files for you.
 #
-# Full walkthrough + the traps: ./DEPLOYMENT.md.
+# Full walkthrough + the traps: ../DEPLOYMENT.md.
 #
 # PREREQUISITES — nginx alone does NOT make login work:
 #
@@ -25,7 +25,7 @@
 #   3. In the LIVE realm (not just realm-export.json — the import is skipped once
 #      the realm exists in Postgres), the `natural-reader` client's Valid Redirect
 #      URIs must include  https://chat.example.com/v1/auth/callback  and Web Origins
-#      https://chat.example.com.  See ./DEPLOYMENT.md § "The live realm ≠ the export".
+#      https://chat.example.com.  See ../DEPLOYMENT.md § "The live realm ≠ the export".
 
 server {
     listen 80;
