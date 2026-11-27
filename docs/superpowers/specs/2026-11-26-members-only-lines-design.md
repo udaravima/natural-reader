@@ -162,10 +162,13 @@ deployment's cost and plumbing. (My call.)
    is a member of the attached project (reader or above), and is within their
    budget. These run on **every** attempt (against a dummy when the id or PIN is
    wrong), so a right PIN can't be told apart by timing. A caller who keyed the
-   right PIN but fails a check hears the honest reason ("This line is for the
-   project's members." / "Your daily limit is used up.") and the call ends: they
-   proved who they are, so the reason leaks nothing to a stranger. It is not a
-   failed try: no lockout count, no inbox notice.
+   right PIN but fails a check hears the **same** mismatch line as everyone else:
+   telling them the reason would tell a stranger who guessed the PIN that the guess
+   was right, and that id and PIN would work on any line where the person is a
+   member. The real reason goes to the person's inbox instead, once per call ("A
+   call to <line> couldn't start: your daily limit is used up" / "…you aren't a
+   member of its project"), which also warns them if it wasn't them. It uses up one
+   of the call's 3 tries but is not a failure: no lockout count.
 6. `open_call` now runs, with the session **owned by the caller**, scoped to the
    project, with the attachment's profile, `channel = 'phone'`, and the call row's
    `caller_user_id` set. Then "Thank you. What would you like to know?" and the
@@ -185,11 +188,22 @@ matches.
 
 ### 5.3 Where the keys come from
 
-A `Digit` event from AudioSocket's `0x03` message is the source this step builds.
-If the owner's key test shows that no `0x03` arrives from a handset, a tone
-detector (Goertzel on the 8 kHz audio, producing the same `Digit` events) is a
-separate task added then. The keypad phase doesn't care which source a digit came
-from.
+Two sources, both built in this step, both producing the same `Digit` events:
+
+- AudioSocket's `0x03` message, for a PBX that turns key presses into events;
+- **a tone detector in the app** (Goertzel on the 8 kHz audio), for a PBX that
+  passes the beeps through as sound. The owner expects their PBX to be one of these,
+  and an open-source app shouldn't need every deployer to configure DTMF.
+
+The detector listens **only during the keypad phase** (and, later, while a
+`collect_digits` tool waits). During the conversation it is off, so voices, music
+or a TV can't be mistaken for keys there. It still needs the usual guards: both
+tones present, their loudness balance ("twist") within limits, other frequencies
+quiet, and a minimum duration, with one digit per press.
+
+The keypad phase doesn't care which source a digit came from. The PIN step is
+**not** a tool the model calls: it runs before the model is involved, so a PIN never
+reaches the model, its provider or a stored message.
 
 ### 5.4 Phone id and PIN
 
@@ -271,8 +285,7 @@ exactly as before. The admin then fills in the extension and adds managers.
   call it never touches the caller's chat; only the caller deletes that, from
   their history.
 - Deleting a line removes its call rows. A verified call's chat survives, still
-  marked as a phone call; its title was set at the start ("Phone call · <line
-  name>"), so the line's name stays readable.
+  marked as a phone call; its title was set at the start (`Phone call · <line name>`), so the line's name stays readable.
 - Deleting a caller's chat leaves the call row (its `session_id` goes NULL).
 
 ### 5.9 Who manages what, in detail
@@ -310,8 +323,7 @@ treat its logs as holding PINs.
 The prompt wording, the clip texts beyond those quoted, the Phone page's layout,
 where exactly the Phone section sits on the project's page, the test file split,
 and the task order (a natural split: lines as doors with managers and attachment;
-then phone id and PIN; then the keypad phase and verified calls; the tone detector
-only if needed).
+then phone id and PIN; then the keypad phase, the tone detector and verified calls).
 
 ## 8. Decided by the owner (2026-11-26, "go ahead with your recommendations")
 
@@ -323,5 +335,6 @@ only if needed).
    maintainers see the row (time, length, end reason, timings, caller's name), not
    the words.
 
-**Still open:** the key test. Press a key on the next call, from a handset and a
-softphone. It decides whether the tone detector is built.
+4. **The tone detector is built in this step** (2026-11-26: the owner expects
+   their PBX not to turn key presses into events). A key test on a real call, from
+   a handset and a softphone, still checks both sources before release.
