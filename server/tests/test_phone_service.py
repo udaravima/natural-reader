@@ -20,12 +20,11 @@ from pathlib import Path
 import httpx
 import numpy as np
 import pytest
-from psycopg import AsyncConnection
-from psycopg_pool import AsyncConnectionPool, PoolTimeout
+from psycopg_pool import PoolTimeout
 
 from server import db
 from server.auth.users import SEED_ADMIN_ID
-from server.chat import context as chat_context, orchestrator
+from server.chat import context as chat_context
 from server.llm import router as llm_router
 from server.llm.types import Finish, TextDelta, Usage
 from server.phone import audiosocket, service, store, vad, voice
@@ -40,7 +39,7 @@ from server.speech import service as speech_service
 from server.speech.base import EngineStatus, Transcript
 from server.tests import seed
 from server.tests.chat_harness import FakeRouter, reply
-from server.tests.dbutil import ADMIN_URL, apply_migrations, url_for
+from server.tests.phone_fixtures import pool, scratch_url   # noqa: F401  (fixtures)
 from server.tests.test_project_members import _p, _user
 
 VOICE = LineVoice("kokoro", "af_heart", None)
@@ -64,41 +63,7 @@ def clip_rows() -> list[Clip]:
     return rows + [Clip("filler", n, "filler", voice.voice_key(VOICE), tone(7 + n), at) for n in (0, 1)]
 
 
-# --- the database: a scratch one for this module, reached through a real pool ---
-
-@pytest.fixture(scope="module")
-def scratch_url():
-    name = f"nr_phone_svc_{secrets.token_hex(4)}"
-
-    async def admin(sql: str) -> None:
-        conn = await AsyncConnection.connect(ADMIN_URL, autocommit=True)
-        try:
-            await conn.execute(sql)
-        finally:
-            await conn.close()
-
-    asyncio.run(admin(f'CREATE DATABASE "{name}"'))
-    try:
-        asyncio.run(apply_migrations(url_for(name)))
-        yield url_for(name)
-    finally:
-        asyncio.run(admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-
-
-@pytest.fixture
-async def pool(scratch_url, monkeypatch):
-    """The app's own pool settings, published as the app's pool: the store, the chat store and the chat engine all
-    take their connections from it."""
-    pool = AsyncConnectionPool(scratch_url, min_size=1, max_size=8, open=False, configure=db._configure,
-                               kwargs=db.POOL_CONN_KWARGS)
-    await pool.open(wait=True, timeout=10)
-    monkeypatch.setattr(db, "_pool", pool)
-    try:
-        yield pool
-    finally:
-        await orchestrator.drain_background(timeout=5)
-        speech_service.reset_for_tests()
-        await pool.close()
+# --- the database: a scratch one for this module (server/tests/phone_fixtures.py), reached through a real pool ---
 
 
 async def make_line(pool, *, enabled=True, max_calls=2, daily_tokens=None, clips=True):
