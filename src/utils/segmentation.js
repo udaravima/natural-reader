@@ -3,6 +3,7 @@ import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { toString as mdastToString } from 'mdast-util-to-string';
 import { SENTENCES_PER_TEXT_PAGE } from '../constants';
+import { detectCallout } from './callouts';
 
 // Shared sentence segmentation: same rule for PDF and .txt so the TTS engine
 // receives a consistent textItems shape regardless of source.
@@ -58,6 +59,12 @@ export const segmentMarkdown = (rawText) => {
         const isCode = node.type === 'code';
         const plain = isCode ? '' : mdastToString(node);
         const sentences = isCode ? [] : splitSentences(plain);
+        // A callout is read with its title ("Warning: ..."), in place of the marker. Only the spoken sentence
+        // changes: `plain` (what chunks are built from) keeps the marker, so pages and chunks do not move.
+        const callout = node.type === 'blockquote' ? detectCallout(node) : null;
+        if (callout && sentences.length > 0) {
+            sentences[0] = sentences[0].replace(/^\[![a-z]+\]\s*/i, `${callout.title}: `);
+        }
         blocks.push({ raw, plain, sentences, type: node.type });
     }
     return blocks;

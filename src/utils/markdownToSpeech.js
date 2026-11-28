@@ -1,3 +1,5 @@
+import { CALLOUT_TITLES } from './callouts';
+
 // Extensions spoken with "dot" whatever their case (R15.1), after a stem of two characters or more (R15.5), so the
 // degrees B.Com and M.Com keep their full stop while ASP.NET is "ASP dot NET". Any other 2–5 character extension
 // counts only in lowercase, after any stem, so a missing space before a capital ("hours.The") stays a full stop.
@@ -10,6 +12,9 @@ const KNOWN_EXTENSIONS = new Set([
 // only start where a run of letters and digits starts: unanchored, it is retried from every letter of a long run,
 // which is quadratic (R15.5).
 const DOTTED = /(?<![\p{L}\p{N}])[\p{L}\p{N}]+(?:\.[\p{L}\p{N}]+)+/gu;
+
+// A callout's marker line: `> [!WARNING]` on its own. Python twin: _CALLOUT in server/phone/sentences.py.
+const CALLOUT_MARKER = /^(\s{0,3}>\s?)\[!(note|tip|important|warning|caution)\][ \t]*$/gim;
 
 const LONG_STEM = /^[\p{L}\p{N}]{2}/u;   // two characters or more: code points, as Python counts them
 
@@ -154,6 +159,8 @@ export function markdownToSpeech(md) {
     s = s.replace(/~~(.*?)~~/g, '$1');
     // Heading hashes → strip leading #s, append ":" so TTS pauses naturally
     s = s.replace(/^\s{0,3}(#{1,6})\s+(.+)$/gm, '$2:');
+    // Callout marker line ([!WARNING]) → its title, spoken like a heading. Before the quote marker is dropped.
+    s = s.replace(CALLOUT_MARKER, (_, quote, type) => `${quote}${CALLOUT_TITLES[type.toLowerCase()]}:`);
     // Blockquote markers
     s = s.replace(/^\s{0,3}>\s?/gm, '');
     // List bullets and numeric prefixes → drop marker, keep item text
