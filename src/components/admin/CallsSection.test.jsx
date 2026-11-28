@@ -64,6 +64,15 @@ describe('CallsSection', () => {
     expect(listCalls(apiFetchState())[0]).toBe('/v1/admin/phone/calls?limit=25');
   });
 
+  it('shows a verified call by its caller, with no transcript button', async () => {
+    setup({ pages: [{ calls: [row(1, { transcript: false, caller: { id: '3f1c2b9e-5d84-4c6a-9a51-0e7a6b1d2c11', name: 'Ana Perera' } })] }] });
+    mountIt();
+    const front = (await screen.findByText('Front desk')).closest('[data-call]');
+    expect(within(front).getByText('Ana Perera · verified')).toBeTruthy();
+    expect(within(front).getByText('Only Ana Perera can read this call, in their own chat history.')).toBeTruthy();
+    expect(within(front).queryByRole('button', { name: 'Transcript' })).toBeNull();
+  });
+
   it('pages with More, which asks for the cursor and then goes away on the last page', async () => {
     const state = setup({ pages: [{ calls: [row(2)], next: '1' }, { calls: [row(1)], next: null }] });
     mountIt();

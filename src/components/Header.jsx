@@ -51,6 +51,8 @@ export default function Header({
     // outside the reader (NarrationMiniPlayer).
     narration = null,
     onOpenSettings,
+    // The profile menu's "Phone lines" (shown to someone who manages a line).
+    onOpenPhoneLines,
     // The bell (useNotifications' {count, action, refresh}); null while nobody is signed in hides it.
     notifications = null,
     onOpenNotice,
@@ -177,7 +179,7 @@ export default function Header({
                 >
                     <SettingsIcon size={20} />
                 </button>
-                <ProfileMenu theme={theme} user={user} apiHost={apiHost} apiPort={apiPort} darkMode={darkMode} setDarkMode={setDarkMode} onOpenSettings={onOpenSettings} onLogout={onLogout} />
+                <ProfileMenu theme={theme} user={user} apiHost={apiHost} apiPort={apiPort} darkMode={darkMode} setDarkMode={setDarkMode} onOpenSettings={onOpenSettings} onOpenPhoneLines={onOpenPhoneLines} onLogout={onLogout} />
 
                 {/* Estimated Time */}
                 {inReader && hasDocument && calculateEstimatedTimeRemaining(playbackSpeed) && (

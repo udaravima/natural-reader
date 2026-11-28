@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within, fireEvent } from '@testing-library/react';
-import { CallTranscript, RefreshControl } from './PhoneCallParts';
+import { CallFacts, CallNote, CallTranscript, RefreshControl } from './PhoneCallParts';
 
 const theme = { bg: '', bgSecondary: '', border: '', text: '', textSecondary: '', textMuted: '' };
 const msg = (id, role, content) => ({ id, role, content, timestamp: 't', status: 'complete', finishReason: 'stop' });
@@ -129,5 +129,28 @@ describe('RefreshControl', () => {
     rerender(<RefreshControl onRefresh={onRefresh} busy={false} updatedAt={new Date('2026-11-24T20:00:07Z')} zone="Asia/Colombo" />);
     expect(screen.getByRole('button', { name: 'Refresh' }).disabled).toBe(false);
     expect(screen.getByText('Updated 01:30:07')).toBeTruthy();
+  });
+});
+
+describe('a verified call', () => {
+  const verified = {
+    id: 'c1', startedAt: '2026-11-21T14:02:00Z', endedAt: '2026-11-21T14:04:31Z', lengthS: 151, endReason: 'caller',
+    turns: 4, slowestFirstSoundS: 2.9, transcript: false, caller: { id: '3f1c2b9e-5d84-4c6a-9a51-0e7a6b1d2c11', name: 'Ana Perera' },
+  };
+
+  it('reads as its caller, verified, with the usual facts', () => {
+    render(<CallFacts call={verified} zone="UTC" />);
+    expect(screen.getByText('Ana Perera · verified')).toBeTruthy();
+    expect(screen.getByText('4 turns')).toBeTruthy();
+  });
+
+  it('says only the caller can read it, in their own chat history', () => {
+    render(<CallNote theme={theme} call={verified} />);
+    expect(screen.getByText('Only Ana Perera can read this call, in their own chat history.')).toBeTruthy();
+  });
+
+  it('has no note, and no verified mark, for an anonymous call', () => {
+    const { container } = render(<><CallFacts call={{ ...verified, caller: null }} zone="UTC" /><CallNote theme={theme} call={{ ...verified, caller: null }} /></>);
+    expect(container.textContent).not.toMatch(/verified|Only/);
   });
 });

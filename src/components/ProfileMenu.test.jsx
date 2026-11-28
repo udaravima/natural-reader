@@ -42,4 +42,16 @@ describe('ProfileMenu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /^profile$/i }));
     expect(onOpenSettings).toHaveBeenCalledWith('profile');
   });
+  it('offers Phone lines only to someone who manages a line', () => {
+    const onOpenPhoneLines = vi.fn();
+    const { unmount } = render(<ProfileMenu {...base({ onOpenPhoneLines })} />);
+    fireEvent.click(screen.getByRole('button', { name: /account|profile/i }));
+    expect(screen.queryByRole('menuitem', { name: 'Phone lines' })).toBeNull();
+    unmount();
+    render(<ProfileMenu {...base({ onOpenPhoneLines, user: { email: 'me@x.io', manages_lines: true } })} />);
+    fireEvent.click(screen.getByRole('button', { name: /account|profile/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Phone lines' }));
+    expect(onOpenPhoneLines).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();   // the menu closes
+  });
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { phoneApi } from '../../lib/phoneApi';
 import { usePolling } from '../../lib/usePolling';
-import { CallFacts, CallTranscript, RefreshControl } from './PhoneCallParts';
+import { CallFacts, CallNote, CallTranscript, RefreshControl } from './PhoneCallParts';
 
 /**
  * Admin console: Calls. Every phone line's calls in one list, newest first, 25 at a time, each with its transcript to
@@ -139,6 +139,7 @@ export function CallsSection({ theme, apiHost, apiPort, showToast, zone = 'UTC' 
               </button>
             )}
           </div>
+          <CallNote theme={theme} call={c} />
           {open?.id === c.id && <CallTranscript theme={theme} messages={open.messages} stats={open.stats} />}
         </div>
       ))}

@@ -97,3 +97,24 @@ describe('useKeyboardShortcuts inside a data-own-keys region', () => {
         expect(cb.handlePlayPause).toHaveBeenCalledTimes(1);
     });
 });
+
+// The reader's keys are inert in every other view: the Phone lines page (viewMode 'phone') has buttons Space presses,
+// and its Escape and Page keys mean nothing to a reader that is hidden.
+describe('useKeyboardShortcuts on the phone view', () => {
+    afterEach(() => { document.body.innerHTML = ''; });
+
+    it('Space, Escape and PageDown do not reach the reader', () => {
+        const cb = { handlePlayPause: vi.fn(), stopPlayback: vi.fn(), skipToNextSentence: vi.fn(),
+            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), setScale: vi.fn(), setDarkMode: vi.fn(),
+            setDistractionFree: vi.fn(), numPages: 3, viewMode: 'phone' };
+        renderHook(() => useKeyboardShortcuts(cb));
+        document.body.innerHTML = '<button id="b">Save line</button>';
+        const b = document.getElementById('b');
+        for (const key of [' ', 'Escape', 'PageDown']) {
+            b.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        }
+        expect(cb.handlePlayPause).not.toHaveBeenCalled();
+        expect(cb.stopPlayback).not.toHaveBeenCalled();
+        expect(cb.setCurrentPage).not.toHaveBeenCalled();
+    });
+});

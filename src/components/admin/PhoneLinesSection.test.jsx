@@ -17,8 +17,12 @@ const line = (over = {}) => ({
   model: 'ollama:llama3', voice: { engine: 'kokoro', voice: 'af_heart', accent: null }, language: 'en',
   greeting: "Hello, you've reached Front desk. I'm an automated assistant. How can I help?",
   maxCallS: 600, maxCalls: 2, dailyTokens: null, callsToday: 3, lastCallAt: '2026-11-21T14:02:00Z',
-  transcripts: 2, access: true, closedReason: null, snippet: SNIPPET, ...over,
+  transcripts: 2, access: 'anyone', projectAccess: true, extension: '810', managers: [], attachedBy: null, attachedAt: null,
+  closedReason: null, snippet: SNIPPET, ...over,
 });
+
+const ANA = '3f1c2b9e-5d84-4c6a-9a51-0e7a6b1d2c11';
+const BEN = '8a7d6e5f-4b3c-4d2e-8f1a-9b0c1d2e3f44';
 
 const call = (over = {}) => ({
   id: 'call-1', startedAt: '2026-11-21T14:02:00Z', endedAt: '2026-11-21T14:04:31Z', lengthS: 151, endReason: 'caller',
@@ -61,14 +65,16 @@ function mount({ lines = [line()], calls = [call()], status = { listening: true,
       const id = path.split('/').pop();
       const at = state.lines.findIndex((l) => l.id === id);
       state.lines[at] = { ...state.lines[at], ...(body.name && { name: body.name }), ...('enabled' in body && { enabled: body.enabled }),
-        ...(body.greeting && { greeting: body.greeting }), ...(body.voice && { voice: { accent: null, ...body.voice } }) };
+        ...(body.greeting && { greeting: body.greeting }), ...(body.voice && { voice: { accent: null, ...body.voice } }),
+        ...('extension' in body && { extension: body.extension }),
+        ...(body.managers && { managers: body.managers.map((id) => ({ id, name: id === ANA ? 'Ana Perera' : 'Ben Silva' })) }) };
       return json(200, state.lines[at]);
     }
     if (/\/access$/.test(path) && method === 'POST') {
       state.sent.push({ method, path });
       const id = path.split('/')[5];
       const at = state.lines.findIndex((l) => l.id === id);
-      state.lines[at] = { ...state.lines[at], access: true };
+      state.lines[at] = { ...state.lines[at], projectAccess: true };
       return json(200, state.lines[at]);
     }
     if (/^\/v1\/admin\/phone\/lines\/[^/]+$/.test(path) && method === 'DELETE') {
@@ -91,12 +97,8 @@ function mount({ lines = [line()], calls = [call()], status = { listening: true,
       state.calls = [];
       return json(200, { transcripts: 1 });
     }
-    if (path === '/v1/admin/assistant/profiles') {
-      return json(200, { profiles: [{ id: 'pr-1', name: 'The Librarian', enabled: true, isDefault: true }, { id: 'pr-2', name: 'Concierge', enabled: true, isDefault: false }] });
-    }
-    if (path === '/v1/projects') {
-      return json(200, [{ id: 'p-1', name: 'Product docs', my_role: 'owner' }, { id: 'p-2', name: 'Handbook', my_role: 'maintainer' },
-        { id: 'p-3', name: 'Not mine to give', my_role: 'reader' }]);
+    if (path.startsWith('/v1/users/lookup')) {
+      return json(200, [{ id: ANA, name: 'Ana Perera', username: 'ana', status: 'active' }, { id: BEN, name: 'Ben Silva', username: 'ben', status: 'active' }]);
     }
     if (path === '/v1/inference/models') {
       return json(200, { models: [{ id: 'ollama:llama3', name: 'Llama 3', local: true }, { id: 'ollama:gemma', name: 'Gemma', local: true }] });
@@ -139,25 +141,6 @@ describe('PhoneLinesSection', () => {
   it('says what to do when there are no lines yet', async () => {
     mount({ lines: [] });
     expect(await screen.findByText(/No phone lines yet/)).toBeTruthy();
-  });
-
-  it('shows the project warning once a project is picked', async () => {
-    mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'New line' }));
-    await screen.findByLabelText('Knows');
-    expect(screen.queryByText('Anyone who calls this line hears answers drawn from this project.')).toBeNull();
-    choose('Knows', 'p-2');
-    expect(screen.getByText('Anyone who calls this line hears answers drawn from this project.')).toBeTruthy();
-  });
-
-  it('offers only the projects the admin maintains, and the profiles and models the console has', async () => {
-    mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'New line' }));
-    const knows = await screen.findByLabelText('Knows');
-    await waitFor(() => expect(within(knows).getByRole('option', { name: 'Handbook' })).toBeTruthy());
-    expect(within(knows).queryByRole('option', { name: 'Not mine to give' })).toBeNull();
-    expect(within(screen.getByLabelText('Answers as')).getByRole('option', { name: 'Concierge' })).toBeTruthy();
-    await waitFor(() => expect(within(screen.getByLabelText('Model')).getByRole('option', { name: 'Gemma' })).toBeTruthy());
   });
 
   it('shows the snippet with the line id and the PBX address', async () => {
@@ -243,30 +226,84 @@ describe('PhoneLinesSection', () => {
     expect(welcome.value).toBe('Welcome to the spa.');
   });
 
-  it('creates a line (off), then lets the admin hear it and switch it on', async () => {
+  it('creates a line with an extension and managers, and no project picker', async () => {
     const { state } = mount();
-    URL.createObjectURL = vi.fn(() => 'blob:new');
-    URL.revokeObjectURL = vi.fn();
-    vi.stubGlobal('Audio', class { play() { return Promise.resolve(); } });
     fireEvent.click(await screen.findByRole('button', { name: 'New line' }));
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Spa' } });
-    choose('Knows', 'p-2');
+    expect(screen.queryByLabelText('Knows')).toBeNull();
+    expect(screen.queryByLabelText('Answers as')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Extension'), { target: { value: '810' } });
+    fireEvent.change(screen.getByLabelText('Find a manager'), { target: { value: 'ana' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Ana Perera/ }));
+    expect(screen.getByText('Ana Perera')).toBeTruthy();
     await waitFor(() => expect(within(screen.getByLabelText('Model')).getByRole('option', { name: 'Gemma' })).toBeTruthy());
     choose('Model', 'ollama:gemma');
     fireEvent.click(screen.getByRole('button', { name: 'Save line' }));
     await waitFor(() => expect(state.sent).toHaveLength(1));
     expect(state.sent[0].body).toMatchObject({
-      name: 'Spa', enabled: false, projectId: 'p-2', model: 'ollama:gemma', profileId: null,
+      name: 'Spa', enabled: false, extension: '810', managers: [ANA], model: 'ollama:gemma',
       voice: { engine: 'kokoro', voice: 'af_heart' }, maxCallS: 600, maxCalls: 2, dailyTokens: null,
       greeting: "Hello, you've reached Spa. I'm an automated assistant. How can I help?",
     });
-    // saved: now it can be heard, then switched on
+    expect(state.sent[0].body).not.toHaveProperty('projectId');
+    expect(state.sent[0].body).not.toHaveProperty('profileId');
+    // saved: now it can be heard, but it can't be switched on until a project is on it
     await waitFor(() => expect(screen.getByRole('button', { name: 'Hear the welcome' }).disabled).toBe(false));
-    fireEvent.click(screen.getByLabelText('Line is on'));
+    expect(screen.getByLabelText('Line is on').disabled).toBe(true);
+  });
+
+  it('sends the whole manager set when one is removed, and only that', async () => {
+    const { state } = mount({ lines: [line({ managers: [{ id: ANA, name: 'Ana Perera' }, { id: BEN, name: 'Ben Silva' }] })] });
+    await editFirst();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Ana Perera' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save line' }));
-    await waitFor(() => expect(state.sent).toHaveLength(2));
-    expect(state.sent[1]).toMatchObject({ method: 'PATCH', path: '/v1/admin/phone/lines/line-new', body: { enabled: true } });
-    expect(Object.keys(state.sent[1].body)).toEqual(['enabled']);
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+    expect(state.sent[0].body).toEqual({ managers: [BEN] });
+  });
+
+  it('says how a project gets on a line', async () => {
+    mount({ lines: [line({ project: null, projectAccess: null, profile: null, access: 'verified', enabled: false })] });
+    await editFirst();
+    expect(await screen.findByText("No project yet. A manager who maintains a project puts it on this line from the project's page.")).toBeTruthy();
+  });
+
+  it("shows an attached line's access and profile read-only", async () => {
+    mount({ lines: [line({ access: 'verified' })] });
+    await editFirst();
+    expect(await screen.findByText('Product docs · Verified users only · answers as The Librarian')).toBeTruthy();
+    expect(screen.queryByText('Anyone who calls this line hears answers drawn from this project.')).toBeNull();
+    cleanup();
+    mount({ lines: [line({ access: 'anyone', profile: null })] });
+    await editFirst();
+    expect(await screen.findByText('Product docs · Anyone may call · answers as Default profile')).toBeTruthy();
+    expect(screen.getByText('Anyone who calls this line hears answers drawn from this project.')).toBeTruthy();
+    expect(screen.queryByLabelText('Knows')).toBeNull();
+  });
+
+  it('names the extension clash', async () => {
+    mount({ extra: (path, opts) => (opts?.method === 'PATCH'
+      ? refuse(409, 'extension_taken', 'Extension 8101 is already another line\'s.') : undefined) });
+    await editFirst();
+    fireEvent.change(await screen.findByLabelText('Extension'), { target: { value: '8101' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save line' }));
+    expect((await screen.findByRole('alert')).textContent).toContain("Extension 8101 is already another line's.");
+  });
+
+  it('refuses an extension that is not digits before sending anything', async () => {
+    const { state } = mount();
+    await editFirst();
+    fireEvent.change(await screen.findByLabelText('Extension'), { target: { value: '81x' } });
+    expect(screen.getByText('Extension must be digits only, up to 15.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save line' }).disabled).toBe(true);
+    expect(state.sent).toEqual([]);
+  });
+
+  it('shows a verified call by its caller, with no transcript', async () => {
+    mount({ calls: [call({ transcript: false, caller: { id: ANA, name: 'Ana Perera' } })] });
+    await editFirst();
+    const row = (await screen.findByText('Ana Perera · verified')).closest('[data-call]');
+    expect(within(row).queryByRole('button', { name: 'Transcript' })).toBeNull();
+    expect(within(row).getByText('Only Ana Perera can read this call, in their own chat history.')).toBeTruthy();
   });
 
   it('keeps Kokoro\'s voices to the ones /voices gave, and shows Chirp\'s accent', async () => {
@@ -384,7 +421,7 @@ describe('PhoneLinesSection', () => {
   });
 
   it('offers to give access again only when the line has lost it', async () => {
-    const { state } = mount({ lines: [line({ access: false })] });
+    const { state } = mount({ lines: [line({ projectAccess: false })] });
     await editFirst();
     expect(await screen.findByText('No access to Product docs')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Give it access again' }));
@@ -394,21 +431,21 @@ describe('PhoneLinesSection', () => {
   });
 
   it('shows no access button when access is fine, or when the line has no project', async () => {
-    mount({ lines: [line({ project: null, access: null, enabled: false })] });
+    mount({ lines: [line({ project: null, projectAccess: null, enabled: false })] });
     await editFirst();
-    await screen.findByLabelText('Knows');
+    await screen.findByLabelText('Name');
     expect(screen.queryByRole('button', { name: 'Give it access again' })).toBeNull();
     expect(screen.queryByText(/No access to/)).toBeNull();
     cleanup();
     mount();   // access is fine
     await editFirst();
-    await screen.findByLabelText('Knows');
+    await screen.findByLabelText('Name');
     expect(screen.queryByRole('button', { name: 'Give it access again' })).toBeNull();
     expect(screen.queryByText(/No access to/)).toBeNull();
   });
 
   it('shows a refused restore in the API\'s words', async () => {
-    mount({ lines: [line({ access: false })],
+    mount({ lines: [line({ projectAccess: false })],
       extra: (path) => (path.endsWith('/access') ? refuse(403, 'insufficient_role', 'Only Maintainers or Owners can do that.') : undefined) });
     await editFirst();
     fireEvent.click(await screen.findByRole('button', { name: 'Give it access again' }));
@@ -433,8 +470,6 @@ describe('PhoneLinesSection', () => {
       ? json(200, { engines: [VOICES.engines[0]] }) : undefined) });
     await editFirst();
     await waitFor(() => expect(screen.getByLabelText('Model').value).toBe('ollama:gone'));
-    expect(screen.getByLabelText('Knows').value).toBe('p-9');
-    expect(screen.getByLabelText('Answers as').value).toBe('pr-9');
     expect(screen.getByLabelText('Voice engine').value).toBe('chirp');
     expect(screen.getByLabelText('Voice').value).toBe('Zephyr');
     expect(screen.getByLabelText('English accent').value).toBe('en-GB');
@@ -452,10 +487,10 @@ describe('PhoneLinesSection', () => {
   it('reads the line again on Edit, so the delete prompt and a lost access are current', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { state } = mount();
-    state.fresh = [line({ transcripts: 5, access: false })];   // changed since the list was read
+    state.fresh = [line({ transcripts: 5, projectAccess: false })];   // changed since the list was read
     await editFirst();
     expect(await screen.findByText('No access to Product docs')).toBeTruthy();
-    state.fresh = [line({ transcripts: 7, access: false })];   // and again before the question
+    state.fresh = [line({ transcripts: 7, projectAccess: false })];   // and again before the question
     fireEvent.click(screen.getByRole('button', { name: 'Delete line' }));
     await waitFor(() => expect(confirm).toHaveBeenCalledWith('Delete Front desk and its 7 call transcripts?'));
   });
@@ -575,21 +610,8 @@ describe('PhoneLinesSection', () => {
     expect(alert.textContent).not.toContain('Request failed');
   });
 
-  it('says who can restore access when the admin does not maintain the project, with no button', async () => {
-    mount({ lines: [line({ project: { id: 'p-3', name: 'Not mine to give' }, access: false })] });
-    await editFirst();
-    expect(await screen.findByText('Only a maintainer or owner of Not mine to give can give it access again.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Give it access again' })).toBeNull();
-  });
-
-  it('tells the admin which projects are listed', async () => {
-    mount();
-    await editFirst();
-    expect(await screen.findByText('Only projects you maintain or own are listed.')).toBeTruthy();
-  });
-
   it('reads Closed, not On, for a line the gate turns away, and lets it be switched off', async () => {
-    mount({ lines: [line({ project: null, access: null, closedReason: 'no_project' })] });
+    mount({ lines: [line({ project: null, projectAccess: null, closedReason: 'no_project' })] });
     const card = (await screen.findByText('Front desk')).closest('[data-line]');
     expect(within(card).getByText('Closed: no project')).toBeTruthy();
     expect(within(card).queryByText('On')).toBeNull();
@@ -683,18 +705,6 @@ describe('PhoneLinesSection', () => {
     expect(screen.queryByLabelText('Name')).toBeNull();
   });
 
-  it('does not claim only a maintainer can restore access until the projects have loaded', async () => {
-    let release;
-    const gate = new Promise((r) => { release = r; });
-    mount({ lines: [line({ project: { id: 'p-3', name: 'Not mine to give' }, access: false })],
-      extra: (path) => (path === '/v1/projects' ? gate.then(() => json(200, [{ id: 'p-1', name: 'Product docs', my_role: 'owner' }])) : undefined) });
-    await editFirst();
-    await screen.findByText('No access to Not mine to give');
-    expect(screen.queryByText(/Only a maintainer or owner of/)).toBeNull();
-    release();
-    expect(await screen.findByText('Only a maintainer or owner of Not mine to give can give it access again.')).toBeTruthy();
-  });
-
   it('never quotes seconds in a longest-call 422', async () => {
     mount({ extra: (path, opts) => (opts?.method === 'PATCH'
       ? json(422, { detail: [{ loc: ['body', 'maxCallS'], msg: 'Input should be less than or equal to 3600' }] }) : undefined) });
@@ -722,17 +732,18 @@ describe('PhoneLinesSection', () => {
   });
 
   it('reads Closed when the line is on but has lost access to its project', async () => {
-    mount({ lines: [line({ access: false, closedReason: 'no_access' })] });
+    mount({ lines: [line({ projectAccess: false, closedReason: 'no_access' })] });
     const card = (await screen.findByText('Front desk')).closest('[data-line]');
     expect(within(card).getByText('Closed: no access')).toBeTruthy();
   });
 
   it.each([
     [{ enabled: false, closedReason: 'off' }, 'Off'],
-    [{ closedReason: 'no_project', project: null, access: null }, 'Closed: no project'],
-    [{ closedReason: 'no_access', access: false }, 'Closed: no access'],
+    [{ closedReason: 'no_project', project: null, projectAccess: null }, 'Closed: no project'],
+    [{ closedReason: 'no_access', projectAccess: false }, 'Closed: no access'],
     [{ closedReason: 'budget' }, 'Closed: token budget used up'],
     [{ closedReason: 'model' }, 'Closed: model withdrawn'],
+    [{ closedReason: 'clips', access: 'verified' }, 'Closed: sign-in prompts not recorded'],
     [{ closedReason: null }, 'On'],
   ])('the card says why a line turns callers away: %j reads %s', async (over, words) => {
     mount({ lines: [line(over)] });
@@ -822,25 +833,12 @@ describe('PhoneLinesSection', () => {
     ]);
   });
 
-  it('says a switched-off profile answers as the default, in the list and the editor', async () => {
-    const off = { id: 'pr-3', name: 'Night desk', enabled: false };
-    mount({ lines: [line({ profile: off })], extra: (path) => (path === '/v1/admin/assistant/profiles'
-      ? json(200, { profiles: [{ id: 'pr-1', name: 'The Librarian', enabled: true, isDefault: true },
-        { id: 'pr-3', name: 'Night desk', enabled: false, isDefault: false }] }) : undefined) });
+  it('says a switched-off profile answers as the default, in the list and the attachment line', async () => {
+    mount({ lines: [line({ profile: { id: 'pr-3', name: 'Night desk', enabled: false } })] });
     const card = (await screen.findByText('Front desk')).closest('[data-line]');
     expect(within(card).getByText('Night desk (switched off: answers as the default profile) · Product docs')).toBeTruthy();
     await editFirst();
-    const picker = await screen.findByLabelText('Answers as');
-    await waitFor(() => expect(within(picker).getByRole('option', { name: 'Night desk (switched off: answers as the default profile)' })).toBeTruthy());
-    expect(picker.value).toBe('pr-3');
-  });
-
-  it('says a switched-off profile answers as the default even before the profiles have loaded', async () => {
-    mount({ lines: [line({ profile: { id: 'pr-3', name: 'Night desk', enabled: false } })],
-      extra: (path) => (path === '/v1/admin/assistant/profiles' ? json(500, {}) : undefined) });
-    await editFirst();
-    const picker = await screen.findByLabelText('Answers as');
-    expect(within(picker).getByRole('option', { name: 'Night desk (switched off: answers as the default profile)' })).toBeTruthy();
+    expect(await screen.findByText(/answers as Night desk \(switched off: answers as the default profile\)/)).toBeTruthy();
   });
 
   it('clears Opening and frees New line and Edit after an Edit read fails on the network', async () => {
@@ -863,34 +861,6 @@ describe('PhoneLinesSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save line' }));
     await waitFor(() => expect(state.sent).toHaveLength(1));
     expect(state.sent[0].body).toEqual({ name: 'Reception' });
-  });
-
-  it('loads Knows even when the engine names never answer', async () => {
-    mount({ extra: (path) => (path === '/v1/admin/chat-voice' ? new Promise(() => {}) : undefined) });
-    fireEvent.click(await screen.findByRole('button', { name: 'New line' }));
-    const knows = await screen.findByLabelText('Knows');
-    await waitFor(() => expect(within(knows).getByRole('option', { name: 'Handbook' })).toBeTruthy());
-    expect(within(screen.getByLabelText('Answers as')).getByRole('option', { name: 'Concierge' })).toBeTruthy();
-  });
-
-  it('loads Knows even when the voices fail', async () => {
-    mount({ extra: (path) => (path === '/v1/admin/phone/voices' ? Promise.reject(new TypeError('Failed to fetch')) : undefined) });
-    fireEvent.click(await screen.findByRole('button', { name: 'New line' }));
-    const knows = await screen.findByLabelText('Knows');
-    await waitFor(() => expect(within(knows).getByRole('option', { name: 'Handbook' })).toBeTruthy());
-  });
-
-  it('names a saved project this admin does not maintain as such under Knows', async () => {
-    const { state } = mount({ lines: [line({ project: { id: 'p-3', name: 'Not mine to give' } })] });
-    await editFirst();
-    const knows = await screen.findByLabelText('Knows');
-    await waitFor(() => expect(within(knows).getByRole('option', { name: "Not mine to give (you don't maintain it)" })).toBeTruthy());
-    expect(knows.value).toBe('p-3');
-    expect(within(knows).queryByRole('option', { name: /not offered now/ })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Reception' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save line' }));
-    await waitFor(() => expect(state.sent).toHaveLength(1));
-    expect(state.sent[0].body).toEqual({ name: 'Reception' });   // the project stays as it is
   });
 
   it('shows the card\'s last call and the calls list in the deployment\'s zone', async () => {

@@ -217,6 +217,22 @@ async def test_attach_needs_manager_and_maintainer(as_user, db_conn, world):
     assert (await as_user(world["m"]).get(f"{URL}/lines")).json()[0]["can"]["changeAttachment"] is True
 
 
+async def test_no_people_response_carries_the_dialplan_snippet(as_user, db_conn, world, renders):
+    """The snippet is the admin's plumbing: a manager's PATCH, a maintainer's PUT and DELETE of the attachment, and the
+    list all answer without it."""
+    line = await make_line(db_conn, world, managers=["m"], project=world["A"])
+    free = await make_line(db_conn, world, name="Free desk", managers=["m"])
+    assert "snippet" not in (await as_user(world["m"]).patch(f"{URL}/lines/{line.id}", json={"maxCalls": 3})).json()
+    body = {"projectId": world["A"], "profileId": None, "access": "verified"}
+    assert "snippet" not in (await as_user(world["p"]).put(f"{URL}/lines/{line.id}/attachment", json=body)).json()
+    assert "snippet" not in (await as_user(world["p"]).delete(f"{URL}/lines/{line.id}/attachment")).json()
+    await db_conn.execute("UPDATE project_members SET role = 'maintainer' WHERE project_id = %s AND user_id = %s",
+                          (world["A"], world["ids"]["m"]))
+    body["access"] = "anyone"
+    assert "snippet" not in (await as_user(world["m"]).put(f"{URL}/lines/{free.id}/attachment", json=body)).json()
+    assert all("snippet" not in v for v in (await as_user(world["m"]).get(f"{URL}/lines")).json())
+
+
 async def test_an_attach_to_a_project_i_cannot_see_is_404(as_user, db_conn, world):
     line = await make_line(db_conn, world, managers=["m"])
     body = {"projectId": world["B"], "profileId": None, "access": "anyone"}

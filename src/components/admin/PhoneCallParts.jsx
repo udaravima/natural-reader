@@ -1,10 +1,34 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatClock, formatMoment } from '../../lib/zoneFormat';
-import { END_REASONS, lengthText, plural } from '../../lib/phoneCalls';
+import { END_REASONS, WARNING, lengthText, plural, profileLabel } from '../../lib/phoneCalls';
 
 /**
- * What the two places that show phone calls share: the per-line list in a line's editor and the console's Calls
- * section. A call's facts in words, its transcript with the timings of each turn, and the Refresh control.
+ * What the phone screens share: the admin console's line editor and Calls section, and the line managers' Phone lines
+ * page. A call's facts in words, its transcript with the timings of each turn, the Refresh control, the line's calls
+ * list, "Hear the welcome" and the line's attachment in words. (Their constants and checks are in lib/phoneCalls.)
  */
+
+const ACCESS_WORDS = { anyone: 'Anyone may call', verified: 'Verified users only' };
+
+/** The project on a line, who may call it and who answers: read-only. A project gets on a line from its own page. */
+export function AttachmentLine({ theme, line }) {
+  if (!line.project) {
+    return (
+      <p className={`text-[10px] ${theme.textSecondary}`}>
+        No project yet. A manager who maintains a project puts it on this line from the project&apos;s page.
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className={`text-xs ${theme.text}`}>
+        {`${line.project.name} · ${ACCESS_WORDS[line.access] ?? line.access} · answers as ${line.profile?.name ? profileLabel(line.profile) : 'Default profile'}`}
+      </p>
+      {line.access === 'anyone' && <p className="text-[10px] text-amber-500">{WARNING}</p>}
+    </>
+  );
+}
+
 
 // A turn's error (server/phone/call.py: the stats entry's `error`), in words; any other code is a failed answer.
 // `hearing` (a clip the recognizer failed on) is no turn's error: that entry reads "Not heard".
@@ -151,6 +175,7 @@ export function RefreshControl({ onRefresh, busy, updatedAt, zone, theme }) {
 export function CallFacts({ call: c, zone }) {
   return (
     <>
+      {c.caller && <span className="font-bold">{`${c.caller.name || 'A member'} · verified`}</span>}
       <span>{formatMoment(c.startedAt, zone)}</span>
       {c.endedAt && <span>{lengthText(c.lengthS)}</span>}
       <span>{c.endedAt ? (END_REASONS[c.endReason] ?? c.endReason) : (c.inProgress === false ? 'never finished' : 'in progress')}</span>
@@ -158,5 +183,170 @@ export function CallFacts({ call: c, zone }) {
       {(c.endedAt || c.inProgress === false) && <span>{plural(c.turns, 'turn')}</span>}
       {c.slowestFirstSoundS != null && (c.endedAt || c.inProgress === false) && <span>{`slowest ${c.slowestFirstSoundS} s`}</span>}
     </>
+  );
+}
+
+/** What a verified call's row says in place of a transcript: its words are its caller's own chat, never the line's. */
+export function CallNote({ theme, call: c }) {
+  if (!c.caller) return null;
+  return (
+    <p className={`text-[10px] ${theme.textMuted}`}>
+      {`Only ${c.caller.name || 'the caller'} can read this call, in their own chat history.`}
+    </p>
+  );
+}
+
+/**
+ * "Hear the welcome": plays the saved welcome from the server (the clip as callers hear it). Only for a saved line
+ * whose welcome and voice are unchanged in the form, since the clip is what was saved (R12.5). `api.greeting(id)`
+ * resolves to the WAV Blob.
+ */
+export function HearWelcome({ api, lineId, ready, onError, theme }) {
+  const [loading, setLoading] = useState(false);
+  const playing = useRef(null);   // { audio, url } while a clip's object URL is alive
+
+  const release = useCallback(() => {
+    if (!playing.current) return;
+    playing.current.audio.pause?.();
+    URL.revokeObjectURL(playing.current.url);
+    playing.current = null;
+  }, []);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; release(); };
+  }, [release]);
+
+  const hear = async () => {
+    release();
+    setLoading(true);
+    try {
+      const clip = await api.greeting(lineId);
+      if (!mounted.current) return;   // the editor closed while the clip came: nothing is played, no URL is made
+      const url = URL.createObjectURL(clip);
+      const audio = new Audio(url);
+      const mine = { audio, url };
+      const done = () => { if (playing.current === mine) release(); };
+      audio.onended = done;
+      audio.onerror = done;
+      playing.current = mine;
+      await audio.play();
+    } catch (e) {
+      release();
+      if (mounted.current) onError?.(e?.message || "The welcome couldn't be played.", 5000);
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
+  };
+
+  return (
+    <span className="flex items-center gap-2">
+      <button type="button" onClick={hear} disabled={!ready || loading}
+        className={`min-h-11 md:min-h-0 px-2 py-1 text-xs rounded border ${theme.border} disabled:opacity-40`}>
+        Hear the welcome
+      </button>
+      {!ready && <span className={`text-[10px] ${theme.textSecondary}`}>Save to hear the new welcome.</span>}
+    </span>
+  );
+}
+
+/**
+ * The line's calls, newest first, each with its transcript to open (an anonymous call's) and a way to delete it.
+ * `api` has calls(lineId), call(id) and deleteCall(id): the admin's or the people's. `reloadKey` makes it read again.
+ */
+export function LineCalls({ theme, api, lineId, zone, showToast, reloadKey, onDeleted }) {
+  const [calls, setCalls] = useState(null);
+  const [failed, setFailed] = useState(null);
+  const [open, setOpen] = useState(null);   // { id, messages, stats } of the transcript on show
+  const [busyId, setBusyId] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState(null);
+
+  const load = useCallback(async () => {
+    try {
+      setCalls(await api.calls(lineId));
+      setFailed(null);
+      setUpdatedAt(new Date());
+    } catch (e) {
+      setFailed(e.message);
+    }
+  }, [api, lineId]);
+  useEffect(() => { load(); }, [load, reloadKey]);
+
+  const wanted = useRef(null);   // the transcript on show: a late answer for one that was closed is dropped
+  const openCall = async (id) => {
+    const full = await api.call(id);
+    if (wanted.current !== id) return;
+    setOpen({ id, messages: full.messages ?? [], stats: Array.isArray(full.stats) ? full.stats : [] });
+  };
+
+  // The button reads the list again, and the transcript on show: the owner expects both to move.
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await load();
+      if (open) await openCall(open.id).catch(() => {});
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const toggle = async (c) => {
+    if (open?.id === c.id || wanted.current === c.id) { wanted.current = null; setOpen(null); return; }
+    wanted.current = c.id;
+    setBusyId(c.id);
+    try {
+      await openCall(c.id);
+    } catch (e) {
+      if (wanted.current === c.id) wanted.current = null;   // so the next click retries, not closes
+      showToast?.(e.message, 5000);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const remove = async (c) => {
+    if (!window.confirm(c.transcript ? 'Delete this call and its transcript?' : 'Delete this call?')) return;
+    setBusyId(c.id);
+    try {
+      const { transcripts } = await api.deleteCall(c.id);
+      setCalls((all) => all.filter((x) => x.id !== c.id));
+      if (open?.id === c.id) { wanted.current = null; setOpen(null); }
+      onDeleted?.(transcripts ?? 0);
+      load();
+    } catch (e) {
+      showToast?.(e.message, 5000);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-3">
+        <span className={`text-xs font-bold ${theme.text}`}>Calls</span>
+        <RefreshControl onRefresh={refresh} busy={refreshing} updatedAt={updatedAt} zone={zone} theme={theme} />
+      </div>
+      <p className={`text-[10px] ${theme.textMuted}`}>Timings appear when the call ends.</p>
+      {failed && <p role="alert" className="text-xs text-red-500">Could not load the calls: {failed}</p>}
+      {calls?.length === 0 && <p className={`text-[10px] ${theme.textMuted}`}>No calls yet.</p>}
+      {calls?.map((c) => (
+        <div key={c.id} data-call={c.id} className={`flex flex-col gap-1 p-2 rounded border ${theme.border} text-xs`}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <CallFacts call={c} zone={zone} />
+            {c.transcript && (
+              <button type="button" onClick={() => toggle(c)} disabled={busyId === c.id} className="min-h-11 md:min-h-0 underline">
+                Transcript
+              </button>
+            )}
+            <button type="button" onClick={() => remove(c)} disabled={busyId === c.id} className="min-h-11 md:min-h-0 underline text-red-500">
+              Delete call
+            </button>
+          </div>
+          <CallNote theme={theme} call={c} />
+          {open?.id === c.id && <CallTranscript theme={theme} messages={open.messages} stats={open.stats} />}
+        </div>
+      ))}
+    </div>
   );
 }
