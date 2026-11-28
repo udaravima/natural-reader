@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeSlug from 'rehype-slug';
 import { ActiveBlockContext } from './markdown/ActiveBlockContext';
 import { makeCodeOverrides } from './markdown/codeOverrides';
+import { loadHighlighter } from './markdown/highlight';
 import { WorkspaceLink, WorkspaceImage } from './WorkspaceLink';
 
 // Builds the react-markdown component set. Called once per darkMode/pageData
@@ -141,6 +142,8 @@ export default function MarkdownPageRenderer({
     scale,
     effectiveIsMobile,
 }) {
+    // Fetch the code-colouring chunk once this surface is on screen (idempotent).
+    useEffect(() => { loadHighlighter(); }, []);
     const fontSize = Math.round(15 * scale);
     const activeBlock = pageData?.paragraphMap?.[currentSentenceIndex] ?? -1;
     const containerRef = useRef(null);

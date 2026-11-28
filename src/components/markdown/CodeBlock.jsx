@@ -1,14 +1,10 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeBlockContext } from './CodeBlockContext';
 import { copyText } from './copyText';
-
-const LABELS = {
-  js: 'JavaScript', javascript: 'JavaScript', jsx: 'JSX', ts: 'TypeScript', typescript: 'TypeScript', tsx: 'TSX',
-  py: 'Python', python: 'Python', sh: 'Shell', bash: 'Bash', zsh: 'Zsh', shell: 'Shell', json: 'JSON',
-  yaml: 'YAML', yml: 'YAML', html: 'HTML', css: 'CSS', sql: 'SQL', md: 'Markdown', markdown: 'Markdown',
-  diff: 'Diff', mermaid: 'Mermaid', cpp: 'C++', csharp: 'C#', cs: 'C#', go: 'Go', rs: 'Rust', rust: 'Rust',
-};
-const labelFor = (lang) => LABELS[lang] || lang.charAt(0).toUpperCase() + lang.slice(1);
+import { displayName, highlightToElements, loadHighlighter, useHighlighterReady } from './highlight';
+import { paletteVars } from './codePalette';
+import DiffView from './DiffView';
+import './code.css';
 
 // Per-surface sizing, close to what each surface used before.
 const SURFACE = {
@@ -25,6 +21,14 @@ export default function CodeBlock({ language, code, darkMode, surface, wrapperPr
   const codeRef = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   const s = SURFACE[surface] || SURFACE.reader;
+  const isDiff = language === 'diff' || language === 'patch';
+  const ready = useHighlighterReady();
+  useEffect(() => { if (!isDiff) loadHighlighter(); }, [isDiff]);
+  // Memoised per block: a streaming reply re-colours only the block that grew.
+  const coloured = useMemo(
+    () => (isDiff || !ready ? null : highlightToElements(code, language)),
+    [isDiff, ready, code, language],
+  );
 
   const onCopy = async () => {
     const result = await copyText(code, codeRef.current);
@@ -33,23 +37,26 @@ export default function CodeBlock({ language, code, darkMode, surface, wrapperPr
     timer.current = setTimeout(() => setState('idle'), 2000);
   };
   const copyLabel = state === 'copied' ? 'Copied' : state === 'manual' ? 'Press Ctrl+C' : 'Copy';
-  const bg = darkMode ? 'bg-slate-800/80 text-slate-100' : 'bg-slate-900/90 text-slate-100';
 
   return (
-    <div {...wrapperProps} className={`${s.margin} rounded-lg overflow-hidden ${bg}`}>
-      <div className="flex items-center justify-between px-3 pt-1.5 text-xs text-slate-300">
-        {language ? <span data-code-label>{labelFor(language)}</span> : <span />}
+    <div {...wrapperProps} className={`${s.margin} rounded-lg overflow-hidden code-block`} style={paletteVars(darkMode)}>
+      <div className="flex items-center justify-between px-3 pt-1.5 text-xs opacity-80">
+        {language ? <span data-code-label>{displayName(language)}</span> : <span />}
         <button
           type="button"
           onClick={onCopy}
           aria-label="Copy code"
-          className="px-1.5 py-0.5 rounded hover:bg-white/10"
+          className="px-1.5 py-0.5 rounded hover:bg-slate-500/20"
         >
           {copyLabel}
         </button>
       </div>
       <pre className={`p-3 overflow-x-auto font-mono ${s.text}`}>
-        <code ref={codeRef} className="font-mono">{code}</code>
+        {isDiff ? (
+          <DiffView code={code} codeRef={codeRef} />
+        ) : (
+          <code ref={codeRef} className="font-mono">{coloured ?? code}</code>
+        )}
       </pre>
     </div>
   );

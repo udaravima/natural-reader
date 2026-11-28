@@ -50,6 +50,7 @@ import {
 } from "../utils/attachment";
 import { heldBySwitch } from "../utils/heldBySwitch";
 import { makeCodeOverrides } from "./markdown/codeOverrides";
+import { loadHighlighter } from "./markdown/highlight";
 import {
   TEXT_FILE_MAX_BYTES,
   TEXT_MESSAGE_MAX_BYTES,
@@ -1075,6 +1076,7 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
   // one remounts the whole reply, on every streaming token. So it depends on
   // the cited documents' ids and names only; the click handler, which the
   // parent may recreate each render, is read through a ref.
+  useEffect(() => { loadHighlighter(); }, []);
   const citeDocId = citeDoc?.docId;
   const citeDocName = citeDoc?.docName;
   // The names arrive as a new array whenever the reply's notes change; what

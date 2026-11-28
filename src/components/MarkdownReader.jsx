@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { apiFetch } from '../utils/apiFetch';
 import { buildApiUrl } from '../utils/url';
 import { makeCodeOverrides } from './markdown/codeOverrides';
+import { loadHighlighter } from './markdown/highlight';
 
 /**
  * Render docling-converted Markdown for a document, organized by page.
@@ -25,6 +26,8 @@ export default function MarkdownReader({
     scale,
     effectiveIsMobile,
 }) {
+    // Fetch the code-colouring chunk once this surface is on screen (idempotent).
+    useEffect(() => { loadHighlighter(); }, []);
     const [loading, setLoading] = useState(true);
     const [pages, setPages] = useState([]); // [{ page, markdown }]
     const [error, setError] = useState(null);
