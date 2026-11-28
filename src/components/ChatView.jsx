@@ -49,6 +49,7 @@ import {
   utf8Bytes,
 } from "../utils/attachment";
 import { heldBySwitch } from "../utils/heldBySwitch";
+import { makeCodeOverrides } from "./markdown/codeOverrides";
 import {
   TEXT_FILE_MAX_BYTES,
   TEXT_MESSAGE_MAX_BYTES,
@@ -1069,7 +1070,7 @@ const PLAIN_PLUGINS = [remarkGfm];
 
 const NO_NAMES = [];
 
-function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames = NO_NAMES, onOpenCitation }) {
+export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames = NO_NAMES, onOpenCitation }) {
   // The renderer set below must stay the same object across renders — a new
   // one remounts the whole reply, on every streaming token. So it depends on
   // the cited documents' ids and names only; the click handler, which the
@@ -1134,23 +1135,7 @@ function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames = NO_N
           </button>
         );
       },
-      code: ({ inline, children }) =>
-        inline ? (
-          <code
-            className={`px-1 py-0.5 rounded text-xs font-mono ${darkMode ? "bg-slate-700/60" : "bg-slate-200"}`}
-          >
-            {children}
-          </code>
-        ) : (
-          <code className="font-mono text-xs">{children}</code>
-        ),
-      pre: ({ children }) => (
-        <pre
-          className={`my-2 p-3 rounded-lg overflow-x-auto text-xs ${darkMode ? "bg-slate-800/80 text-slate-100" : "bg-slate-900/90 text-slate-100"}`}
-        >
-          {children}
-        </pre>
-      ),
+      ...makeCodeOverrides({ surface: "chat", darkMode }),
       ul: ({ children }) => (
         <ul className="list-disc pl-5 my-1 text-sm leading-relaxed">
           {children}
