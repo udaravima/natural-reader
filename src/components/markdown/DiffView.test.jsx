@@ -18,4 +18,10 @@ describe('DiffView', () => {
     expect(rows.map((r) => r.dataset.diff)).toEqual(['hunk', 'del', 'add', 'ctx']);
     expect(rows.map((r) => r.textContent).join('\n')).toBe(code);
   });
+  it('wraps rows in a box at least as wide as the widest row', () => {
+    const { container } = render(<DiffView code="+a" darkMode={false} />);
+    const box = container.querySelector('code');
+    expect(box.style.display).toBe('inline-block');
+    expect(box.style.minWidth).toBe('100%');
+  });
 });
