@@ -22,11 +22,12 @@ export default function CodeBlock({ language, code, darkMode, surface, wrapperPr
   useContext(CodeBlockContext);
   const [state, setState] = useState('idle');
   const timer = useRef(null);
+  const codeRef = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   const s = SURFACE[surface] || SURFACE.reader;
 
   const onCopy = async () => {
-    const result = await copyText(code);
+    const result = await copyText(code, codeRef.current);
     setState(result);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setState('idle'), 2000);
@@ -48,7 +49,7 @@ export default function CodeBlock({ language, code, darkMode, surface, wrapperPr
         </button>
       </div>
       <pre className={`p-3 overflow-x-auto font-mono ${s.text}`}>
-        <code className="font-mono">{code}</code>
+        <code ref={codeRef} className="font-mono">{code}</code>
       </pre>
     </div>
   );
