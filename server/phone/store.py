@@ -127,6 +127,26 @@ async def list_lines(conn) -> list[Line]:
     return [_line(r) for r in await cur.fetchall()]
 
 
+async def visible_lines(conn, user_id: str, is_admin: bool) -> list[Line]:
+    """The lines a person sees on the people's page: the ones they manage (an admin manages every line, spec 5.9) and
+    the ones attached to a project they maintain or own (spec 5.6)."""
+    cur = await conn.execute(
+        _LINE_SQL + " WHERE %s OR EXISTS (SELECT 1 FROM phone_line_managers m WHERE m.line_id = l.id "
+        "AND m.user_id = %s) OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = l.project_id "
+        "AND pm.user_id = %s AND pm.role IN ('maintainer', 'owner')) ORDER BY l.created_at, l.id",
+        (is_admin, user_id, user_id))
+    return [_line(r) for r in await cur.fetchall()]
+
+
+async def manages_any_line(conn, user_id: str, is_admin: bool) -> bool:
+    """Whether the person has a Phone lines page to show: they are a manager of some line, or an admin and there is a
+    line to manage."""
+    cur = await conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM phone_line_managers WHERE user_id = %s) "
+        "OR (%s AND EXISTS (SELECT 1 FROM phone_lines))", (user_id, is_admin))
+    return (await cur.fetchone())[0]
+
+
 async def open_line_models(conn) -> list[str]:
     """The model ids of the lines a call could reach now, each once, in order: switched on, with a project the line's
     user is still a member of (the gate's own first checks, so a line the gate would close holds no model in memory).
@@ -355,6 +375,12 @@ async def load_clips(conn, line_id: str) -> list[Clip]:
     return [Clip(k, o, t, vk, bytes(p), at) for k, o, t, vk, p, at in await cur.fetchall()]
 
 
+async def clip_kinds(conn, line_id: str) -> set[str]:
+    """The kinds of clip the line has recorded."""
+    cur = await conn.execute("SELECT DISTINCT kind FROM phone_line_clips WHERE line_id = %s", (line_id,))
+    return {row[0] for row in await cur.fetchall()}
+
+
 async def clips_stamp(conn, line_id: str) -> datetime | None:
     """The newest rendered_at among the line's clips; None when it has none (the ClipCache's change check)."""
     cur = await conn.execute("SELECT max(rendered_at) FROM phone_line_clips WHERE line_id = %s", (line_id,))
@@ -420,8 +446,9 @@ async def close_stale_calls(conn, older_than_s: int) -> int:
 
 # An open call older than its line's longest call plus this was left by a crash: it is not in progress any more (R11.2).
 LIVE_GRACE_S = 60
+_LIVE_SQL = "c.ended_at IS NULL AND c.started_at > now() - (l.max_call_s + %s) * interval '1 second'"
 _CALL_COLS = ("c.id, c.line_id, c.session_id, c.started_at, c.ended_at, c.end_reason, c.turns, c.stats, "
-              "(c.ended_at IS NULL AND c.started_at > now() - (l.max_call_s + %s) * interval '1 second'), "
+              f"({_LIVE_SQL}), "
               f"c.project_id, c.caller_user_id, {people.person_cols('cu')}")
 _CALL_FROM = ("FROM phone_calls c JOIN phone_lines l ON l.id = c.line_id "
               "LEFT JOIN users cu ON cu.id = c.caller_user_id")
@@ -435,10 +462,26 @@ def _call(row) -> dict:
             "caller": people.person_from(row[11:17], False)}
 
 
-async def list_calls(conn, line_id: str, limit: int = 50) -> list[dict]:
+async def live_call_exists(conn, *, line_id: str | None = None, call_id: str | None = None) -> bool:
+    """Whether a call is in progress on the line, or this call is: open, and younger than its line's longest call plus
+    LIVE_GRACE_S (an older one was left by a crash). The one definition every live-call guard uses (R11.2)."""
+    column, key = ("c.line_id", line_id) if line_id is not None else ("c.id", call_id)
     cur = await conn.execute(
-        f"SELECT {_CALL_COLS} {_CALL_FROM} WHERE c.line_id = %s ORDER BY c.started_at DESC, c.id LIMIT %s",
-        (LIVE_GRACE_S, line_id, limit))
+        f"SELECT 1 FROM phone_calls c JOIN phone_lines l ON l.id = c.line_id WHERE {column} = %s AND {_LIVE_SQL} "
+        "LIMIT 1", (key, LIVE_GRACE_S))
+    return await cur.fetchone() is not None
+
+
+async def list_calls(conn, line_id: str, limit: int = 50, project_ids: list[str] | None = None) -> list[dict]:
+    """The line's calls, newest first. `project_ids`, when given, keeps only the calls made on one of those
+    projects (a maintainer who doesn't manage the line sees only their own projects' calls)."""
+    where, params = "c.line_id = %s", [LIVE_GRACE_S, line_id]
+    if project_ids is not None:
+        where += " AND c.project_id = ANY(%s::uuid[])"
+        params.append(project_ids)
+    cur = await conn.execute(
+        f"SELECT {_CALL_COLS} {_CALL_FROM} WHERE {where} ORDER BY c.started_at DESC, c.id LIMIT %s",
+        (*params, limit))
     return [_call(r) for r in await cur.fetchall()]
 
 

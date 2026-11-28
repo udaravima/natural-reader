@@ -12,6 +12,7 @@ from server.phone import store
 from server.phone.store import Clip, LineVoice
 from server.routers.phone_admin import SNIPPET_EXTEN
 from server.tests import seed
+from server.tests.phone_fixtures import seed_verified_call
 from server.tests.test_project_members import _p, _user
 
 pytestmark = pytest.mark.asyncio
@@ -266,6 +267,43 @@ async def test_list_calls_newest_first_and_limited(db_conn, world):
     assert await store.get_call(db_conn, "nope") is None
 
 
+async def test_list_calls_keeps_only_the_asked_projects(db_conn, world):
+    line = await _line(db_conn, world)
+    here = await store.record_refused_call(db_conn, line, "busy")
+    await store.detach(db_conn, world["owner"], line.id)
+    await store.attach(db_conn, world["owner"], line.id, project_id=world["other"], profile_id=None, access="anyone")
+    there = await store.record_refused_call(db_conn, await store.get_line(db_conn, line.id), "busy")
+    assert {c["id"] for c in await store.list_calls(db_conn, line.id)} == {here, there}
+    assert [c["id"] for c in await store.list_calls(db_conn, line.id, project_ids=[world["project"]])] == [here]
+    assert await store.list_calls(db_conn, line.id, project_ids=[]) == []
+
+
+async def test_live_call_exists_by_line_or_call(db_conn, world):
+    line = await _line(db_conn, world)
+    assert not await store.live_call_exists(db_conn, line_id=line.id)
+    call_id = await store.open_call(db_conn, line, session_id="s-live", now_ms=1)
+    assert await store.live_call_exists(db_conn, line_id=line.id)
+    assert await store.live_call_exists(db_conn, call_id=call_id)
+    await db_conn.execute("UPDATE phone_calls SET started_at = now() - interval '1 day' WHERE id = %s", (call_id,))
+    assert not await store.live_call_exists(db_conn, line_id=line.id)      # left by a crash: not live
+    await db_conn.execute("UPDATE phone_calls SET started_at = now(), ended_at = now() WHERE id = %s", (call_id,))
+    assert not await store.live_call_exists(db_conn, call_id=call_id)
+
+
+async def test_visible_lines_are_managed_or_on_my_maintained_projects(db_conn, world):
+    managed = await _line(db_conn, world, name="Managed", project_id=None)
+    on_project = await _line(db_conn, world, name="On project")
+    await store.set_managers(db_conn, world["admin"], managed.id, [world["reader"].user_id])
+    ids = lambda lines: {ln.id for ln in lines}   # noqa: E731
+    assert ids(await store.visible_lines(db_conn, world["owner"].user_id, False)) == {on_project.id}
+    assert ids(await store.visible_lines(db_conn, world["reader"].user_id, False)) == {managed.id}
+    assert ids(await store.visible_lines(db_conn, world["admin"].user_id, True)) == {managed.id, on_project.id}
+    assert ids(await store.visible_lines(db_conn, world["admin"].user_id, False)) == set()
+    assert await store.manages_any_line(db_conn, world["reader"].user_id, False)
+    assert not await store.manages_any_line(db_conn, world["owner"].user_id, False)
+    assert await store.manages_any_line(db_conn, world["admin"].user_id, True)
+
+
 async def test_delete_call_removes_its_chat_and_messages(db_conn, world):
     line = await _line(db_conn, world)
     call_id = await store.open_call(db_conn, line, session_id="gone", now_ms=1)
@@ -415,13 +453,9 @@ async def test_set_managers_replaces_the_set_and_names_them(db_conn, world):
 async def _verified_row(db_conn, world, line, *, chat="v-chat"):
     """A verified call as Task 10 will write it, seeded with raw SQL: the caller's own chat, and the row naming them."""
     caller = await _user(db_conn, "caller", first="Jane")
-    await db_conn.execute("INSERT INTO chat_sessions (id, title, user_id, channel) VALUES (%s, 'Phone call', %s, "
-                          "'phone')", (chat, caller))
-    await db_conn.execute("INSERT INTO chat_messages (id, session_id, role, content, timestamp, status) "
-                          "VALUES ('m-v1', %s, 'user', 'A private question', 1, 'complete')", (chat,))
-    cur = await db_conn.execute("INSERT INTO phone_calls (line_id, session_id, project_id, caller_user_id) "
-                                "VALUES (%s, %s, %s, %s) RETURNING id", (line.id, chat, line.project_id, caller))
-    return str((await cur.fetchone())[0]), caller
+    call_id = await seed_verified_call(db_conn, line_id=line.id, project_id=line.project_id, caller_id=caller,
+                                       chat=chat)
+    return call_id, caller
 
 
 async def test_a_verified_rows_words_stay_with_the_caller(db_conn, world):

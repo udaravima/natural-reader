@@ -63,3 +63,17 @@ def scratch_url():
 async def pool(scratch_url, monkeypatch):
     async with pool_on(scratch_url, monkeypatch) as pool:
         yield pool
+
+
+async def seed_verified_call(db_conn, *, line_id: str, project_id: str | None, caller_id: str,
+                             chat: str = "v-chat") -> str:
+    """A verified call as Task 10 will write it, seeded with raw SQL: the caller's own chat with one private
+    question in it, and the finished row naming them. Returns the call's id."""
+    await db_conn.execute("INSERT INTO chat_sessions (id, title, user_id, channel) VALUES (%s, 'Phone call', %s, "
+                          "'phone')", (chat, caller_id))
+    await db_conn.execute("INSERT INTO chat_messages (id, session_id, role, content, timestamp, status) "
+                          "VALUES ('m-v1', %s, 'user', 'A private question', 1, 'complete')", (chat,))
+    cur = await db_conn.execute(
+        "INSERT INTO phone_calls (line_id, session_id, project_id, caller_user_id, ended_at, end_reason, turns) "
+        "VALUES (%s, %s, %s, %s, now(), 'caller', 1) RETURNING id", (line_id, chat, project_id, caller_id))
+    return str((await cur.fetchone())[0])

@@ -45,7 +45,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/admin/phone", tags=["admin-phone"])
 
 SNIPPET_EXTEN = "810"     # the snippet's example extension: the console tells the admin to pick any free one
-LIVE_GRACE_S = store.LIVE_GRACE_S   # an open call older than its line's longest call plus this was left by a crash (R11.2)
 CALLS_MAX = 200           # calls listed at once
 # Kokoro reads a voice's text in the language its id's first letter names (tts_language), and a phase-1 line speaks
 # English (R11.11): only these Kokoro voices may be a line's. Phase 2's language menu widens this per line language.
@@ -71,28 +70,28 @@ def phone_conn() -> Callable[[], AbstractAsyncContextManager]:
     return lambda: get_pool().connection()
 
 
-def _refuse(status: int, reason: str, message: str):
+def refuse(status: int, reason: str, message: str):
     """The house refusal shape, with the code also as `reason` (the console's switch, as for R1.3's 409s)."""
     return refusal(status, reason, message, reason=reason)
 
 
 @contextlib.contextmanager
-def _store_errors():
+def store_errors():
     """R11.3: the store's LookupError is a 404 and its ValueError a 422; its ExtensionTaken, LineTaken and
     UnknownPerson are their own refusals (they are not ValueErrors). put_member's and require_project_role's
     HTTPExceptions pass through as they are."""
     try:
         yield
     except LookupError:
-        raise _refuse(404, "not_found", _NOT_FOUND) from None
+        raise refuse(404, "not_found", _NOT_FOUND) from None
     except store.ExtensionTaken as e:
-        raise _refuse(409, "extension_taken", f"Extension {e.extension} is already another line's.") from None
+        raise refuse(409, "extension_taken", f"Extension {e.extension} is already another line's.") from None
     except store.LineTaken:
-        raise _refuse(409, "line_taken", "This line already has another project. Detach it first.") from None
+        raise refuse(409, "line_taken", "This line already has another project. Detach it first.") from None
     except store.UnknownPerson:
-        raise _refuse(422, "unknown_person", "A manager must be an active person.") from None
+        raise refuse(422, "unknown_person", "A manager must be an active person.") from None
     except ValueError as e:
-        raise _refuse(422, "invalid_line", str(e)) from None
+        raise refuse(422, "invalid_line", str(e)) from None
 
 
 # ---------- what a body may say: migration 033's CHECKs, answered before the database would raise (R11.8) ----------
@@ -160,20 +159,22 @@ _STORE_FIELDS = {"name": "name", "enabled": "enabled", "extension": "extension",
                  "maxCalls": "max_calls", "dailyTokens": "daily_tokens"}
 
 
-def _line_voice(v: VoiceIn) -> LineVoice:
-    """Kokoro takes no accent: one sent along (a picker switching engines) is dropped, so it can't change the
-    clips' voice key."""
-    return LineVoice(v.engine, v.voice, v.accent if v.engine in chat_voice.GOOGLE_ENGINES else None)
+def _line_voice(v, engine: str | None = None) -> LineVoice:
+    """The body's voice as the line's. `engine` is the line's own, for a body that holds no engine (a manager's: the
+    engine stays the admin's). Kokoro takes no accent: one sent along (a picker switching engines) is dropped, so it
+    can't change the clips' voice key."""
+    engine = engine or v.engine
+    return LineVoice(engine, v.voice, v.accent if engine in chat_voice.GOOGLE_ENGINES else None)
 
 
-def _changes(body: LinePatch) -> dict[str, Any]:
+def changes_of(body: BaseModel, engine: str | None = None) -> dict[str, Any]:
     """The body as update_line's keywords: only what it holds. `language` is fixed in phase 1, so not passed, and
-    `managers` isn't a field of the line (the route sets them on their own)."""
+    `managers` isn't a field of the line (the route sets them on their own). Both routers' patch bodies use it."""
     out: dict[str, Any] = {}
     for key in body.model_fields_set - {"language", "managers"}:
         value = getattr(body, key)
         if key == "voice":
-            value = _line_voice(value)
+            value = _line_voice(value, engine)
         out[_STORE_FIELDS[key]] = value
     return out
 
@@ -198,12 +199,12 @@ def check_voice(v: LineVoice) -> None:
     accent one Google's voices take."""
     needs = chat_voice.needs(v.engine)
     if needs:
-        raise _refuse(422, "engine_not_configured",
+        raise refuse(422, "engine_not_configured",
                       f"{chat_voice.LABELS[v.engine]} isn't set up on this server: it needs {needs}.")
     if v.voice not in voices_of(v.engine):
-        raise _refuse(422, "unknown_voice", f"That isn't one of {chat_voice.LABELS[v.engine]}'s voices.")
+        raise refuse(422, "unknown_voice", f"That isn't one of {chat_voice.LABELS[v.engine]}'s voices.")
     if v.accent is not None and v.accent not in chat_voice.ACCENT_CODES:
-        raise _refuse(422, "unknown_accent", "That isn't one of the English accents Google's voices offer.")
+        raise refuse(422, "unknown_accent", "That isn't one of the English accents Google's voices offer.")
 
 
 @router.get("/voices")
@@ -359,7 +360,7 @@ async def line_view(conn, line: Line) -> dict:
 async def line_or_404(conn, line_id: str) -> Line:
     line = await store.get_line(conn, line_id)
     if line is None:
-        raise _refuse(404, "not_found", _NOT_FOUND)
+        raise refuse(404, "not_found", _NOT_FOUND)
     return line
 
 
@@ -383,7 +384,7 @@ async def _check_model(ms: model_settings.ModelsSettings, model_id: str) -> str:
     llm = get_router()
     why = await model_settings.model_refusal(ms, model_id, llm)
     if why is not None:
-        raise _refuse(422, "model_not_allowed", _MODEL_WORDS.get(why, _MODEL_WORDS["not_allowed"]))
+        raise refuse(422, "model_not_allowed", _MODEL_WORDS.get(why, _MODEL_WORDS["not_allowed"]))
     return llm.canonical_id(model_id)
 
 
@@ -395,23 +396,29 @@ async def render_or_502(line: Line) -> list[Clip]:
     except Exception as exc:  # noqa: BLE001 - any voice failure fails the save, and nothing is written
         logger.warning("phone line %s: its clips couldn't be made (%s)", line.id or "(new)", type(exc).__name__,
                        exc_info=not isinstance(exc, _VOICE_ERRORS))
-        raise _refuse(502, "voice_failed", str(exc) or f"The voice failed ({type(exc).__name__}).") from None
+        raise refuse(502, "voice_failed", str(exc) or f"The voice failed ({type(exc).__name__}).") from None
 
 
-async def _check_profile(conn, profile_id: str | None) -> None:
-    if profile_id is not None and await profile_library.get_profile(conn, profile_id) is None:
-        raise _refuse(422, "unknown_profile", "That assistant profile doesn't exist.")
+async def check_profile(conn, profile_id: str | None, current: str | None = None) -> None:
+    """A line's profile must exist and be switched on, or be none. Only a profile that is being changed is checked
+    (R18): re-saving the one the line already has passes after it was switched off (a call then answers as the
+    default profile; the console says so)."""
+    if profile_id is None or profile_id == current:
+        return
+    profile = await profile_library.get_profile(conn, profile_id)
+    if profile is None or not profile.enabled:
+        raise refuse(422, "unknown_profile", "That assistant profile doesn't exist or is switched off.")
 
 
-async def _require_greeting(conn, line_id: str) -> None:
+async def require_greeting(conn, line_id: str) -> None:
     """Spec §5.7: a line can't be switched on without its welcome recorded."""
     cur = await conn.execute("SELECT 1 FROM phone_line_clips WHERE line_id = %s AND kind = 'greeting'", (line_id,))
     if await cur.fetchone() is None:
-        raise _refuse(422, "no_greeting_clip", "This line's welcome hasn't been recorded yet: save it again first.")
+        raise refuse(422, "no_greeting_clip", "This line's welcome hasn't been recorded yet: save it again first.")
 
 
-def _no_project():
-    return _refuse(422, "no_project", "A line needs a project before it can be switched on.")
+def no_project():
+    return refuse(422, "no_project", "A line needs a project before it can be switched on.")
 
 
 @router.post("/lines", status_code=201)
@@ -422,7 +429,7 @@ async def create_line(body: LineIn, principal: deps.Principal = Depends(deps.req
     line_voice = _line_voice(body.voice)
     check_voice(line_voice)
     if body.enabled:          # a new line has no project yet: it is attached later, then switched on
-        raise _no_project()
+        raise no_project()
     async with open_conn() as conn:
         ms = await model_settings.settings_or_env(conn)
     model_id = await _check_model(ms, body.model)
@@ -431,7 +438,7 @@ async def create_line(body: LineIn, principal: deps.Principal = Depends(deps.req
                  max_call_s=body.maxCallS, max_calls=body.maxCalls, service_user_id="", daily_tokens=body.dailyTokens)
     rendered = await render_or_502(draft)
     async with open_conn() as conn:
-        with _store_errors():
+        with store_errors():
             async with conn.transaction():
                 line = await store.create_line(
                     conn, principal, name=body.name, model_id=model_id, voice=line_voice, greeting=body.greeting,
@@ -443,45 +450,52 @@ async def create_line(body: LineIn, principal: deps.Principal = Depends(deps.req
         return await line_view(conn, line)
 
 
-@router.patch("/lines/{line_id}")
-async def update_line(line_id: UUID, body: LinePatch, principal: deps.Principal = Depends(deps.require_admin),
-                      open_conn=Depends(phone_conn)):
-    """Edit a line. Its clips re-render first when the welcome or the voice changed. The model is checked when the
-    body names one, and whenever the line ends up on (R11.6): an off line whose model was withdrawn can still be
-    renamed or tidied. `managers` replaces the set. The project is not edited here."""
-    lid = str(line_id)
-    changes = _changes(body)
+async def save_line(open_conn, principal, line_id: str, changes: dict[str, Any], *,
+                    managers: list[UUID] | None = None) -> Line:
+    """Save a line's own settings, for both routers (R19). Its clips re-render first when the welcome or the voice
+    changed. The model is checked when `changes` names one, and whenever the line ends up on (R11.6): an off line
+    whose model was withdrawn can still be renamed or tidied. `managers`, when given, replaces the set. No connection
+    is held across the model check or the render. Who may call it is the caller's business."""
     if "voice" in changes:
         check_voice(changes["voice"])
     async with open_conn() as conn:
-        line = await line_or_404(conn, lid)
+        line = await line_or_404(conn, line_id)
         if changes.get("enabled") and line.project_id is None:
-            raise _no_project()
+            raise no_project()
         on_after = bool(changes.get("enabled", line.enabled)) and line.project_id is not None
         ms = await model_settings.settings_or_env(conn) if "model_id" in changes or on_after else None
     if ms is not None:
         model_id = await _check_model(ms, changes.get("model_id", line.model_id))
         if "model_id" in changes:
-            changes["model_id"] = model_id
+            changes = {**changes, "model_id": model_id}
     after = dataclasses.replace(line, greeting=changes.get("greeting", line.greeting),
                                 voice=changes.get("voice", line.voice))
     rendered = None
     if (after.greeting, after.voice) != (line.greeting, line.voice):
         rendered = await render_or_502(after)
     async with open_conn() as conn:
-        with _store_errors():
+        with store_errors():
             async with conn.transaction():
-                saved = await store.update_line(conn, principal, lid, **changes)
-                if body.managers is not None:
-                    await store.set_managers(conn, principal, lid, [str(m) for m in body.managers])
+                saved = await store.update_line(conn, principal, line_id, **changes)
+                if managers is not None:
+                    await store.set_managers(conn, principal, line_id, [str(m) for m in managers])
                 if rendered is not None:
                     if (saved.greeting, saved.voice) != (after.greeting, after.voice):
                         # another save changed the half this one didn't send while the clips were made
-                        raise _refuse(409, "line_changed",
-                                      "This line was changed by someone else meanwhile. Load it again and retry.")
-                    await store.save_clips(conn, lid, rendered)
+                        raise refuse(409, "line_changed",
+                                     "This line was changed by someone else meanwhile. Load it again and retry.")
+                    await store.save_clips(conn, line_id, rendered)
                 if saved.enabled and changes.get("enabled"):
-                    await _require_greeting(conn, lid)
+                    await require_greeting(conn, line_id)
+    return saved
+
+
+@router.patch("/lines/{line_id}")
+async def update_line(line_id: UUID, body: LinePatch, principal: deps.Principal = Depends(deps.require_admin),
+                      open_conn=Depends(phone_conn)):
+    """Edit a line (see save_line). `managers` replaces the set. The project is not edited here."""
+    saved = await save_line(open_conn, principal, str(line_id), changes_of(body), managers=body.managers)
+    async with open_conn() as conn:
         return await line_view(conn, saved)
 
 
@@ -491,21 +505,18 @@ async def restore_access(line_id: UUID, principal: deps.Principal = Depends(deps
     """Give the line back its reader membership of its project after a maintainer removed it (R11.4): a
     maintainer's or owner's act, never a side effect of another save."""
     async with open_conn() as conn:
-        with _store_errors():
+        with store_errors():
             try:
                 line = await store.restore_access(conn, principal, str(line_id))
             except ValueError:
-                raise _refuse(422, "no_project", "This line has no project to have access to.") from None
+                raise refuse(422, "no_project", "This line has no project to have access to.") from None
         return await line_view(conn, line)
 
 
 # ---------- deleting ----------
 
-def _in_progress():
-    return _refuse(409, "call_in_progress", "A call is in progress on this line. Try again when it has ended.")
-
-
-_LIVE = ("c.ended_at IS NULL AND c.started_at > now() - (l.max_call_s + %s) * interval '1 second'")
+def in_progress():
+    return refuse(409, "call_in_progress", "A call is in progress on this line. Try again when it has ended.")
 
 
 @router.delete("/lines/{line_id}")
@@ -515,15 +526,12 @@ async def delete_line(line_id: UUID, principal: deps.Principal = Depends(deps.re
     (R11.2). Returns how many transcripts went."""
     lid = str(line_id)
     async with open_conn() as conn:
-        with _store_errors():
+        with store_errors():
             async with conn.transaction():
                 # The row lock makes a call that is opening finish first, or wait and then fail its foreign key.
                 await conn.execute("SELECT 1 FROM phone_lines WHERE id = %s FOR UPDATE", (lid,))
-                cur = await conn.execute(
-                    f"SELECT 1 FROM phone_calls c JOIN phone_lines l ON l.id = c.line_id "
-                    f"WHERE c.line_id = %s AND {_LIVE} LIMIT 1", (lid, LIVE_GRACE_S))
-                if await cur.fetchone() is not None:
-                    raise _in_progress()
+                if await store.live_call_exists(conn, line_id=lid):
+                    raise in_progress()
                 transcripts = await store.delete_line(conn, principal, lid)
     return {"transcripts": transcripts}
 
@@ -540,17 +548,21 @@ def wav_of(pcm: bytes) -> bytes:
     return out.getvalue()
 
 
+async def greeting_response(conn, line_id: str) -> Response:
+    """The welcome as the caller hears it (8 kHz mono WAV), for "Hear the welcome". Never cached: a save re-records
+    it."""
+    rows = await store.load_clips(conn, line_id)
+    pcm = next((c.pcm for c in rows if c.kind == "greeting"), None)
+    if pcm is None:
+        raise refuse(404, "not_found", "This line has no recorded welcome.")
+    return Response(wav_of(pcm), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
 @router.get("/lines/{line_id}/clips/greeting")
 async def greeting_clip(line_id: UUID, _: deps.Principal = Depends(deps.require_admin),
                         open_conn=Depends(phone_conn)):
-    """The welcome as the caller hears it (8 kHz mono WAV), for "Hear the welcome". Never cached: a save
-    re-records it."""
     async with open_conn() as conn:
-        rows = await store.load_clips(conn, str(line_id))
-    pcm = next((c.pcm for c in rows if c.kind == "greeting"), None)
-    if pcm is None:
-        raise _refuse(404, "not_found", "This line has no recorded welcome.")
-    return Response(wav_of(pcm), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+        return await greeting_response(conn, str(line_id))
 
 
 # ---------- calls ----------
@@ -562,14 +574,17 @@ def _slowest_first_sound(stats: list) -> float | None:
     return round(max(waits), 2) if waits else None
 
 
-def call_view(call: dict) -> dict:
+def call_view(call: dict, *, words: bool = True) -> dict:
+    """A call's row. `words`: this viewer may read the call's words (spec 5.6), so `transcript` says whether there
+    are any to read (R17). The admin may; the people's router decides per viewer."""
     ended = call["ended_at"]
     return {"id": call["id"], "startedAt": call["started_at"], "endedAt": ended,
             "lengthS": round((ended - call["started_at"]).total_seconds(), 1) if ended else None,
             "endReason": call["end_reason"], "turns": call["turns"],
             "slowestFirstSoundS": _slowest_first_sound(call["stats"]),
             # a verified call's words are its caller's own chat: the line never shows them
-            "caller": call["caller"], "transcript": call["session_id"] is not None and call["caller"] is None,
+            "caller": call["caller"],
+            "transcript": words and call["session_id"] is not None and call["caller"] is None,
             "inProgress": call["in_progress"]}
 
 
@@ -592,11 +607,18 @@ async def list_all_calls(limit: int = Query(25, ge=1, le=CALLS_MAX), before: str
     if before is not None:
         cursor = store.decode_cursor(before)
         if cursor is None:
-            raise _refuse(422, "bad_cursor", "That page marker isn't one this list gave.")
+            raise refuse(422, "bad_cursor", "That page marker isn't one this list gave.")
     async with open_conn() as conn:
         rows, nxt = await store.list_all_calls(conn, limit, cursor)
     return {"calls": [{**call_view(c), "lineId": c["line_id"], "lineName": c["line_name"]} for c in rows],
             "next": nxt}
+
+
+def call_detail(call: dict, *, words: bool = True) -> dict:
+    """One call with its timings and, when the viewer may read them, its words, oldest message first."""
+    messages = [{"id": m["id"], "role": m["role"], "content": m["content"], "timestamp": m["timestamp"],
+                 "status": m["status"], "finishReason": m["finish_reason"]} for m in call["messages"]] if words else []
+    return {**call_view(call, words=words), "lineId": call["line_id"], "stats": call["stats"], "messages": messages}
 
 
 @router.get("/calls/{call_id}")
@@ -605,27 +627,29 @@ async def get_call(call_id: UUID, _: deps.Principal = Depends(deps.require_admin
     async with open_conn() as conn:
         call = await store.get_call(conn, str(call_id))
     if call is None:
-        raise _refuse(404, "not_found", _CALL_NOT_FOUND)
-    messages = [{"id": m["id"], "role": m["role"], "content": m["content"], "timestamp": m["timestamp"],
-                 "status": m["status"], "finishReason": m["finish_reason"]} for m in call["messages"]]
-    return {**call_view(call), "lineId": call["line_id"], "stats": call["stats"], "messages": messages}
+        raise refuse(404, "not_found", _CALL_NOT_FOUND)
+    return call_detail(call)
+
+
+async def remove_call(conn, call_id: str) -> dict:
+    """Delete one call, and an anonymous call's transcript. Refused while it is live (R11.2). Returns how many
+    transcripts went. Both routers' delete (who may is the caller's business)."""
+    async with conn.transaction():
+        cur = await conn.execute("SELECT session_id, caller_user_id FROM phone_calls WHERE id = %s FOR UPDATE",
+                                 (call_id,))
+        row = await cur.fetchone()
+        if row is None:
+            raise refuse(404, "not_found", _CALL_NOT_FOUND)
+        if await store.live_call_exists(conn, call_id=call_id):
+            raise in_progress()
+        await store.delete_call(conn, call_id)
+    session_id, caller_id = row
+    return {"transcripts": 1 if session_id and caller_id is None else 0}   # a verified call's chat is its caller's
 
 
 @router.delete("/calls/{call_id}")
 async def delete_call(call_id: UUID, _: deps.Principal = Depends(deps.require_admin),
                       open_conn=Depends(phone_conn)):
-    """Delete one call and its transcript. Refused while it is live (R11.2). Returns how many transcripts went."""
-    cid = str(call_id)
+    """Delete one call and its transcript."""
     async with open_conn() as conn:
-        async with conn.transaction():
-            cur = await conn.execute(
-                f"SELECT c.session_id, c.caller_user_id, {_LIVE} FROM phone_calls c JOIN phone_lines l ON l.id = c.line_id "
-                f"WHERE c.id = %s FOR UPDATE OF c", (LIVE_GRACE_S, cid))
-            row = await cur.fetchone()
-            if row is None:
-                raise _refuse(404, "not_found", _CALL_NOT_FOUND)
-            session_id, caller_id, live = row
-            if live:
-                raise _in_progress()
-            await store.delete_call(conn, cid)
-    return {"transcripts": 1 if session_id and caller_id is None else 0}   # a verified call's chat is its caller's
+        return await remove_call(conn, str(call_id))
