@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSlug from 'rehype-slug';
 import { ActiveBlockContext } from './markdown/ActiveBlockContext';
+import { makeCodeOverrides } from './markdown/codeOverrides';
 import { WorkspaceLink, WorkspaceImage } from './WorkspaceLink';
 
 // Builds the react-markdown component set. Called once per darkMode/pageData
@@ -51,6 +52,19 @@ function buildComponents(darkMode, pageData) {
         return Component;
     };
 
+    // Fenced blocks keep the block-index wrapper attribute the highlight and
+    // auto-scroll look up; the block itself is not highlighted.
+    const codeOverrides = makeCodeOverrides({
+        surface: 'reader',
+        darkMode,
+        preProps: (node) => {
+            const offset = node?.position?.start?.offset;
+            const i = findBlockIndex(offset);
+            const isTopLevel = i >= 0 && pageData.blockOffsets[i][0] === offset;
+            return { 'data-block-index': isTopLevel ? i : undefined };
+        },
+    });
+
     return {
         p: wrapBlock('p', 'my-2 leading-relaxed px-1'),
         h1: wrapBlock('h1', 'text-3xl font-bold mt-5 mb-3 px-1'),
@@ -65,23 +79,7 @@ function buildComponents(darkMode, pageData) {
         a: ({ children, href, ...props }) => (
             <WorkspaceLink {...props} href={href}>{children}</WorkspaceLink>
         ),
-        code: ({ inline, children, ...props }) => inline
-            ? <code {...props} className={`px-1 py-0.5 rounded text-[0.9em] font-mono ${darkMode ? 'bg-slate-700/60' : 'bg-slate-200'}`}>{children}</code>
-            : <code {...props} className="font-mono">{children}</code>,
-        pre: ({ children, node, ...props }) => {
-            const offset = node?.position?.start?.offset;
-            const i = findBlockIndex(offset);
-            const isTopLevel = i >= 0 && pageData.blockOffsets[i][0] === offset;
-            return (
-                <pre
-                    {...props}
-                    data-block-index={isTopLevel ? i : undefined}
-                    className={`my-3 p-3 rounded-lg overflow-x-auto text-sm font-mono ${darkMode ? 'bg-slate-800/80 text-slate-100' : 'bg-slate-900/90 text-slate-100'}`}
-                >
-                    {children}
-                </pre>
-            );
-        },
+        ...codeOverrides,
         blockquote: function Blockquote({ children, node, ...props }) {
             const activeBlock = useContext(ActiveBlockContext);
             const offset = node?.position?.start?.offset;

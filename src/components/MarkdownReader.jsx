@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { Loader2 } from 'lucide-react';
 import { apiFetch } from '../utils/apiFetch';
 import { buildApiUrl } from '../utils/url';
+import { makeCodeOverrides } from './markdown/codeOverrides';
 
 /**
  * Render docling-converted Markdown for a document, organized by page.
@@ -173,10 +174,6 @@ function splitMarkdownByPages(text) {
 }
 
 function buildMarkdownComponents(darkMode, imageSrc) {
-    const codeBlockClass = darkMode
-        ? 'bg-slate-800/80 text-slate-100'
-        : 'bg-slate-900/90 text-slate-100';
-    const codeInline = darkMode ? 'bg-slate-700/60' : 'bg-slate-200';
     return {
         p: (props) => <p {...props} className="my-2" />,
         h1: (props) => <h1 {...props} className="text-3xl font-bold mt-5 mb-3" />,
@@ -191,10 +188,7 @@ function buildMarkdownComponents(darkMode, imageSrc) {
                 {children}
             </a>
         ),
-        code: ({ inline, children, ...props }) => inline
-            ? <code {...props} className={`px-1 py-0.5 rounded text-[0.9em] font-mono ${codeInline}`}>{children}</code>
-            : <code {...props} className="font-mono">{children}</code>,
-        pre: (props) => <pre {...props} className={`my-3 p-3 rounded-lg overflow-x-auto text-sm font-mono ${codeBlockClass}`} />,
+        ...makeCodeOverrides({ surface: 'pdf', darkMode }),
         blockquote: (props) => (
             <blockquote {...props} className={`border-l-4 pl-4 my-3 italic ${darkMode ? 'border-slate-500 text-slate-300' : 'border-slate-400 text-slate-700'}`} />
         ),
