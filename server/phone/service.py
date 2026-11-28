@@ -793,7 +793,7 @@ class PhoneService:
         await self._say_and_hang_up(live, self._first(clips, clip))
         try:
             async with db.get_pool().connection(timeout=DB_WAIT_S) as conn:
-                await store.record_refused_call(conn, line.id, reason)
+                await store.record_refused_call(conn, line, reason)
         except Exception as exc:
             logger.warning("phone line %s: a refused call (%s) wasn't recorded (%s)", line.id, reason,
                            type(exc).__name__)

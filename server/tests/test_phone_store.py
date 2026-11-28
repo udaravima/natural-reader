@@ -10,6 +10,7 @@ from server.auth.authz import project_role
 from server.auth.users import get_user
 from server.phone import store
 from server.phone.store import Clip, LineVoice
+from server.routers.phone_admin import SNIPPET_EXTEN
 from server.tests import seed
 from server.tests.test_project_members import _p, _user
 
@@ -77,14 +78,14 @@ async def test_only_a_maintainer_can_attach_a_project(db_conn, world):
         await _nothing_left_behind(db_conn)
 
 
-async def test_a_non_member_admin_cannot_move_a_line_to_a_project(db_conn, world):
-    line = await _line(db_conn, world)
+async def test_a_non_member_admin_cannot_attach_a_project(db_conn, world):
+    line = await _line(db_conn, world, project_id=None)
     with pytest.raises(HTTPException) as e:
-        await store.update_line(db_conn, world["admin"], line.id, project_id=world["other"])
+        await store.attach(db_conn, world["admin"], line.id, project_id=world["other"], profile_id=None,
+                           access="anyone")
     assert e.value.status_code == 404
-    assert await project_role(db_conn, line.service_user_id, world["project"]) == "reader"
     assert await project_role(db_conn, line.service_user_id, world["other"]) is None
-    assert (await store.get_line(db_conn, line.id)).project_id == world["project"]
+    assert (await store.get_line(db_conn, line.id)).project_id is None
 
 
 async def test_an_admin_who_is_a_maintainer_can_attach_and_move(db_conn, world):
@@ -93,7 +94,9 @@ async def test_an_admin_who_is_a_maintainer_can_attach_and_move(db_conn, world):
     await seed.add_member(db_conn, world["other"], admin_id, "maintainer")
     line = await _line(db_conn, world | {"owner": world["admin"]})
     assert await project_role(db_conn, line.service_user_id, world["project"]) == "reader"
-    await store.update_line(db_conn, world["admin"], line.id, project_id=world["other"])
+    await store.detach(db_conn, world["admin"], line.id)
+    await store.attach(db_conn, world["admin"], line.id, project_id=world["other"], profile_id=None, access="anyone")
+    assert await project_role(db_conn, line.service_user_id, world["project"]) is None
     assert await project_role(db_conn, line.service_user_id, world["other"]) == "reader"
 
 
@@ -118,27 +121,29 @@ async def test_update_changes_fields_budget_and_renames_the_user(db_conn, world)
         await store.update_line(db_conn, world["owner"], line.id, language="si")
 
 
-async def test_changing_the_project_moves_the_membership(db_conn, world):
+async def test_detaching_then_attaching_moves_the_membership(db_conn, world):
     line = await _line(db_conn, world)
-    await store.update_line(db_conn, world["owner"], line.id, project_id=world["other"])
+    await store.detach(db_conn, world["owner"], line.id)
+    await store.attach(db_conn, world["owner"], line.id, project_id=world["other"], profile_id=None, access="anyone")
     assert await project_role(db_conn, line.service_user_id, world["project"]) is None
     assert await project_role(db_conn, line.service_user_id, world["other"]) == "reader"
     assert (await store.get_line(db_conn, line.id)).project_id == world["other"]
 
 
-async def test_a_non_maintainer_cannot_move_a_line_to_a_project_and_nothing_changes(db_conn, world):
+async def test_a_non_maintainer_cannot_attach_and_nothing_changes(db_conn, world):
     line = await _line(db_conn, world)
     with pytest.raises(HTTPException):
-        await store.update_line(db_conn, world["reader"], line.id, project_id=world["other"])
+        await store.attach(db_conn, world["reader"], line.id, project_id=world["project"], profile_id=None,
+                           access="verified")
     assert await project_role(db_conn, line.service_user_id, world["project"]) == "reader"
-    assert (await store.get_line(db_conn, line.id)).project_id == world["project"]
+    assert (await store.get_line(db_conn, line.id)).access == "anyone"
 
 
-async def test_clearing_the_project_removes_the_membership_and_switches_off(db_conn, world):
+async def test_detaching_removes_the_membership_and_switches_off(db_conn, world):
     line = await _line(db_conn, world)
     await store.update_line(db_conn, world["owner"], line.id, enabled=True)
     # a reader (no maintainer rights) may still shrink who can hear a project
-    new = await store.update_line(db_conn, world["reader"], line.id, project_id=None)
+    new = await store.detach(db_conn, world["reader"], line.id)
     assert (new.project_id, new.enabled) == (None, False)
     assert await project_role(db_conn, line.service_user_id, world["project"]) is None
 
@@ -171,6 +176,19 @@ async def test_clips_replace_the_whole_set_and_move_the_stamp(db_conn, world):
     loaded = await store.load_clips(db_conn, line.id)
     assert loaded == [_clip("greeting", at=t2)] and isinstance(loaded[0].pcm, bytes)
     assert await store.clips_stamp(db_conn, line.id) == t2
+
+
+async def test_open_call_marks_the_chat_phone(db_conn, world):
+    line = await _line(db_conn, world)
+    call_id = await store.open_call(db_conn, line, session_id="ph", now_ms=1)
+    assert await _count(db_conn, "SELECT channel FROM chat_sessions WHERE id = 'ph'") == "phone"
+    assert str(await _count(db_conn, "SELECT project_id FROM phone_calls WHERE id = %s", call_id)) == line.project_id
+
+
+async def test_a_refused_call_names_the_project_it_came_in_on(db_conn, world):
+    line = await _line(db_conn, world)
+    call_id = await store.record_refused_call(db_conn, line, "closed")
+    assert str(await _count(db_conn, "SELECT project_id FROM phone_calls WHERE id = %s", call_id)) == line.project_id
 
 
 async def test_open_call_writes_the_greeting_first(db_conn, world):
@@ -229,7 +247,7 @@ async def test_close_stale_calls_ends_only_old_open_calls(db_conn, world):
 
 async def test_a_refused_call_has_no_chat_and_ended_at_start(db_conn, world):
     line = await _line(db_conn, world)
-    call_id = await store.record_refused_call(db_conn, line.id, "busy")
+    call_id = await store.record_refused_call(db_conn, line, "busy")
     call = await store.get_call(db_conn, call_id)
     assert (call["session_id"], call["end_reason"], call["turns"], call["messages"]) == (None, "busy", 0, [])
     assert call["ended_at"] == call["started_at"]
@@ -279,3 +297,165 @@ async def test_open_line_models_are_the_models_a_call_could_reach(db_conn, world
     await on("ollama:project-gone", project=world["other"])
     await db_conn.execute("DELETE FROM projects WHERE id = %s", (world["other"],))
     assert await store.open_line_models(db_conn) == ["ollama:gemma4:e4b", "ollama:qwen3:8b"]
+
+
+# --- doors: attach, detach, extensions, managers (spec 5.5, 5.6) ---
+
+async def _door(db_conn, w, **kw):
+    return await _line(db_conn, w, project_id=None, **kw)
+
+
+async def _person(db_conn, sub, status="active"):
+    return await _user(db_conn, sub, status=status)
+
+
+async def test_a_new_line_is_a_door_with_defaults(db_conn, world):
+    line = await _door(db_conn, world)
+    assert (line.project_id, line.profile_id, line.extension, line.access, line.attached_by, line.attached_at) == (
+        None, None, None, "anyone", None, None)
+
+
+async def test_attach_needs_a_maintainer_even_for_an_admin(db_conn, world):
+    line = await _door(db_conn, world)
+    with pytest.raises(HTTPException) as e:
+        await store.attach(db_conn, world["admin"], line.id, project_id=world["project"], profile_id=None,
+                           access="verified")
+    assert e.value.status_code == 404
+    assert (await store.get_line(db_conn, line.id)).project_id is None
+
+
+async def test_attach_records_who_and_when_only_the_first_time(db_conn, world):
+    line = await _door(db_conn, world)
+    first = await store.attach(db_conn, world["owner"], line.id, project_id=world["project"], profile_id=None,
+                               access="verified")
+    assert (first.project_id, first.access, first.attached_by) == (world["project"], "verified",
+                                                                   world["owner"].user_id)
+    assert first.attached_at is not None
+    await seed.add_member(db_conn, world["project"], world["admin"].user_id, "maintainer")
+    again = await store.attach(db_conn, world["admin"], line.id, project_id=world["project"], profile_id=None,
+                               access="anyone")
+    assert again.access == "anyone"
+    assert (again.attached_by, again.attached_at) == (first.attached_by, first.attached_at)
+
+
+async def test_attach_refuses_a_line_on_another_project(db_conn, world):
+    line = await _line(db_conn, world)
+    with pytest.raises(store.LineTaken):
+        await store.attach(db_conn, world["owner"], line.id, project_id=world["other"], profile_id=None,
+                           access="anyone")
+    assert not issubclass(store.LineTaken, ValueError)
+    assert (await store.get_line(db_conn, line.id)).project_id == world["project"]
+
+
+async def test_attach_again_restores_a_removed_membership(db_conn, world):
+    line = await _line(db_conn, world)
+    await db_conn.execute("DELETE FROM project_members WHERE user_id = %s", (line.service_user_id,))
+    assert await project_role(db_conn, line.service_user_id, world["project"]) is None
+    await store.attach(db_conn, world["owner"], line.id, project_id=world["project"], profile_id=None,
+                       access="anyone")
+    assert await project_role(db_conn, line.service_user_id, world["project"]) == "reader"
+
+
+async def test_detach_switches_off_and_drops_the_membership(db_conn, world):
+    line = await _line(db_conn, world, access="verified")
+    await store.update_line(db_conn, world["owner"], line.id, enabled=True)
+    gone = await store.detach(db_conn, world["owner"], line.id)
+    assert (gone.project_id, gone.profile_id, gone.attached_by, gone.attached_at, gone.access, gone.enabled) == (
+        None, None, None, None, "anyone", False)
+    assert await project_role(db_conn, line.service_user_id, world["project"]) is None
+
+
+async def test_update_line_refuses_project_changes(db_conn, world):
+    line = await _line(db_conn, world)
+    for field in ("project_id", "profile_id", "access"):
+        with pytest.raises(TypeError):
+            await store.update_line(db_conn, world["owner"], line.id, **{field: None})
+
+
+async def test_an_extension_is_unique_and_can_be_cleared(db_conn, world):
+    a = await _door(db_conn, world, extension=SNIPPET_EXTEN)
+    b = await _door(db_conn, world, name="Second")
+    with pytest.raises(store.ExtensionTaken) as e:
+        await store.update_line(db_conn, world["owner"], b.id, extension=SNIPPET_EXTEN)
+    assert e.value.extension == SNIPPET_EXTEN
+    with pytest.raises(store.ExtensionTaken):
+        async with db_conn.transaction():
+            await _door(db_conn, world, name="Third", extension=SNIPPET_EXTEN)
+    assert (await store.update_line(db_conn, world["owner"], b.id, extension=SNIPPET_EXTEN + "1")).extension == SNIPPET_EXTEN + "1"
+    assert (await store.update_line(db_conn, world["owner"], a.id, extension=None)).extension is None
+
+
+async def test_managers_must_be_active_people(db_conn, world):
+    line = await _door(db_conn, world)
+    pending = await _person(db_conn, "pending-one", status="pending")
+    with pytest.raises(store.UnknownPerson):
+        await store.set_managers(db_conn, world["admin"], line.id, [world["owner"].user_id, pending])
+    with pytest.raises(store.UnknownPerson):   # a phone line's own user is not a person
+        await store.set_managers(db_conn, world["admin"], line.id, [line.service_user_id])
+    assert not issubclass(store.UnknownPerson, ValueError)
+    assert (await store.list_managers(db_conn, [line.id]))[line.id] == []
+
+
+async def test_set_managers_replaces_the_set_and_names_them(db_conn, world):
+    line = await _door(db_conn, world)
+    other = await _door(db_conn, world, name="Other door")
+    jane = await _user(db_conn, "jane", first="Jane")
+    await store.set_managers(db_conn, world["admin"], line.id, [jane, world["owner"].user_id])
+    managers = await store.list_managers(db_conn, [line.id, other.id])
+    assert {m["id"] for m in managers[line.id]} == {jane, world["owner"].user_id}
+    assert "Jane" in {m["name"] for m in managers[line.id]} and managers[other.id] == []
+    assert await store.managed_line_ids(db_conn, jane) == {line.id}
+    await store.set_managers(db_conn, world["admin"], line.id, [jane])
+    assert [m["id"] for m in (await store.list_managers(db_conn, [line.id]))[line.id]] == [jane]
+    assert await store.managed_line_ids(db_conn, world["owner"].user_id) == set()
+    await store.set_managers(db_conn, world["admin"], line.id, [])
+    assert (await store.list_managers(db_conn, [line.id]))[line.id] == []
+
+
+async def _verified_row(db_conn, world, line, *, chat="v-chat"):
+    """A verified call as Task 10 will write it, seeded with raw SQL: the caller's own chat, and the row naming them."""
+    caller = await _user(db_conn, "caller", first="Jane")
+    await db_conn.execute("INSERT INTO chat_sessions (id, title, user_id, channel) VALUES (%s, 'Phone call', %s, "
+                          "'phone')", (chat, caller))
+    await db_conn.execute("INSERT INTO chat_messages (id, session_id, role, content, timestamp, status) "
+                          "VALUES ('m-v1', %s, 'user', 'A private question', 1, 'complete')", (chat,))
+    cur = await db_conn.execute("INSERT INTO phone_calls (line_id, session_id, project_id, caller_user_id) "
+                                "VALUES (%s, %s, %s, %s) RETURNING id", (line.id, chat, line.project_id, caller))
+    return str((await cur.fetchone())[0]), caller
+
+
+async def test_a_verified_rows_words_stay_with_the_caller(db_conn, world):
+    line = await _line(db_conn, world)
+    call_id, caller = await _verified_row(db_conn, world, line)
+    call = await store.get_call(db_conn, call_id)
+    assert call["messages"] == [] and call["caller"] == {"id": caller, "name": "Jane"}
+    assert call["caller_user_id"] == caller and call["project_id"] == world["project"]
+    await store.delete_call(db_conn, call_id)
+    assert await store.get_call(db_conn, call_id) is None
+    assert await _count(db_conn, "SELECT count(*) FROM chat_sessions WHERE id = 'v-chat'") == 1
+    assert await _count(db_conn, "SELECT count(*) FROM chat_messages WHERE session_id = 'v-chat'") == 1
+
+
+async def test_deleting_the_callers_chat_keeps_the_row(db_conn, world):
+    line = await _line(db_conn, world)
+    call_id, _ = await _verified_row(db_conn, world, line)
+    await db_conn.execute("DELETE FROM chat_sessions WHERE id = 'v-chat'")
+    call = await store.get_call(db_conn, call_id)
+    assert call["session_id"] is None and call["messages"] == []
+
+
+async def test_deleting_a_line_keeps_a_verified_callers_chat(db_conn, world):
+    line = await _line(db_conn, world)
+    await _verified_row(db_conn, world, line)
+    assert await store.delete_line(db_conn, world["owner"], line.id) == 0
+    assert await _count(db_conn, "SELECT channel FROM chat_sessions WHERE id = 'v-chat'") == "phone"
+    assert await _count(db_conn, "SELECT count(*) FROM phone_calls") == 0
+
+
+async def test_restore_access_on_a_detached_line_refuses_and_stays_detached(db_conn, world):
+    line = await _line(db_conn, world)
+    await store.detach(db_conn, world["owner"], line.id)
+    with pytest.raises(ValueError):
+        await store.restore_access(db_conn, world["owner"], line.id)
+    assert (await store.get_line(db_conn, line.id)).project_id is None
+    assert await project_role(db_conn, line.service_user_id, world["project"]) is None
