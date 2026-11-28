@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { remarkCallouts } from '../utils/callouts';
+import Callout from './markdown/Callout';
 import { Loader2 } from 'lucide-react';
 import { apiFetch } from '../utils/apiFetch';
 import { buildApiUrl } from '../utils/url';
@@ -15,6 +17,8 @@ import { loadHighlighter } from './markdown/highlight';
  * render them in order with anchors so `currentPage` from the PDF toolbar
  * scrolls to the matching page heading.
  */
+const REMARK_PLUGINS = [remarkGfm, remarkCallouts];
+
 export default function MarkdownReader({
     theme,
     darkMode,
@@ -144,7 +148,7 @@ export default function MarkdownReader({
                         <span className="text-[11px] uppercase tracking-wider font-bold">Page {page}</span>
                         <div className={`flex-1 h-px ${sepBg}`} />
                     </div>
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+                    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
                         {markdown}
                     </ReactMarkdown>
                 </div>
@@ -192,7 +196,9 @@ function buildMarkdownComponents(darkMode, imageSrc) {
             </a>
         ),
         ...makeCodeOverrides({ surface: 'pdf', darkMode }),
-        blockquote: (props) => (
+        blockquote: (props) => props['data-callout'] ? (
+            <Callout type={props['data-callout']} darkMode={darkMode}>{props.children}</Callout>
+        ) : (
             <blockquote {...props} className={`border-l-4 pl-4 my-3 italic ${darkMode ? 'border-slate-500 text-slate-300' : 'border-slate-400 text-slate-700'}`} />
         ),
         table: ({ children, ...props }) => (
