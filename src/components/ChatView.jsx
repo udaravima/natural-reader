@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkCallouts } from "../utils/callouts";
+import Callout from "./markdown/Callout";
 import AttachmentPreview from "./AttachmentPreview";
 import TextFileViewer from "./TextFileViewer";
 import ScopeChip from "./chat/ScopeChip";
@@ -1067,7 +1069,7 @@ function MessageStatsDisclosure({ stats, theme, darkMode }) {
 
 // Memoize the markdown component overrides — prevents react-markdown
 // from rebuilding the renderer tree on every streaming token.
-const PLAIN_PLUGINS = [remarkGfm];
+const PLAIN_PLUGINS = [remarkGfm, remarkCallouts];
 
 const NO_NAMES = [];
 
@@ -1086,7 +1088,7 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
   const openCitationRef = useRef(onOpenCitation);
   useEffect(() => { openCitationRef.current = onOpenCitation; }, [onOpenCitation]);
   const plugins = useMemo(
-    () => (citeDocId || names.length ? [remarkGfm, [remarkCitations, { names }]] : PLAIN_PLUGINS),
+    () => (citeDocId || names.length ? [remarkGfm, remarkCallouts, [remarkCitations, { names }]] : PLAIN_PLUGINS),
     [citeDocId, names],
   );
   const docNames = useMemo(() => new Map(names.map((n) => [n.docId, n.name])), [names]);
@@ -1158,7 +1160,9 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
       h3: ({ children }) => (
         <h3 className="text-sm font-semibold mt-1.5 mb-1">{children}</h3>
       ),
-      blockquote: ({ children }) => (
+      blockquote: ({ children, ...props }) => props["data-callout"] ? (
+        <Callout type={props["data-callout"]} darkMode={darkMode}>{children}</Callout>
+      ) : (
         <blockquote
           className={`border-l-2 pl-3 my-1 italic ${darkMode ? "border-slate-500 text-slate-300" : "border-slate-400 text-slate-700"}`}
         >

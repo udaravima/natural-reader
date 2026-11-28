@@ -1,6 +1,8 @@
 import { useContext, useEffect, useMemo, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { remarkCallouts } from '../utils/callouts';
+import Callout from './markdown/Callout';
 import rehypeSlug from 'rehype-slug';
 import { ActiveBlockContext } from './markdown/ActiveBlockContext';
 import { makeCodeOverrides } from './markdown/codeOverrides';
@@ -87,6 +89,18 @@ function buildComponents(darkMode, pageData) {
             const i = findBlockIndex(offset);
             const isActive = i >= 0 && i === activeBlock;
             const isTopLevel = i >= 0 && pageData.blockOffsets[i][0] === offset;
+            if (props['data-callout']) {
+                return (
+                    <Callout
+                        type={props['data-callout']}
+                        darkMode={darkMode}
+                        data-block-index={isTopLevel ? i : undefined}
+                        className={`transition-colors duration-200 ${isTopLevel ? highlightFor(isActive) : ''}`}
+                    >
+                        {children}
+                    </Callout>
+                );
+            }
             return (
                 <blockquote
                     {...props}
@@ -134,6 +148,8 @@ function buildComponents(darkMode, pageData) {
  * depth — an inner `<ul>` inside a list item resolves to its enclosing
  * top-level list block, not a separate one.
  */
+const REMARK_PLUGINS = [remarkGfm, remarkCallouts];
+
 export default function MarkdownPageRenderer({
     theme,
     darkMode,
@@ -184,7 +200,7 @@ export default function MarkdownPageRenderer({
             }}
         >
             <ActiveBlockContext.Provider value={activeBlock}>
-                <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSlug]} components={components}>
+                <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={[rehypeSlug]} components={components}>
                     {pageData.rawMarkdown}
                 </ReactMarkdown>
             </ActiveBlockContext.Provider>
