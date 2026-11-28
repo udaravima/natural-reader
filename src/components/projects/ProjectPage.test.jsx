@@ -50,6 +50,15 @@ describe('ProjectPage', () => {
     expect(screen.getByRole('tab', { name: 'Documents', selected: true })).toBeTruthy();
   });
 
+  it('shows the Phone tab only when can.phone', async () => {
+    const { unmount } = render_(proj());
+    await screen.findByRole('heading', { name: /Q3 Audit/ });
+    expect(screen.queryByRole('tab', { name: 'Phone' })).toBeNull();
+    unmount();
+    render_(proj({ can: can({ phone: true }) }));
+    expect(await screen.findByRole('tab', { name: 'Phone' })).toBeTruthy();
+  });
+
   it('leaving asks first, removes me, and goes back', async () => {
     const props = mount({ 'GET /v1/projects/p1': json(200, proj()), 'DELETE /v1/projects/p1/members/me': json(204, null) });
     fireEvent.click(await screen.findByRole('button', { name: 'Leave project' }));
