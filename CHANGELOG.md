@@ -65,6 +65,19 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Read-aloud no longer stalls on a Markdown table.** A whole table was read
+  as one "sentence" (1,288 characters in one document), which Kokoro can't
+  render within the reader's 15 s request timeout. Three retries of the same
+  text failed the same way, then the reader switched to the browser's voice.
+  A table is now read as its column names, then one row at a time. A code
+  block is announced ("A code block, 12 lines.") and a Mermaid or other diagram
+  ("A diagram.") instead of read, including inside lists, where code was
+  previously read aloud. List items are spoken apart instead of glued
+  together. Page breaks and the server's citation pages don't move. A reading
+  position saved before this change, on a page with a table, list or code
+  block, resumes on the right page but may start a few sentences off. "Ask
+  about this page" now gets tables row by row and list items apart. A code
+  block inside a list reaches it as its announcement, not its glued-in text.
 - **A phone line now looks up its documents for every question.** Before,
   after the first exchange of a call it often offered to look something up
   ("Would you like me to check?") instead of doing it, or answered from a
