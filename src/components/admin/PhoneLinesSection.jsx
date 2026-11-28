@@ -1,40 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { X } from 'lucide-react';
 import { apiFetch } from '../../utils/apiFetch';
 import { phoneApi } from '../../lib/phoneApi';
 import { projectsApi } from '../../lib/projectsApi';
 import { formatMoment } from '../../lib/zoneFormat';
-import { plural } from '../../lib/phoneCalls';
-import { CallFacts, CallTranscript, RefreshControl } from './PhoneCallParts';
+import { CLOSED_WORDS, limitsProblem, minutesText, plural, profileLabel, secondsOf } from '../../lib/phoneCalls';
+import { AttachmentLine, HearWelcome, LineCalls } from './PhoneCallParts';
+import PeoplePicker from '../people/PeoplePicker';
 import { SearchableSelect } from '../SearchableList';
 import { firstLocal, modelLabel, useChatModels } from './useChatModels';
 
 /**
  * Admin console: phone lines (phone lines spec §5.8). A list of lines with the listener's state, and an editor for
- * one: who answers (profile), what it knows (project), the model, the voice and the welcome, then the dialplan
- * snippet for the phone system and the line's calls with their transcripts.
+ * one: its extension and managers, the model, the voice and the welcome, then the dialplan snippet for the phone
+ * system and the line's calls with their transcripts.
  *
- * It reuses what the console already has: the assistant profiles (Chat), the projects (Projects, only those the
- * admin maintains: putting a project on a line is a maintainer's act), the chat models (Models), and the picker
- * look of ChatVoicePicker. Voices come from the phone API's own list, which holds only the voices a line can use.
+ * A line has no project here: a project goes on a line from the project's own page (a manager who maintains it), and
+ * the editor only says what is on the line now. It reuses what the console already has: the chat models (Models), the
+ * people lookup (Projects), and the picker look of ChatVoicePicker. Voices come from the phone API's own list, which
+ * holds only the voices a line can use.
  */
 
-const WARNING = 'Anyone who calls this line hears answers drawn from this project.';
 const LISTENER_OFF = 'The phone listener is off. Set PHONE_AUDIOSOCKET_LISTEN and PHONE_AUDIOSOCKET_ALLOW, then restart.';
 const NO_PBX_ADDRESS = 'Set PHONE_PBX_ADDRESS to the address your phone system dials, then restart.';
 const SNIPPET_HINT = "Pick any free extension. The id is this line's.";
 const TOKENS_HINT = "Empty: the server's default. 0: no limit.";
 const welcomeFor = (name) => `Hello, you've reached ${name.trim() || 'this line'}. I'm an automated assistant. How can I help?`;
 
-/** The form's limits, as the API's (maxCallS 60-3600 s, maxCalls 1-20, dailyTokens 0 and up). The first problem, or null. */
+/** The form's values, as the API's (extension digits, the limits, dailyTokens 0 and up). The first problem, or null. */
 function problemOf(f) {
   const whole = (text) => text.trim() !== '' && Number.isInteger(Number(text));
-  // Minutes may have a fraction (90 s is 1.5); the API's limit is 60 to 3600 seconds.
-  const seconds = Math.round(Number(f.maxCallMin) * 60);
-  if (f.maxCallMin.trim() === '' || !Number.isFinite(seconds) || seconds < 60 || seconds > 3600) {
-    return 'Longest call must be 1 to 60 minutes (a fraction such as 1.5 is fine).';
-  }
-  if (!whole(f.maxCalls) || Number(f.maxCalls) < 1 || Number(f.maxCalls) > 20) return 'Calls at once must be a whole number, 1 to 20.';
+  if (!/^[0-9]{0,15}$/.test(f.extension.trim())) return 'Extension must be digits only, up to 15.';
+  const limits = limitsProblem(f);
+  if (limits) return limits;
   // 0 is no limit, not a cap of nothing (inference_budget treats 0 and None alike).
   if (f.dailyTokens.trim() !== '' && (!whole(f.dailyTokens) || Number(f.dailyTokens) < 0 || !Number.isSafeInteger(Number(f.dailyTokens)))) {
     return "Tokens a day must be a whole number (0 for no limit), or empty for the server's default.";
@@ -42,18 +41,12 @@ function problemOf(f) {
   return null;
 }
 
-/** A line's profile as the console names it. One switched off in the library is kept by the line, but a call
- * answers as the default profile (the chat skips a disabled one), so the name says so. */
-const profileLabel = (p) => (p.enabled === false ? `${p.name} (switched off: answers as the default profile)` : p.name);
-
 /** The editor's fields for a saved line. Minutes and tokens are text while they are typed. */
 function formOf(line) {
   return {
-    name: line.name, profileId: line.profile?.id ?? '', projectId: line.project?.id ?? '', model: line.model,
+    name: line.name, extension: line.extension ?? '', managers: line.managers, model: line.model,
     engine: line.voice.engine, voice: line.voice.voice, accent: line.voice.accent ?? '',
-    // Minutes to 2 decimals (100 s shows 1.67). Any whole second from 60 to 3600 survives the round trip: 2 decimals
-    // of a minute is within 0.3 s, so Math.round(minutes * 60) gives the saved seconds back and a save stays clean.
-    greeting: line.greeting, greetingTouched: true, maxCallMin: String(Math.round((line.maxCallS / 60) * 100) / 100),
+    greeting: line.greeting, greetingTouched: true, maxCallMin: minutesText(line.maxCallS),
     maxCalls: String(line.maxCalls),
     dailyTokens: line.dailyTokens == null ? '' : String(line.dailyTokens), enabled: line.enabled,
   };
@@ -66,8 +59,8 @@ const sameVoice = (a, b) => a.engine === b.engine && a.voice === b.voice && (a.a
 /** The whole line as a create body. */
 function createBody(f) {
   return {
-    name: f.name.trim(), enabled: f.enabled, profileId: f.profileId || null, projectId: f.projectId || null, model: f.model,
-    voice: voiceOf(f), greeting: f.greeting.trim(), maxCallS: Math.round(Number(f.maxCallMin) * 60),
+    name: f.name.trim(), enabled: f.enabled, extension: f.extension.trim() || null, managers: f.managers.map((m) => m.id),
+    model: f.model, voice: voiceOf(f), greeting: f.greeting.trim(), maxCallS: secondsOf(f.maxCallMin),
     maxCalls: Number(f.maxCalls), dailyTokens: f.dailyTokens === '' ? null : Number(f.dailyTokens),
   };
 }
@@ -77,9 +70,11 @@ function patchBody(f, line) {
   const next = createBody(f);
   const was = createBody(formOf(line));
   const out = {};
-  for (const key of ['name', 'enabled', 'profileId', 'projectId', 'model', 'greeting', 'maxCallS', 'maxCalls', 'dailyTokens']) {
+  for (const key of ['name', 'enabled', 'extension', 'model', 'greeting', 'maxCallS', 'maxCalls', 'dailyTokens']) {
     if (next[key] !== was[key]) out[key] = next[key];
   }
+  // the managers are one set, sent whole; the order they were added in is not a change
+  if (next.managers.length !== was.managers.length || next.managers.some((id) => !was.managers.includes(id))) out.managers = next.managers;
   if (!sameVoice(next.voice, was.voice)) out.voice = next.voice;
   return out;
 }
@@ -87,13 +82,11 @@ function patchBody(f, line) {
 export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyChange, zone = 'UTC' }) {
   const api = useMemo(() => phoneApi(apiHost, apiPort), [apiHost, apiPort]);
   const models = useChatModels(apiHost, apiPort);
+  const lookup = useMemo(() => projectsApi(apiHost, apiPort).lookup, [apiHost, apiPort]);   // the people picker's search
   const [lines, setLines] = useState(null);       // null while loading
   const [loadError, setLoadError] = useState(null);
   const [status, setStatus] = useState(null);     // the listener: { listening, pbx_address, active }
   const [voices, setVoices] = useState([]);       // [{ engine, label, voices, accents? }]
-  const [profiles, setProfiles] = useState([]);
-  const [projects, setProjects] = useState([]);
-  const [projectsLoaded, setProjectsLoaded] = useState(false);   // false while loading or after a failure
   const [engineNames, setEngineNames] = useState({});   // engine id -> display name, for one /voices leaves out
   const [editing, setEditing] = useState(null);   // null: the list; { line } a saved line; { line: null } a new one
   const [draft, setDraft] = useState(null);
@@ -118,8 +111,8 @@ export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyC
 
   useEffect(() => { load(); }, [load]);
 
-  // The pickers' choices: read once, all four at the same time, each on its own. A failed or hung read leaves its
-  // own picker short (a slow engine-name list never holds Knows back), never the section blank.
+  // The pickers' choices: read once, both at the same time, each on its own. A failed or hung read leaves its
+  // own picker short, never the section blank.
   useEffect(() => {
     let cancelled = false;
     const reads = [
@@ -133,20 +126,8 @@ export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyC
         const body = res.ok ? await res.json() : null;
         if (!cancelled && Array.isArray(body?.engines)) setEngineNames(Object.fromEntries(body.engines.map((e) => [e.id, e.label])));
       },
-      async () => {
-        const res = await apiFetch(apiHost, apiPort, '/v1/admin/assistant/profiles');
-        if (res.ok && !cancelled) setProfiles((await res.json()).profiles ?? []);
-      },
-      async () => {
-        const mine = await projectsApi(apiHost, apiPort).list();
-        if (!cancelled) {
-          setProjects(mine.filter((p) => p.my_role === 'maintainer' || p.my_role === 'owner'));
-          setProjectsLoaded(true);
-        }
-      },
     ];
-    // A failure is that picker's alone: the voices stay empty, the raw engine id shows, the default profile is
-    // still offered, or no project can be picked (and projectsLoaded stays false).
+    // A failure is that picker's alone: the voices stay empty, or the raw engine id shows.
     Promise.allSettled(reads.map((read) => read()));
     return () => { cancelled = true; };
   }, [api, apiHost, apiPort]);
@@ -192,7 +173,7 @@ export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyC
       setOpening(false);   // a new editor supersedes any read still running: its answer will be dropped
       const engine = voices[0];
       setDraft({
-        name: '', profileId: '', projectId: '', model: firstLocal(models), engine: engine?.engine ?? 'kokoro',
+        name: '', extension: '', managers: [], model: firstLocal(models), engine: engine?.engine ?? 'kokoro',
         voice: engine?.voices[0] ?? '', accent: engine?.accents?.[0]?.code ?? '', greeting: welcomeFor(''),
         greetingTouched: false, maxCallMin: '10', maxCalls: '2', dailyTokens: '', enabled: false,
       });
@@ -313,11 +294,11 @@ export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyC
       {editing ? (
         <LineEditor
           theme={theme} api={api} saved={saved} form={form} set={set} setName={setName} setEngine={setEngine}
-          voices={voices} profiles={profiles} projects={projects} models={models} status={status}
+          voices={voices} models={models} status={status} lookup={lookup}
           busy={busy} dirty={dirty} error={error} zone={zone} showToast={showToast}
           changed={problem?.reason === 'line_changed'} callsKey={callsKey}
           onSave={save} onCancel={close} onDelete={remove} onRestore={restoreAccess} onReload={reload}
-          onCallDeleted={fewerTranscripts} projectsLoaded={projectsLoaded} engineNames={engineNames}
+          onCallDeleted={fewerTranscripts} engineNames={engineNames}
         />
       ) : (
         <LineList theme={theme} lines={lines} status={status} loadError={loadError} zone={zone} onRetry={load} onEdit={open}
@@ -326,12 +307,6 @@ export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyC
     </section>
   );
 }
-
-// Why the gate turns a line's callers away (the line JSON's closedReason: the gate's own offline checks, in order).
-const CLOSED_WORDS = {
-  no_project: 'Closed: no project', no_access: 'Closed: no access', budget: 'Closed: token budget used up',
-  model: 'Closed: model withdrawn',
-};
 
 /** What a line's card says about it, and its colour: what a caller would get now. */
 function lineState(l, status, theme) {
@@ -399,8 +374,8 @@ function Field({ theme, label, children }) {
   );
 }
 
-function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, profiles, projects, models, status,
-  busy, dirty, error, changed, callsKey, zone, showToast, onSave, onCancel, onDelete, onRestore, onReload, onCallDeleted, projectsLoaded, engineNames }) {
+function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, models, status, lookup,
+  busy, dirty, error, changed, callsKey, zone, showToast, onSave, onCancel, onDelete, onRestore, onReload, onCallDeleted, engineNames }) {
   const input = `min-h-11 md:min-h-0 px-2 py-1 text-xs rounded border ${theme.border} ${theme.bg} ${theme.text}`;
   const engine = voices.find((v) => v.engine === form.engine);
 
@@ -408,14 +383,6 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
   // picking another value and then the saved one back still works), even when the server no longer offers it.
   const withSaved = (options, value, label) => (value !== undefined && value !== null && value !== ''
     && !options.some((o) => o.value === value) ? [...options, { value, label }] : options);
-  const profileOptions = withSaved([{ value: '', label: 'Default profile' }, ...profiles
-    .filter((p) => p.enabled || p.id === saved?.profile?.id).map((p) => ({ value: p.id, label: profileLabel(p) }))],
-  saved?.profile?.id, saved?.profile?.enabled === false && saved.profile.name ? profileLabel(saved.profile)
-    : `${saved?.profile?.name ?? 'This profile'} (not offered now)`);
-  // A saved project always exists (a deleted one nulls the line's), so once the list has loaded, one missing from it
-  // is one this admin doesn't maintain or own. Until then, just its name.
-  const projectOptions = withSaved([{ value: '', label: 'No project yet' }, ...projects.map((p) => ({ value: p.id, label: p.name }))],
-    saved?.project?.id, `${saved?.project?.name ?? 'This project'}${projectsLoaded ? " (you don't maintain it)" : ''}`);
   const modelOptions = withSaved(models.map((m) => ({ value: m.id, label: modelLabel(m) })), saved?.model, `${saved?.model} (not offered now)`);
   const engineOptions = withSaved(voices.map((v) => ({ value: v.engine, label: v.label })), saved?.voice.engine,
     `${engineNames[saved?.voice.engine] ?? saved?.voice.engine} (not set up here)`);
@@ -424,7 +391,6 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
     onSavedEngine ? saved.voice.voice : undefined, `${saved?.voice.voice} (not offered now)`);
   const accentOptions = withSaved((engine?.accents ?? []).map((a) => ({ value: a.code, label: a.label })),
     onSavedEngine ? saved.voice.accent : undefined, `${saved?.voice.accent} (not offered now)`);
-  const maintained = saved?.project ? projects.some((p) => p.id === saved.project.id) : false;
   const invalid = problemOf(form);
 
   const welcomeSaved = saved !== null && form.greeting.trim() === saved.greeting
@@ -444,26 +410,22 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
       <Field theme={theme} label="Name">
         <input aria-label="Name" value={form.name} maxLength={60} onChange={(e) => setName(e.target.value)} className={input} />
       </Field>
-      <Field theme={theme} label="Answers as">
-        <SearchableSelect theme={theme} aria-label="Answers as" findLabel="Find a profile" value={form.profileId}
-          onChange={(profileId) => set({ profileId })} options={profileOptions} className={input} />
+      <Field theme={theme} label="Extension">
+        <input aria-label="Extension" value={form.extension} inputMode="numeric" maxLength={15} placeholder="none yet"
+          onChange={(e) => set({ extension: e.target.value })} className={`${input} w-40`} />
+        <span className={`text-[10px] ${theme.textSecondary}`}>The number your phone system dials to reach this line. Digits only.</span>
       </Field>
-      <Field theme={theme} label="Knows">
-        <SearchableSelect theme={theme} aria-label="Knows" findLabel="Find a project" value={form.projectId}
-          onChange={(projectId) => set({ projectId, ...(projectId ? {} : { enabled: false }) })}
-          options={projectOptions} className={input} />
-        <p className={`text-[10px] ${theme.textSecondary}`}>Only projects you maintain or own are listed.</p>
-        {form.projectId && <p className="text-[10px] text-amber-500">{WARNING}</p>}
-        {saved?.access === false && (
+      <Field theme={theme} label="Managers">
+        <ManagerPicker theme={theme} lookup={lookup} managers={form.managers} onChange={(managers) => set({ managers })} />
+      </Field>
+      <Field theme={theme} label="Project">
+        <AttachmentLine theme={theme} line={saved ?? { project: null }} />
+        {saved?.projectAccess === false && (
           <p className="flex flex-wrap items-center gap-2 text-[10px] text-amber-500">
             No access to {saved.project?.name}
-            {maintained || !projectsLoaded ? (
-              <button type="button" onClick={onRestore} disabled={busy} className="min-h-11 md:min-h-0 underline">
-                Give it access again
-              </button>
-            ) : (
-              <span>Only a maintainer or owner of {saved.project?.name} can give it access again.</span>
-            )}
+            <button type="button" onClick={onRestore} disabled={busy} className="min-h-11 md:min-h-0 underline">
+              Give it access again
+            </button>
           </p>
         )}
       </Field>
@@ -505,10 +467,10 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
         </Field>
       </div>
       <label className="flex items-center gap-2 text-xs min-h-11 md:min-h-0">
-        <input type="checkbox" aria-label="Line is on" checked={form.enabled} disabled={!form.projectId && !form.enabled}
+        <input type="checkbox" aria-label="Line is on" checked={form.enabled} disabled={!saved?.project && !form.enabled}
           onChange={(e) => set({ enabled: e.target.checked })} />
         Line is on
-        {!form.projectId && !form.enabled && <span className={`text-[10px] ${theme.textSecondary}`}>Pick a project to switch it on.</span>}
+        {!saved?.project && !form.enabled && <span className={`text-[10px] ${theme.textSecondary}`}>A project must be on the line to switch it on.</span>}
       </label>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -528,61 +490,35 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
       </div>
 
       {saved && <Snippet theme={theme} line={saved} status={status} showToast={showToast} />}
-      {saved && <Calls theme={theme} api={api} lineId={saved.id} zone={zone} showToast={showToast} reloadKey={callsKey} onDeleted={onCallDeleted} />}
+      {saved && <LineCalls theme={theme} api={api} lineId={saved.id} zone={zone} showToast={showToast} reloadKey={callsKey} onDeleted={onCallDeleted} />}
     </div>
   );
 }
 
-/**
- * "Hear the welcome": plays the saved welcome from the server (the clip as callers hear it). Only for a saved line
- * whose welcome and voice are unchanged in the form, since the clip is what was saved (R12.5).
- */
-function HearWelcome({ api, lineId, ready, onError, theme }) {
-  const [loading, setLoading] = useState(false);
-  const playing = useRef(null);   // { audio, url } while a clip's object URL is alive
-
-  const release = useCallback(() => {
-    if (!playing.current) return;
-    playing.current.audio.pause?.();
-    URL.revokeObjectURL(playing.current.url);
-    playing.current = null;
-  }, []);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; release(); };
-  }, [release]);
-
-  const hear = async () => {
-    release();
-    setLoading(true);
-    try {
-      const clip = await api.greeting(lineId);
-      if (!mounted.current) return;   // the editor closed while the clip came: nothing is played, no URL is made
-      const url = URL.createObjectURL(clip);
-      const audio = new Audio(url);
-      const mine = { audio, url };
-      const done = () => { if (playing.current === mine) release(); };
-      audio.onended = done;
-      audio.onerror = done;
-      playing.current = mine;
-      await audio.play();
-    } catch (e) {
-      release();
-      if (mounted.current) onError?.(e?.message || "The welcome couldn't be played.", 5000);
-    } finally {
-      if (mounted.current) setLoading(false);
-    }
-  };
-
+/** The line's managers as chips with a remove button each, and a search over everyone to add one (an admin's lookup
+ * covers every account). */
+function ManagerPicker({ theme, lookup, managers, onChange }) {
   return (
-    <span className="flex items-center gap-2">
-      <button type="button" onClick={hear} disabled={!ready || loading}
-        className={`min-h-11 md:min-h-0 px-2 py-1 text-xs rounded border ${theme.border} disabled:opacity-40`}>
-        Hear the welcome
-      </button>
-      {!ready && <span className={`text-[10px] ${theme.textSecondary}`}>Save to hear the new welcome.</span>}
-    </span>
+    <div className="flex flex-col gap-1">
+      {managers.length > 0 && (
+        <ul aria-label="Managers" className="flex flex-wrap gap-2">
+          {managers.map((m) => (
+            <li key={m.id} className={`flex items-center gap-1 px-2 py-0.5 text-xs rounded border ${theme.border}`}>
+              <span>{m.name}</span>
+              <button type="button" aria-label={`Remove ${m.name}`} onClick={() => onChange(managers.filter((x) => x.id !== m.id))}
+                className="min-h-11 md:min-h-0 hover:text-red-500">
+                <X size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <PeoplePicker theme={theme} lookup={lookup} searchEveryone label="Find a manager" excludeIds={managers.map((m) => m.id)}
+        excludedLabel="Already a manager." onPick={(p) => onChange([...managers, { id: p.id, name: p.name }])} />
+      <span className={`text-[10px] ${theme.textSecondary}`}>
+        Managers edit the welcome, voice and limits, and read the calls. They stay with you: the model, extension and daily tokens.
+      </span>
+    </div>
   );
 }
 
@@ -614,103 +550,6 @@ function Snippet({ theme, line, status, showToast }) {
       ) : (
         <p className={`text-[10px] ${theme.textSecondary}`}>{status ? missing : 'The listener could not be read.'}</p>
       )}
-    </div>
-  );
-}
-
-/** The line's calls, newest first, each with its transcript to open and a way to delete it. */
-function Calls({ theme, api, lineId, zone, showToast, reloadKey, onDeleted }) {
-  const [calls, setCalls] = useState(null);
-  const [failed, setFailed] = useState(null);
-  const [open, setOpen] = useState(null);   // { id, messages, stats } of the transcript on show
-  const [busyId, setBusyId] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState(null);
-
-  const load = useCallback(async () => {
-    try {
-      setCalls(await api.calls(lineId));
-      setFailed(null);
-      setUpdatedAt(new Date());
-    } catch (e) {
-      setFailed(e.message);
-    }
-  }, [api, lineId]);
-  useEffect(() => { load(); }, [load, reloadKey]);
-
-  const wanted = useRef(null);   // the transcript on show: a late answer for one that was closed is dropped
-  const openCall = async (id) => {
-    const full = await api.call(id);
-    if (wanted.current !== id) return;
-    setOpen({ id, messages: full.messages, stats: Array.isArray(full.stats) ? full.stats : [] });
-  };
-
-  // The button reads the list again, and the transcript on show: the owner expects both to move.
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      await load();
-      if (open) await openCall(open.id).catch(() => {});
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const toggle = async (c) => {
-    if (open?.id === c.id || wanted.current === c.id) { wanted.current = null; setOpen(null); return; }
-    wanted.current = c.id;
-    setBusyId(c.id);
-    try {
-      await openCall(c.id);
-    } catch (e) {
-      if (wanted.current === c.id) wanted.current = null;   // so the next click retries, not closes
-      showToast?.(e.message, 5000);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const remove = async (c) => {
-    if (!window.confirm(c.transcript ? 'Delete this call and its transcript?' : 'Delete this call?')) return;
-    setBusyId(c.id);
-    try {
-      const { transcripts } = await api.deleteCall(c.id);
-      setCalls((all) => all.filter((x) => x.id !== c.id));
-      if (open?.id === c.id) { wanted.current = null; setOpen(null); }
-      onDeleted?.(transcripts ?? 0);
-      load();
-    } catch (e) {
-      showToast?.(e.message, 5000);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-3">
-        <span className={`text-xs font-bold ${theme.text}`}>Calls</span>
-        <RefreshControl onRefresh={refresh} busy={refreshing} updatedAt={updatedAt} zone={zone} theme={theme} />
-      </div>
-      <p className={`text-[10px] ${theme.textMuted}`}>Timings appear when the call ends.</p>
-      {failed && <p role="alert" className="text-xs text-red-500">Could not load the calls: {failed}</p>}
-      {calls?.length === 0 && <p className={`text-[10px] ${theme.textMuted}`}>No calls yet.</p>}
-      {calls?.map((c) => (
-        <div key={c.id} data-call={c.id} className={`flex flex-col gap-1 p-2 rounded border ${theme.border} text-xs`}>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <CallFacts call={c} zone={zone} />
-            {c.transcript && (
-              <button type="button" onClick={() => toggle(c)} disabled={busyId === c.id} className="min-h-11 md:min-h-0 underline">
-                Transcript
-              </button>
-            )}
-            <button type="button" onClick={() => remove(c)} disabled={busyId === c.id} className="min-h-11 md:min-h-0 underline text-red-500">
-              Delete call
-            </button>
-          </div>
-          {open?.id === c.id && <CallTranscript theme={theme} messages={open.messages} stats={open.stats} />}
-        </div>
-      ))}
     </div>
   );
 }

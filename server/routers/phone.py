@@ -24,7 +24,7 @@ from ..auth.authz import require_project_role, role_at_least
 from ..phone import clips, store
 from ..phone.store import Line
 from . import phone_admin
-from .phone_admin import (CALLS_MAX, Greeting, MaxCallS, MaxCalls, call_detail, call_view, line_view, line_views,
+from .phone_admin import (CALLS_MAX, Greeting, MaxCallS, MaxCalls, call_detail, call_view, line_views,
                           phone_conn, refuse, store_errors)
 
 # Every route needs the `reader` capability, as the project routes do: a token scoped to read_aloud or chat, or an
@@ -83,6 +83,19 @@ class Standing:
         return self.manager or self.project_maintainer
 
 
+async def people_views(conn, lines: list[Line]) -> list[dict]:
+    """The line JSON of this router: the admin's, minus the dialplan snippet, which is the admin's plumbing. Every
+    response of /v1/phone that carries a line is built here."""
+    views = await line_views(conn, lines)
+    for view in views:
+        view.pop("snippet")
+    return views
+
+
+async def people_view(conn, line: Line) -> dict:
+    return (await people_views(conn, [line]))[0]
+
+
 def _is_admin(principal: deps.Principal) -> bool:
     return principal.role == "admin"
 
@@ -117,13 +130,12 @@ async def list_lines(principal: deps.Principal = Depends(deps.get_current_user),
     """The lines I manage and the lines my maintained or owned projects are on, each with what I may do with it."""
     async with open_conn() as conn:
         lines = await store.visible_lines(conn, principal.user_id, _is_admin(principal))
-        views = await line_views(conn, lines)
+        views = await people_views(conn, lines)
         managed = await store.managed_line_ids(conn, principal.user_id)
         roles = await _project_roles(conn, principal.user_id, [ln.project_id for ln in lines])
     for ln, view in zip(lines, views):
         manage = _is_admin(principal) or ln.id in managed
         change = ln.project_id is not None and role_at_least(roles.get(ln.project_id), "maintainer")
-        view.pop("snippet")      # the dialplan is the admin's
         view["can"] = {"manage": manage, "attach": ln.project_id is None and manage, "changeAttachment": change,
                        "detach": ln.project_id is not None and (manage or change)}
     return views
@@ -139,7 +151,7 @@ async def update_line(line_id: UUID, body: ManagerPatch, principal: deps.Princip
     changes = phone_admin.changes_of(body, standing.line.voice.engine)
     saved = await phone_admin.save_line(open_conn, principal, standing.line.id, changes)
     async with open_conn() as conn:
-        return await line_view(conn, saved)
+        return await people_view(conn, saved)
 
 
 @router.get("/lines/{line_id}/voices")
@@ -197,7 +209,7 @@ async def attach(line_id: UUID, body: AttachIn, principal: deps.Principal = Depe
                         raise refuse(409, "line_changed",
                                      "This line was changed by someone else meanwhile. Load it again and retry.")
                     await store.save_clips(conn, lid, rendered)
-        return await line_view(conn, saved)
+        return await people_view(conn, saved)
 
 
 @router.delete("/lines/{line_id}/attachment")
@@ -214,7 +226,7 @@ async def detach(line_id: UUID, principal: deps.Principal = Depends(deps.get_cur
                 if await store.live_call_exists(conn, line_id=lid):
                     raise phone_admin.in_progress()
                 saved = await store.detach(conn, principal, lid)
-        return await line_view(conn, saved)
+        return await people_view(conn, saved)
 
 
 # ---------- calls ----------

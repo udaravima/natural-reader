@@ -47,6 +47,7 @@ import ChatView from './components/ChatView';
 import ChatSidebar from './components/ChatSidebar';
 import { AdminConsole } from './components/admin/AdminConsole';
 import LibraryPage from './components/library/LibraryPage';
+import PhoneLinesPage from './components/phone/PhoneLinesPage';
 import { fetchDocFile } from './lib/serverDocFile';
 import { openServerDoc, openCitation, openNoticeTarget } from './lib/openDoc';
 import { useNotifications } from './hooks/useNotifications';
@@ -309,6 +310,8 @@ export default function App() {
   // a capability-free view, listed in useViewModeGuard's CAP_FREE_VIEWS so the
   // guard doesn't bounce it to reader for lack of a matching capability.
   const inLibrary = viewMode === 'library';
+  // Phone lines (the line managers' page, from the profile menu) is capability-free too: see CAP_FREE_VIEWS.
+  const inPhone = viewMode === 'phone';
   // Settings is a dialog over the current view (it used to be a view of its
   // own, which unmounted the reader and stopped the narration). The last tab
   // opened is remembered; `settingsOpen` says whether the dialog is showing.
@@ -556,15 +559,15 @@ export default function App() {
   // out at the window level so the reader's DragOverlay never appears and the
   // file isn't routed through processFile() (which expects PDF/TXT).
   const handleDragOver = (e) => {
-    if (inChat || inAdmin || inLibrary || settingsOpen) return;
+    if (inChat || inAdmin || inLibrary || inPhone || settingsOpen) return;
     e.preventDefault(); e.stopPropagation(); setIsDragging(true);
   };
   const handleDragLeave = (e) => {
-    if (inChat || inAdmin || inLibrary || settingsOpen) return;
+    if (inChat || inAdmin || inLibrary || inPhone || settingsOpen) return;
     e.preventDefault(); e.stopPropagation(); setIsDragging(false);
   };
   const handleDrop = (e) => {
-    if (inChat || inAdmin || inLibrary || settingsOpen) return;
+    if (inChat || inAdmin || inLibrary || inPhone || settingsOpen) return;
     e.preventDefault(); e.stopPropagation(); setIsDragging(false);
     const files = e.dataTransfer.files;
     if (files.length === 0) return;
@@ -1298,6 +1301,7 @@ export default function App() {
           notifications={auth.state === 'active' ? notifications : null}
           onOpenNotice={handleOpenNotice}
           onOpenSettings={openSettings}
+          onOpenPhoneLines={() => leaveAdmin(() => setViewMode('phone'))}
           chatPanelOpen={showChatPanel}
           onToggleChatPanel={chatPanelAvailable && canReader ? () => setChatPanelOpen((v) => !v) : null}
         />
@@ -1359,7 +1363,7 @@ export default function App() {
             refreshHelper={chatRefreshHelper}
             generateTitle={chatGenerateTitle}
           />
-        ) : inAdmin || inLibrary ? null : (
+        ) : inAdmin || inLibrary || inPhone ? null : (
         canReader && <Sidebar
           theme={theme}
           darkMode={darkMode}
@@ -1401,6 +1405,14 @@ export default function App() {
               onSectionOpened={() => setAdminOpenRequest(null)}
             />
           )
+        ) : inPhone ? (
+          <PhoneLinesPage
+            theme={theme}
+            apiHost={apiHost}
+            apiPort={apiPort}
+            showToast={showToast}
+            onBack={() => setViewMode('library')}
+          />
         ) : inLibrary ? (
           <LibraryPage
             theme={theme}
@@ -1505,7 +1517,7 @@ export default function App() {
         <MobileBottomNav
           theme={theme}
           effectiveIsMobile={effectiveIsMobile}
-          hasDocument={hasDocument && !inChat && !inAdmin && !inLibrary}
+          hasDocument={hasDocument && !inChat && !inAdmin && !inLibrary && !inPhone}
           currentPage={currentPage} setCurrentPage={setCurrentPage}
           numPages={numPages}
           currentSentenceIndex={currentSentenceIndex}

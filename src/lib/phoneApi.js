@@ -16,6 +16,7 @@ const enc = encodeURIComponent;
 const FIELD_NAMES = {
   name: 'Name', model: 'Model', voice: 'Voice', greeting: 'Welcome message', maxCallS: 'Longest call',
   maxCalls: 'Calls at once', dailyTokens: 'Tokens a day', profileId: 'Answers as', projectId: 'Knows', enabled: 'Line is on',
+  extension: 'Extension', managers: 'Managers',
 };
 
 /** A Pydantic 422 is a list of {loc, msg}; name the first field, which the generic notice can't. */
@@ -28,7 +29,9 @@ function fieldProblem(detail) {
   return `${FIELD_NAMES[field] ?? field ?? 'A field'}: ${msg ?? 'is not valid'}.`;
 }
 
-async function refusal(res) {
+/** The Error to throw for a refused response: the API's own words, with its status and `reason` code. Shared by every
+ * phone API wrapper (the admin's and the people's), so a refusal reads the same on both screens. */
+export async function refusal(res) {
   let detail = null;
   try {
     detail = (await res.json())?.detail ?? null;
