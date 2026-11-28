@@ -236,6 +236,8 @@ layer. The design must not rely on it.
 - On load: `mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme, fontFamily: <fixed>,
   secure: [<defaults>, 'theme', 'themeVariables', 'themeCSS', 'fontFamily', 'altFontFamily', 'darkMode',
   'htmlLabels'] })`. Then post `{type: 'ready'}` to the parent.
+- Messages are accepted only from the app's own page (`event.source === window.parent`). Another frame on the
+  page can't make it draw.
 - On `{type: 'render', id, text, theme}`: render with `mermaid.render(<unique non-numeric id>, text)`, one at a
   time (queue: concurrent renders interfere). After render:
   - set explicit pixel `width`/`height` on the SVG root from its `viewBox`. An SVG with `width="100%"` shown as
@@ -443,10 +445,26 @@ it. Start from the controls a person uses:
 2. Read-aloud across a callout: it says "Warning", and the highlight stays on the right blocks.
 3. Open a PDF's Markdown view: its fences use the same block. If no real PDF yields a fence, say that this
    surface was proven by component tests only.
-4. Open `hostile-mermaid.md` with DevTools Network open. Pass: zero requests except the app's own
-   `/mermaid/` files; a canary (`window.__pwned`) never set in page or frame; CSP violations logged for the
-   `url()` attempts (wall 1 did the blocking). Then, locally and not shipped, remove the frame's CSP meta and
-   repeat. Still zero outside requests, because wall 2 holds alone.
+4. **Each safety layer proven on its own** (amended 2026-11-28). A clean end-to-end run can't show which layer
+   did the blocking:
+   - the locked keys strip `themeCSS` before the frame's CSP ever sees a `url()`;
+   - a fetch during drawing would happen inside the frame, before any `<img>` exists.
+
+   So each layer is tested with the layers in front of it switched off. The hostile set covers `url()` and
+   `@import` styles, `onerror`/`<script>` labels, `click` hrefs, an oversized diagram and an oversized edge
+   count.
+
+   | Layer | Setup | Pass |
+   |---|---|---|
+   | Locked keys (§6.3) | Real frame, the `themeCSS`/`fontFamily` directives | The returned SVG **string** contains no `attacker.invalid` |
+   | Frame CSP (wall 1) | Locally, not shipped: `SECURE_KEYS` cut back to Mermaid's defaults so `themeCSS` gets through | A CSP violation is logged, zero requests to `attacker.invalid`; restore and `git diff --exit-code` |
+   | Image wall (wall 2) | Skip the frame: hand-written hostile SVGs go straight through the app's blob → `<img>` path. They contain `<script>`, `onload=`, `<image href="https://attacker.invalid/…">`, `<style>@import url(…)</style>`, and `<foreignObject>` holding a remote `<img>`. | Zero requests, `window.__pwned` unset, in Chromium, Firefox and WebKit |
+   | End to end | Open `hostile-mermaid.md` in the app | Zero requests except the app's own and `/mermaid/*`; canary unset in page and frame |
+
+   The renderer frame's own checks (scripts load under the `'self'` CSP, a diagram draws, the plain-label SVG
+   shows as an `<img>`, the frame is off-screen and hidden) run in all three engines as soon as the frame
+   exists, not at the end. `'self'` in an opaque-origin frame and WebKit are the two largest unknowns, and
+   iPhone is required.
 5. Chat with a real model:
    - "draw the sign-in flow as a sequence diagram" draws after the reply finishes;
    - a reply with a broken diagram shows the error, and Fix diagram sends a visible turn that gets a corrected
@@ -470,7 +488,8 @@ the repo.
 | Drawing size | 33–73 KB per SVG | LRU cap by bytes (6.4). |
 | `<img>` of a `width="100%"` SVG | Stretched a small diagram to the full width in the screenshot | Confirms 6.3: set pixel `width`/`height` from `viewBox` before returning. |
 | Plain labels, `flowchart LR` edge label "node_modules (playwright + axe)" | Wrapped and overlapped the next label line | Builder investigates the Mermaid wrapping options for plain labels. Acceptance: no overlapping text in the fixture. If config can't fix it, record it as a Mermaid limitation and show the HTML-labels switch fixes it on desktop. |
-| WebKit | Not measured: the cached WebKit build (2248) doesn't match the local Playwright (expects 2395) | The walk installs the matching WebKit (`npx playwright install webkit`) first. |
+| Memory (JS heap, CDP, after garbage collection) | Blank page 0.6 MB; Mermaid loaded 3.4 MB; after the 4 sample diagrams 14.4 MB; after 80 more draws, alternating themes, 17.0 MB (about 33 KB per draw) | No meaningful leak in a session-long frame. The heap excludes compiled code and process overhead, so WebKit at phone width records the web-content process's memory with and without the frame. If the frame adds more than 100 MB, add idle teardown: drop the frame after 5 minutes with no diagram mounted. |
+| WebKit | Not measured: the cached WebKit build (2248) doesn't match the local Playwright (expects 2395) | Install the matching WebKit (`npx playwright install webkit`) when the frame is first built, and check it there. |
 
 Already efficient by design:
 - the reader stops remounting every block per sentence (5.6);
