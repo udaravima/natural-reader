@@ -152,8 +152,7 @@ async def member_client(conns, world):
 
 
 def _body(world, **kw):
-    return {"name": "Front desk", "projectId": world["project"], "model": "m1", "voice": KOKORO,
-            "greeting": GREETING, **kw}
+    return {"name": "Front desk", "model": "m1", "voice": KOKORO, "greeting": GREETING, **kw}
 
 
 async def _count(db_conn, sql, *params):
@@ -168,12 +167,26 @@ async def _store_line(db_conn, world, **kw):
     return await store.create_line(db_conn, world["admin"], **{**args, **kw})
 
 
+async def _jane(db_conn):
+    """An active person named Jane Doe."""
+    jane = await _user(db_conn, "pa-jane", first="Jane")
+    await db_conn.execute("UPDATE users SET last_name = 'Doe' WHERE id = %s", (jane,))
+    return jane
+
+
+async def _attach(db_conn, world, line_id, project="project", **kw):
+    """What the attachment route will do (Task 3): put a project on a line the admin made."""
+    await store.attach(db_conn, world["admin"], line_id, project_id=world[project],
+                       **{"profile_id": None, "access": "anyone", **kw})
+
+
 @pytest.fixture
-async def line(admin_client, world):
-    """A line made through the API (so with its clips), off."""
+async def line(admin_client, db_conn, world):
+    """A line made through the API (so with its clips), on the admin's project, off."""
     r = await admin_client.post("/v1/admin/phone/lines", json=_body(world))
     assert r.status_code == 201, r.text
-    return r.json()
+    await _attach(db_conn, world, r.json()["id"])
+    return (await admin_client.get(f"/v1/admin/phone/lines/{r.json()['id']}")).json()
 
 
 def _refusal(r, status, reason):
@@ -208,18 +221,17 @@ async def test_status_never_shows_an_undialable_address(admin_client, monkeypatc
     assert (await admin_client.get("/v1/admin/phone/status")).json() == {**ON, "pbx_address": None}
 
 
-# --- creating, and the snippet ---
-
 async def test_create_line_renders_clips_and_shows_snippet(admin_client, db_conn, world, renders, listening):
     r = await admin_client.post("/v1/admin/phone/lines", json=_body(world, dailyTokens=5000))
     assert r.status_code == 201, r.text
     body = r.json()
     lid = body["id"]
     assert body == {
-        "id": lid, "name": "Front desk", "enabled": False, "profile": None,
-        "project": {"id": world["project"], "name": "Product docs"}, "model": "ollama:m1", "voice": KOKORO,
-        "language": "en", "greeting": GREETING, "maxCallS": 600, "maxCalls": 2, "dailyTokens": 5000,
-        "callsToday": 0, "lastCallAt": None, "transcripts": 0, "access": True, "closedReason": "off",
+        "id": lid, "name": "Front desk", "enabled": False, "profile": None, "project": None,
+        "model": "ollama:m1", "voice": KOKORO, "language": "en", "greeting": GREETING, "maxCallS": 600,
+        "maxCalls": 2, "dailyTokens": 5000, "callsToday": 0, "lastCallAt": None, "transcripts": 0,
+        "extension": None, "access": "anyone", "projectAccess": None, "attachedBy": None, "attachedAt": None,
+        "managers": [], "closedReason": "off",
         "snippet": "exten => 810,1,Answer()\n"
                    f" same => n,AudioSocket({lid},192.0.2.10:9092)\n"
                    " same => n,Hangup()"}
@@ -228,23 +240,83 @@ async def test_create_line_renders_clips_and_shows_snippet(admin_client, db_conn
     assert [c.text for c in clips if c.kind == "greeting"] == [GREETING]
     assert {c.voice_key for c in clips} == {"kokoro:af_heart:"}
     line = await store.get_line(db_conn, lid)
-    assert await project_role(db_conn, line.service_user_id, world["project"]) == "reader"
+    assert await project_role(db_conn, line.service_user_id, world["project"]) is None   # no project, no membership
     assert (await admin_client.get(f"/v1/admin/phone/lines/{lid}")).json() == body
     assert (await admin_client.get("/v1/admin/phone/lines")).json() == [body]
 
 
-async def test_create_can_switch_the_line_on(admin_client, world):
-    r = await admin_client.post("/v1/admin/phone/lines", json=_body(world, enabled=True))
-    assert r.status_code == 201, r.text
-    assert r.json()["enabled"] is True
+async def test_an_attached_line_shows_its_project_and_who_attached_it(admin_client, db_conn, world, line):
+    assert line["project"] == {"id": world["project"], "name": "Product docs"}
+    assert (line["access"], line["projectAccess"]) == ("anyone", True)
+    assert line["attachedBy"]["id"] == world["admin"].user_id and line["attachedAt"] is not None
+    await store.detach(db_conn, world["admin"], line["id"])
+    await _attach(db_conn, world, line["id"], access="verified")
+    again = (await admin_client.get(f"/v1/admin/phone/lines/{line['id']}")).json()
+    assert again["access"] == "verified" and again["projectAccess"] is True
 
 
-async def test_create_without_a_project_makes_an_off_line(admin_client, world):
-    r = await admin_client.post("/v1/admin/phone/lines", json=_body(world, projectId=None))
+async def test_create_takes_no_project(admin_client, world):
+    # the project and the profile go on through the attachment, never the create body
+    for extra in ({"projectId": world["project"]}, {"projectId": None}, {"profileId": None}):
+        assert (await admin_client.post("/v1/admin/phone/lines", json=_body(world, **extra))).status_code == 422
+
+
+async def test_a_new_line_cannot_be_created_switched_on(admin_client, db_conn, world):
+    _refusal(await admin_client.post("/v1/admin/phone/lines", json=_body(world, enabled=True)), 422, "no_project")
+    assert await store.list_lines(db_conn) == []
+
+
+async def test_create_with_extension_and_managers(admin_client, db_conn, world):
+    jane = await _jane(db_conn)
+    r = await admin_client.post("/v1/admin/phone/lines", json=_body(world, extension="810", managers=[jane]))
     assert r.status_code == 201, r.text
-    assert (r.json()["project"], r.json()["access"]) == (None, None)
-    _refusal(await admin_client.post("/v1/admin/phone/lines", json=_body(world, projectId=None, enabled=True)),
-             422, "no_project")
+    assert (r.json()["extension"], r.json()["managers"]) == ("810", [{"id": jane, "name": "Jane Doe"}])
+    assert await store.managed_line_ids(db_conn, jane) == {r.json()["id"]}
+
+
+async def test_extension_taken_is_409(admin_client, db_conn, world, line):
+    first = await admin_client.post("/v1/admin/phone/lines", json=_body(world, name="One", extension="810"))
+    assert first.status_code == 201
+    detail = _refusal(await admin_client.post("/v1/admin/phone/lines", json=_body(world, name="Two", extension="810")),
+                      409, "extension_taken")
+    assert detail["message"] == "Extension 810 is already another line's."
+    detail = _refusal(await admin_client.patch(f"/v1/admin/phone/lines/{line['id']}", json={"extension": "810"}),
+                      409, "extension_taken")
+    assert detail["message"] == "Extension 810 is already another line's."
+    assert (await store.get_line(db_conn, line["id"])).extension is None
+    assert sorted(ln.name for ln in await store.list_lines(db_conn)) == ["Front desk", "One"]
+
+
+@pytest.mark.parametrize("extension", ["81a", "", " 810", "8" * 16, "８１０", "81\n"])
+async def test_extension_must_be_digits(admin_client, world, extension):
+    assert (await admin_client.post("/v1/admin/phone/lines", json=_body(world, extension=extension))).status_code == 422
+
+
+async def test_a_manager_must_be_an_active_person(admin_client, db_conn, world, line):
+    pending = await _user(db_conn, "pa-pending", status="pending")
+    _refusal(await admin_client.post("/v1/admin/phone/lines", json=_body(world, name="X", managers=[pending])),
+             422, "unknown_person")
+    _refusal(await admin_client.patch(f"/v1/admin/phone/lines/{line['id']}", json={"managers": [pending]}),
+             422, "unknown_person")
+    unknown = "6f1c2a00-0000-4000-8000-0000000000aa"
+    _refusal(await admin_client.patch(f"/v1/admin/phone/lines/{line['id']}", json={"managers": [unknown]}),
+             422, "unknown_person")
+    assert [ln.name for ln in await store.list_lines(db_conn)] == ["Front desk"]
+
+
+async def test_patch_managers_replaces_the_set(admin_client, db_conn, world, line):
+    jane, other = await _jane(db_conn), await _user(db_conn, "pa-second", first="Sam")
+    url = f"/v1/admin/phone/lines/{line['id']}"
+    r = await admin_client.patch(url, json={"managers": [jane, other]})
+    assert {m["id"] for m in r.json()["managers"]} == {jane, other}
+    r = await admin_client.patch(url, json={"managers": [other]})
+    assert r.json()["managers"] == [{"id": other, "name": "Sam"}]
+    assert (await admin_client.patch(url, json={"name": "Renamed"})).json()["managers"] == r.json()["managers"]
+    assert (await admin_client.patch(url, json={"managers": []})).json()["managers"] == []
+    assert (await admin_client.patch(url, json={"managers": None})).status_code == 422
+
+
+
 
 
 async def test_snippet_is_null_when_not_listening(admin_client, line, monkeypatch):
@@ -276,7 +348,9 @@ async def test_a_named_or_bracketed_pbx_address_is_dialable(admin_client, line, 
 async def test_the_line_shows_its_profile_by_name(admin_client, db_conn, world):
     profile = await profile_library.create_profile(db_conn, name="Phone desk", description="", text="Be brief.",
                                                    updated_by=None)
-    r = await admin_client.post("/v1/admin/phone/lines", json=_body(world, profileId=profile.id))
+    r = await admin_client.post("/v1/admin/phone/lines", json=_body(world))
+    await _attach(db_conn, world, r.json()["id"], profile_id=profile.id)
+    r = await admin_client.get(f"/v1/admin/phone/lines/{r.json()['id']}")
     assert r.json()["profile"] == {"id": profile.id, "name": "Phone desk", "enabled": True}
     # Final fix F8: a profile switched off in the library is still the line's, but a call answers as the default
     # profile (profile_text.resolve skips a disabled one). The JSON says so, for the console to say it.
@@ -289,9 +363,6 @@ async def test_the_line_shows_its_profile_by_name(admin_client, db_conn, world):
         "id": profile.id, "name": "Phone desk", "enabled": False}
     assert [ln["profile"] for ln in (await admin_client.get("/v1/admin/phone/lines")).json()
             if ln["id"] == lid] == [{"id": profile.id, "name": "Phone desk", "enabled": False}]
-    _refusal(await admin_client.post("/v1/admin/phone/lines",
-                                     json=_body(world, profileId="6f1c2a00-0000-4000-8000-00000000000f")),
-             422, "unknown_profile")
 
 
 # --- why a line turns callers away (final fix F19) ---
@@ -386,11 +457,14 @@ async def test_switch_on_needs_project_and_greeting(admin_client, db_conn, world
     assert r.status_code == 200 and r.json()["enabled"] is True
 
 
-async def test_clearing_the_project_switches_the_line_off(admin_client, line):
+async def test_a_detached_line_reads_as_off_with_no_project(admin_client, db_conn, world, line):
     url = f"/v1/admin/phone/lines/{line['id']}"
     await admin_client.patch(url, json={"enabled": True})
-    r = await admin_client.patch(url, json={"projectId": None})
-    assert (r.json()["enabled"], r.json()["project"], r.json()["access"]) == (False, None, None)
+    await store.detach(db_conn, world["admin"], line["id"])
+    r = (await admin_client.get(url)).json()
+    assert (r["enabled"], r["project"], r["projectAccess"], r["access"], r["attachedBy"]) == (
+        False, None, None, "anyone", None)
+    _refusal(await admin_client.patch(url, json={"enabled": True}), 422, "no_project")
 
 
 # --- the clips (R11.7) ---
@@ -537,7 +611,9 @@ async def test_kokoro_takes_no_accent(admin_client, world):
 @pytest.mark.parametrize("change", [
     {"name": ""}, {"name": "   "}, {"name": "x" * 61}, {"greeting": ""}, {"greeting": "x" * 401},
     {"maxCallS": 59}, {"maxCallS": 3601}, {"maxCalls": 0}, {"maxCalls": 21}, {"language": "si"},
-    {"dailyTokens": -1}, {"model": ""}, {"model": "has space"}, {"projectId": "not-a-uuid"},
+    {"dailyTokens": -1}, {"model": ""}, {"model": "has space"}, {"projectId": "6f1c2a00-0000-4000-8000-000000000001"},
+    {"profileId": None}, {"extension": "81a"}, {"managers": ["not-a-uuid"]},
+    {"managers": ["6f1c2a00-0000-4000-8000-%012d" % i for i in range(51)]},
     {"voice": {"engine": "espeak", "voice": "x"}}, {"enabled": "yes"}, {"unknown": 1},
 ])
 async def test_bad_bodies_are_422_before_the_database(admin_client, db_conn, world, renders, change):
@@ -552,7 +628,8 @@ async def test_the_limits_themselves_are_accepted(admin_client, world):
     assert (r.json()["maxCallS"], r.json()["maxCalls"], r.json()["dailyTokens"]) == (3600, 20, 0)
 
 
-@pytest.mark.parametrize("field", ["name", "enabled", "model", "voice", "greeting", "maxCallS", "maxCalls"])
+@pytest.mark.parametrize("field", ["name", "enabled", "model", "voice", "greeting", "maxCallS", "maxCalls",
+                                   "managers"])
 async def test_patch_refuses_null_for_a_required_field(admin_client, line, field):
     assert (await admin_client.patch(f"/v1/admin/phone/lines/{line['id']}", json={field: None})).status_code == 422
 
@@ -568,33 +645,19 @@ async def test_patch_passes_only_the_fields_it_holds(admin_client, db_conn, line
     assert (await admin_client.patch("/v1/admin/phone/lines/not-a-uuid", json={})).status_code == 422
 
 
-# --- attaching a project (R2.6, R11.4, R11.10) ---
+# --- the project is no longer edited here (R2.6, R11.4, R11.10) ---
 
-@pytest.mark.parametrize("project,status", [("foreign", 404), ("read_only", 403)])
-async def test_only_a_maintainer_attaches_a_project(admin_client, db_conn, world, renders, line, project, status):
-    renders.clear()
-    r = await admin_client.post("/v1/admin/phone/lines", json=_body(world, projectId=world[project], name="Other"))
-    assert r.status_code == status
-    assert renders == [], "a refused attach must not wait on a render first"
-    assert [ln.name for ln in await store.list_lines(db_conn)] == ["Front desk"]
-    r = await admin_client.patch(f"/v1/admin/phone/lines/{line['id']}", json={"projectId": world[project]})
-    assert r.status_code == status
-    assert (await store.get_line(db_conn, line["id"])).project_id == world["project"]
+async def test_a_patch_takes_no_project_or_profile(admin_client, line):
+    for extra in ({"projectId": None}, {"projectId": "6f1c2a00-0000-4000-8000-000000000001"}, {"profileId": None}):
+        assert (await admin_client.patch(f"/v1/admin/phone/lines/{line['id']}", json=extra)).status_code == 422
 
 
-async def test_any_admin_may_save_a_line_whose_project_stays(conns, db_conn, world, line):
-    # the console sends the whole form: a non-member admin's rename carries the current project, which is no change
+async def test_any_admin_may_save_a_line(conns, db_conn, world, line):
+    # a non-member admin may rename a line: the project isn't theirs to change here
     async with _client(conns, world["other"]) as c:
-        r = await c.patch(f"/v1/admin/phone/lines/{line['id']}", json={"name": "Renamed", "projectId": world["project"]})
+        r = await c.patch(f"/v1/admin/phone/lines/{line['id']}", json={"name": "Renamed"})
     assert r.status_code == 200, r.text
     assert (r.json()["name"], r.json()["project"]["id"]) == ("Renamed", world["project"])
-
-
-async def test_moving_a_line_moves_its_membership(admin_client, db_conn, world, line):
-    r = await admin_client.patch(f"/v1/admin/phone/lines/{line['id']}", json={"projectId": world["second"]})
-    assert r.json()["project"] == {"id": world["second"], "name": "Second"} and r.json()["access"] is True
-    user = (await store.get_line(db_conn, line["id"])).service_user_id
-    assert await project_role(db_conn, user, world["project"]) is None
 
 
 async def test_a_non_member_admin_reads_lines_and_transcripts(conns, db_conn, world, line):
@@ -615,22 +678,21 @@ async def _revoke(db_conn, lid):
 async def test_restore_access_re_adds_the_membership(admin_client, conns, db_conn, world, line):
     lid = line["id"]
     user = await _revoke(db_conn, lid)
-    assert (await admin_client.get(f"/v1/admin/phone/lines/{lid}")).json()["access"] is False
-    # a save of the same project is not a change, and never re-adds it (R2.7)
-    r = await admin_client.patch(f"/v1/admin/phone/lines/{lid}", json={"projectId": world["project"],
-                                                                       "enabled": True})
-    assert r.status_code == 200 and r.json()["access"] is False
+    assert (await admin_client.get(f"/v1/admin/phone/lines/{lid}")).json()["projectAccess"] is False
+    # a save of the line never re-adds it (R2.7)
+    r = await admin_client.patch(f"/v1/admin/phone/lines/{lid}", json={"enabled": True})
+    assert r.status_code == 200 and r.json()["projectAccess"] is False
     # someone who isn't a maintainer of the project can't give it back
     async with _client(conns, world["other"]) as c:
         assert (await c.post(f"/v1/admin/phone/lines/{lid}/access")).status_code == 404
     assert await project_role(db_conn, user, world["project"]) is None
     r = await admin_client.post(f"/v1/admin/phone/lines/{lid}/access")
-    assert r.status_code == 200 and r.json()["access"] is True
+    assert r.status_code == 200 and r.json()["projectAccess"] is True
     assert await project_role(db_conn, user, world["project"]) == "reader"
     events = "SELECT count(*) FROM project_events WHERE subject_user_id = %s AND kind = 'member.added'"
     added = await _count(db_conn, events, user)
     again = await admin_client.post(f"/v1/admin/phone/lines/{lid}/access")
-    assert again.status_code == 200 and again.json()["access"] is True
+    assert again.status_code == 200 and again.json()["projectAccess"] is True
     assert await _count(db_conn, events, user) == added
 
 
@@ -679,7 +741,7 @@ async def finished_call(db_conn, line):
 async def test_calls_list_and_transcript(admin_client, db_conn, line, finished_call):
     lid = line["id"]
     older = await _call(db_conn, lid, "s-call-0", seconds_ago=3 * 86400)
-    refused = await store.record_refused_call(db_conn, lid, "busy")
+    refused = await store.record_refused_call(db_conn, await store.get_line(db_conn, lid), "busy")
     calls = (await admin_client.get(f"/v1/admin/phone/lines/{lid}/calls")).json()
     assert [c["id"] for c in calls] == [refused, finished_call, older]
     one = calls[1]
@@ -709,7 +771,7 @@ async def test_all_calls_newest_first_across_lines_and_paged(admin_client, db_co
     a = await _call(db_conn, line["id"], "s-all-a", seconds_ago=500)
     b = await _call(db_conn, second["id"], "s-all-b", seconds_ago=400)
     c = await _call(db_conn, line["id"], "s-all-c", seconds_ago=300)
-    refused = await store.record_refused_call(db_conn, second["id"], "busy")
+    refused = await store.record_refused_call(db_conn, await store.get_line(db_conn, second["id"]), "busy")
     page = (await admin_client.get("/v1/admin/phone/calls", params={"limit": 3})).json()
     assert [r["id"] for r in page["calls"]] == [refused, c, b]
     assert page["next"]
@@ -759,7 +821,7 @@ async def test_other_spellings_of_a_uuid_in_a_cursor_are_read_as_that_uuid_not_a
 async def line_with_two_calls(db_conn, line):
     for i in range(2):
         await _call(db_conn, line["id"], f"s-two-{i}")
-    await store.record_refused_call(db_conn, line["id"], "closed")
+    await store.record_refused_call(db_conn, await store.get_line(db_conn, line["id"]), "closed")
     return line
 
 
@@ -802,6 +864,59 @@ async def test_logs_hold_ids_not_the_greeting(admin_client, world, caplog):
     r = await admin_client.post("/v1/admin/phone/lines", json=_body(world))
     assert r.status_code == 201
     assert GREETING not in caplog.text
+
+
+# --- verified calls: the row shows who called, never the words (spec 5.6, 5.8) ---
+
+@pytest.fixture
+async def verified_row(db_conn, line):
+    """A verified call as Task 10 will write it, seeded with raw SQL: the caller's own chat, and the row naming them."""
+    jane = await _jane(db_conn)
+    await db_conn.execute("INSERT INTO chat_sessions (id, title, user_id, channel) VALUES ('v-chat', 'Phone call', "
+                          "%s, 'phone')", (jane,))
+    await db_conn.execute("INSERT INTO chat_messages (id, session_id, role, content, timestamp, status) "
+                          "VALUES ('m-v1', 'v-chat', 'user', 'A private question', 1, 'complete')")
+    cur = await db_conn.execute(
+        "INSERT INTO phone_calls (line_id, session_id, project_id, caller_user_id, ended_at, end_reason, turns) "
+        "VALUES (%s, 'v-chat', %s, %s, now(), 'caller', 1) RETURNING id", (line["id"], line["project"]["id"], jane))
+    return str((await cur.fetchone())[0])
+
+
+async def test_a_verified_call_shows_its_caller_not_its_words(admin_client, db_conn, line, verified_row):
+    [row] = (await admin_client.get(f"/v1/admin/phone/lines/{line['id']}/calls")).json()
+    assert row["caller"]["name"] == "Jane Doe" and row["transcript"] is False
+    got = (await admin_client.get(f"/v1/admin/phone/calls/{verified_row}")).json()
+    assert got["messages"] == [] and got["caller"]["name"] == "Jane Doe" and got["transcript"] is False
+    [every] = (await admin_client.get("/v1/admin/phone/calls")).json()["calls"]
+    assert every["caller"] == row["caller"] and every["transcript"] is False
+
+
+async def test_an_anonymous_call_has_no_caller(admin_client, db_conn, line, finished_call):
+    [row] = (await admin_client.get(f"/v1/admin/phone/lines/{line['id']}/calls")).json()
+    assert row["caller"] is None and row["transcript"] is True
+
+
+async def test_deleting_a_verified_call_keeps_the_callers_chat(admin_client, db_conn, line, verified_row):
+    r = await admin_client.delete(f"/v1/admin/phone/calls/{verified_row}")
+    assert r.status_code == 200 and r.json() == {"transcripts": 0}
+    assert await store.get_call(db_conn, verified_row) is None
+    assert await _count(db_conn, "SELECT count(*) FROM chat_sessions WHERE id = 'v-chat'") == 1
+
+
+async def test_transcripts_count_skips_verified_calls(admin_client, db_conn, line, finished_call, verified_row):
+    got = (await admin_client.get(f"/v1/admin/phone/lines/{line['id']}")).json()
+    assert got["transcripts"] == 1       # only the anonymous call's chat goes with the line
+    assert (await admin_client.delete(f"/v1/admin/phone/lines/{line['id']}")).json() == {"transcripts": 1}
+    assert await _count(db_conn, "SELECT count(*) FROM chat_sessions WHERE id = 'v-chat'") == 1
+
+
+async def test_snippet_uses_the_extension(admin_client, line, listening):
+    url = f"/v1/admin/phone/lines/{line['id']}"
+    own = phone_admin.SNIPPET_EXTEN + "1"
+    got = (await admin_client.patch(url, json={"extension": own})).json()
+    assert got["snippet"].startswith(f"exten => {own},1,Answer()\n")
+    got = (await admin_client.patch(url, json={"extension": None})).json()
+    assert got["snippet"].startswith(f"exten => {phone_admin.SNIPPET_EXTEN},1,Answer()\n")
 
 
 # --- on the app's own pooled connections (the router's real seam) ---
@@ -862,11 +977,13 @@ async def test_on_the_real_pool_saves_commit_and_hold_no_connection(pool_of_one,
     app.dependency_overrides[deps.get_current_user] = lambda: _p(admin, admin=True)
     app.include_router(phone_admin.router)
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
-        r = await c.post("/v1/admin/phone/lines", json={"name": "Real desk", "projectId": project, "model": "m1",
-                                                         "voice": KOKORO, "greeting": GREETING, "enabled": True})
+        r = await c.post("/v1/admin/phone/lines", json={"name": "Real desk", "model": "m1", "voice": KOKORO,
+                                                         "greeting": GREETING})
         assert r.status_code == 201, r.text
         lid = r.json()["id"]
-        r = await c.patch(f"/v1/admin/phone/lines/{lid}", json={"greeting": "A new welcome."})
+        async with pool_of_one.connection() as conn:
+            await store.attach(conn, _p(admin, admin=True), lid, project_id=project, profile_id=None, access="anyone")
+        r = await c.patch(f"/v1/admin/phone/lines/{lid}", json={"greeting": "A new welcome.", "enabled": True})
         assert r.status_code == 200, r.text
         async with pool_of_one.connection() as conn:        # committed: another connection sees it all
             line = await store.get_line(conn, lid)

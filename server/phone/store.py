@@ -15,19 +15,37 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from psycopg import errors as pg_errors
 from psycopg.types.json import Jsonb
 
 from server.auth.authz import require_project_role
 from server.chat.store import new_message_id
-from server.services import project_events
+from server.services import people, project_events
 from server.services.deployment_settings import deployment_zone
 from server.services.project_members import put_member
 
 logger = logging.getLogger(__name__)
 
 # What update_line accepts. `language` is fixed to 'en' in phase 1.
-_CHANGEABLE = frozenset({"name", "enabled", "profile_id", "project_id", "model_id", "voice", "greeting",
-                         "max_call_s", "max_calls", "daily_tokens"})
+# The project, profile and access are not here: they change only through attach and detach, which check who may.
+_CHANGEABLE = frozenset({"name", "enabled", "model_id", "voice", "greeting", "max_call_s", "max_calls",
+                         "daily_tokens", "extension"})
+
+
+class LineTaken(Exception):
+    """The line already has another project. Not a ValueError: the admin API answers it 409 `line_taken`, not 422."""
+
+
+class UnknownPerson(Exception):
+    """A manager id that isn't an active person. Not a ValueError: the admin API answers it 422 `unknown_person`."""
+
+
+class ExtensionTaken(Exception):
+    """Another line has this extension. The API answers 409 `extension_taken`."""
+
+    def __init__(self, extension: str):
+        super().__init__(extension)
+        self.extension = extension
 
 
 @dataclass(frozen=True)
@@ -52,6 +70,10 @@ class Line:
     max_calls: int
     service_user_id: str
     daily_tokens: int | None      # the service user's inference_daily_token_budget; None = the deployment default
+    extension: str | None = None  # digits the PBX dials to reach this line; None until the admin sets one
+    access: str = "anyone"        # who may call: 'anyone', or 'verified' (callers prove who they are)
+    attached_by: str | None = None
+    attached_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +88,8 @@ class Clip:
 
 _LINE_SQL = (
     "SELECT l.id, l.name, l.enabled, l.profile_id, l.project_id, l.model_id, l.voice, l.language, l.greeting, "
-    "l.max_call_s, l.max_calls, l.service_user_id, u.inference_daily_token_budget "
+    "l.max_call_s, l.max_calls, l.service_user_id, u.inference_daily_token_budget, "
+    "l.extension, l.access, l.attached_by, l.attached_at "
     "FROM phone_lines l JOIN users u ON u.id = l.service_user_id")
 
 
@@ -76,12 +99,13 @@ def _str_or_none(value) -> str | None:
 
 def _line(row) -> Line:
     (lid, name, enabled, profile_id, project_id, model_id, voice, language, greeting, max_call_s, max_calls,
-     service_user_id, daily_tokens) = row
+     service_user_id, daily_tokens, extension, access, attached_by, attached_at) = row
     return Line(id=str(lid), name=name, enabled=enabled, profile_id=_str_or_none(profile_id),
                 project_id=_str_or_none(project_id), model_id=model_id,
                 voice=LineVoice(voice["engine"], voice["voice"], voice.get("accent")),
                 language=language, greeting=greeting, max_call_s=max_call_s, max_calls=max_calls,
-                service_user_id=str(service_user_id), daily_tokens=daily_tokens)
+                service_user_id=str(service_user_id), daily_tokens=daily_tokens, extension=extension,
+                access=access, attached_by=_str_or_none(attached_by), attached_at=attached_at)
 
 
 def _voice_json(voice: LineVoice) -> Jsonb:
@@ -113,33 +137,39 @@ async def open_line_models(conn) -> list[str]:
     return [row[0] for row in await cur.fetchall()]
 
 
-async def _attach(conn, principal, project_id: str, user_id: str) -> None:
-    """Make the line's user a reader of the project. Publishing a project to anonymous callers needs a real
-    maintainer or owner of it: an admin who isn't a member is refused (404), as chat refuses them the project's
-    documents (admin_ok=False), and a member below maintainer gets 403."""
-    await require_project_role(conn, principal, project_id, "maintainer", admin_ok=False)
-    await put_member(conn, principal, project_id, user_id, "reader", show_email=False, line=True)
+def _taken(exc: pg_errors.UniqueViolation, extension: str | None) -> ExtensionTaken | None:
+    """The extension error for a unique violation on phone_lines.extension; None for any other violation."""
+    if exc.diag.constraint_name == "phone_lines_extension_key":
+        return ExtensionTaken(extension or "")
+    return None
 
 
-async def create_line(conn, principal, *, name: str, profile_id: str | None, project_id: str | None,
-                      model_id: str, voice: LineVoice, greeting: str, max_call_s: int = 600,
-                      max_calls: int = 2, daily_tokens: int | None = None) -> Line:
-    """A new line, switched off, with its service user and (when a project is given) that user as the project's
-    reader. Attaching a project needs a maintainer or owner (put_member's rule); a refusal rolls everything back."""
+async def create_line(conn, principal, *, name: str, model_id: str, voice: LineVoice, greeting: str,
+                      extension: str | None = None, max_call_s: int = 600, max_calls: int = 2,
+                      daily_tokens: int | None = None, project_id: str | None = None,
+                      profile_id: str | None = None, access: str = "anyone") -> Line:
+    """A new line, switched off, with its service user. It starts as a door with no project. `project_id` is a
+    convenience for tests and fixtures: it calls `attach` (which needs a maintainer or owner, and a refusal rolls
+    everything back). The admin API never passes it. Raises ExtensionTaken for an extension another line has."""
     line_id = str(uuid.uuid4())
-    async with conn.transaction():
-        cur = await conn.execute(
-            "INSERT INTO users (email, display_name, role, status, kind, capabilities, "
-            "inference_daily_token_budget) VALUES (%s, %s, 'member', 'active', 'line', '{chat}', %s) RETURNING id",
-            (f"line-{line_id}@phone-line.invalid", f"Phone line: {name}", daily_tokens))
-        user_id = str((await cur.fetchone())[0])
-        await conn.execute(
-            "INSERT INTO phone_lines (id, name, profile_id, project_id, model_id, voice, greeting, max_call_s, "
-            "max_calls, service_user_id, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (line_id, name, profile_id, project_id, model_id, _voice_json(voice), greeting, max_call_s,
-             max_calls, user_id, principal.user_id))
-        if project_id is not None:
-            await _attach(conn, principal, project_id, user_id)
+    try:
+        async with conn.transaction():
+            cur = await conn.execute(
+                "INSERT INTO users (email, display_name, role, status, kind, capabilities, "
+                "inference_daily_token_budget) VALUES (%s, %s, 'member', 'active', 'line', '{chat}', %s) "
+                "RETURNING id", (f"line-{line_id}@phone-line.invalid", f"Phone line: {name}", daily_tokens))
+            user_id = str((await cur.fetchone())[0])
+            await conn.execute(
+                "INSERT INTO phone_lines (id, name, model_id, voice, greeting, max_call_s, max_calls, "
+                "service_user_id, created_by, extension) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (line_id, name, model_id, _voice_json(voice), greeting, max_call_s, max_calls, user_id,
+                 principal.user_id, extension))
+            if project_id is not None:
+                await attach(conn, principal, line_id, project_id=project_id, profile_id=profile_id, access=access)
+    except pg_errors.UniqueViolation as exc:
+        if (taken := _taken(exc, extension)) is not None:
+            raise taken from None
+        raise
     logger.info("phone line %s created by %s", line_id, principal.user_id)
     return await get_line(conn, line_id)
 
@@ -155,62 +185,140 @@ async def _drop_memberships(conn, principal, user_id: str, *, keep_project: str 
                                     subject_user_id=user_id, details={"role": role})
 
 
+async def _locked(conn, line_id: str) -> tuple[str | None, str]:
+    """The line's project and service user, with the row locked. LookupError when there is no such line."""
+    cur = await conn.execute("SELECT project_id, service_user_id FROM phone_lines WHERE id = %s FOR UPDATE",
+                             (line_id,))
+    row = await cur.fetchone()
+    if row is None:
+        raise LookupError(f"no phone line {line_id}")
+    return _str_or_none(row[0]), str(row[1])
+
+
 async def update_line(conn, principal, line_id: str, **changes: Any) -> Line:
-    """Change a line. A new project is attached first (so a non-maintainer is refused before anything moves),
-    then the old membership goes. Clearing the project switches the line off. A name change renames the user."""
+    """Change a line's own settings. Its project, profile and access are not among them (see attach and detach).
+    A line without a project can't be switched on. A name change renames the user. Raises ExtensionTaken."""
     unknown = set(changes) - _CHANGEABLE
     if unknown:
         raise TypeError(f"update_line: unknown field(s) {sorted(unknown)}")
-    async with conn.transaction():
-        cur = await conn.execute("SELECT project_id, service_user_id FROM phone_lines WHERE id = %s FOR UPDATE",
-                                 (line_id,))
-        row = await cur.fetchone()
-        if row is None:
-            raise LookupError(f"no phone line {line_id}")
-        old_project, user_id = _str_or_none(row[0]), str(row[1])
-        new_project = changes.get("project_id", old_project)
-        if new_project != old_project:
-            if new_project is not None:
-                await _attach(conn, principal, new_project, user_id)
-            await _drop_memberships(conn, principal, user_id, keep_project=new_project)
-            if new_project is None:
-                changes["enabled"] = False
-        if changes.get("enabled") and new_project is None:
-            raise ValueError("a line without a project can't be switched on")
-        sets, params = [], []
-        for key, value in changes.items():
-            if key == "daily_tokens":
-                continue
-            sets.append(f"{key} = %s")
-            params.append(_voice_json(value) if key == "voice" else value)
-        if sets:
-            await conn.execute(f"UPDATE phone_lines SET {', '.join(sets)}, updated_at = now() WHERE id = %s",
-                               [*params, line_id])
-        if "name" in changes:
-            await conn.execute("UPDATE users SET display_name = %s WHERE id = %s",
-                               (f"Phone line: {changes['name']}", user_id))
-        if "daily_tokens" in changes:
-            await conn.execute("UPDATE users SET inference_daily_token_budget = %s WHERE id = %s",
-                               (changes["daily_tokens"], user_id))
+    try:
+        async with conn.transaction():
+            project_id, user_id = await _locked(conn, line_id)
+            if changes.get("enabled") and project_id is None:
+                raise ValueError("a line without a project can't be switched on")
+            sets, params = [], []
+            for key, value in changes.items():
+                if key == "daily_tokens":
+                    continue
+                sets.append(f"{key} = %s")
+                params.append(_voice_json(value) if key == "voice" else value)
+            if sets:
+                await conn.execute(f"UPDATE phone_lines SET {', '.join(sets)}, updated_at = now() WHERE id = %s",
+                                   [*params, line_id])
+            if "name" in changes:
+                await conn.execute("UPDATE users SET display_name = %s WHERE id = %s",
+                                   (f"Phone line: {changes['name']}", user_id))
+            if "daily_tokens" in changes:
+                await conn.execute("UPDATE users SET inference_daily_token_budget = %s WHERE id = %s",
+                                   (changes["daily_tokens"], user_id))
+    except pg_errors.UniqueViolation as exc:
+        if (taken := _taken(exc, changes.get("extension"))) is not None:
+            raise taken from None
+        raise
     logger.info("phone line %s updated by %s (%s)", line_id, principal.user_id, ",".join(sorted(changes)))
+    return await get_line(conn, line_id)
+
+
+async def attach(conn, principal, line_id: str, *, project_id: str, profile_id: str | None, access: str) -> Line:
+    """Put a project on the line (or change its profile or access when it is already on that project). Even an admin
+    needs to be a maintainer or owner of the project (admin_ok=False: a non-member admin gets 404, a member below
+    maintainer 403), because the line publishes the project to its callers. Raises LineTaken when the line is on
+    another project, LookupError for no such line. The line's user becomes a reader of the project, which also gives
+    back a membership a maintainer removed. Who attached it, and when, is kept from the first attach. The rule about
+    who may manage the line is the router's job."""
+    project_id = str(uuid.UUID(str(project_id)))
+    async with conn.transaction():
+        current, user_id = await _locked(conn, line_id)
+        await require_project_role(conn, principal, project_id, "maintainer", admin_ok=False)
+        if current is not None and current != project_id:
+            raise LineTaken(f"phone line {line_id} is on another project")
+        await conn.execute(
+            "UPDATE phone_lines SET project_id = %s, profile_id = %s, access = %s, updated_at = now(), "
+            "attached_by = CASE WHEN project_id IS NULL THEN %s ELSE attached_by END, "
+            "attached_at = CASE WHEN project_id IS NULL THEN now() ELSE attached_at END WHERE id = %s",
+            (project_id, profile_id, access, principal.user_id, line_id))
+        await put_member(conn, principal, project_id, user_id, "reader", show_email=False, line=True)
+    logger.info("phone line %s attached to project %s by %s", line_id, project_id, principal.user_id)
+    return await get_line(conn, line_id)
+
+
+async def detach(conn, principal, line_id: str) -> Line:
+    """Take the project off the line: its user leaves every project, the profile, access and who-attached-it are
+    cleared (access goes back to 'anyone') and the line is switched off. No project role is checked here: shrinking
+    who can hear a project is always allowed; the router decides who may ask."""
+    async with conn.transaction():
+        _, user_id = await _locked(conn, line_id)
+        await _drop_memberships(conn, principal, user_id, keep_project=None)
+        await conn.execute(
+            "UPDATE phone_lines SET project_id = NULL, profile_id = NULL, attached_by = NULL, attached_at = NULL, "
+            "access = 'anyone', enabled = FALSE, updated_at = now() WHERE id = %s", (line_id,))
+    logger.info("phone line %s detached by %s", line_id, principal.user_id)
     return await get_line(conn, line_id)
 
 
 async def restore_access(conn, principal, line_id: str) -> Line:
     """Make the line's user a reader of its current project again, after a maintainer removed it (R11.4). The same
-    attach path as create and update, so only a maintainer or owner may; a line that has access keeps it unchanged.
-    Raises LookupError for no such line, ValueError for a line with no project."""
+    attach path, so only a maintainer or owner may; a line that has access keeps it unchanged. Raises LookupError
+    for no such line, ValueError for a line with no project."""
     async with conn.transaction():
-        cur = await conn.execute("SELECT project_id, service_user_id FROM phone_lines WHERE id = %s FOR UPDATE",
-                                 (line_id,))
-        row = await cur.fetchone()
-        if row is None:
-            raise LookupError(f"no phone line {line_id}")
-        if row[0] is None:
+        # the row lock holds across the read and the attach, so a switch of access or a detach that commits in
+        # between can't be undone with stale values
+        project_id, _ = await _locked(conn, line_id)
+        if project_id is None:
             raise ValueError("a line without a project has no access to restore")
-        await _attach(conn, principal, str(row[0]), str(row[1]))
-    logger.info("phone line %s: project access restored by %s", line_id, principal.user_id)
-    return await get_line(conn, line_id)
+        line = await get_line(conn, line_id)
+        return await attach(conn, principal, line_id, project_id=project_id, profile_id=line.profile_id,
+                            access=line.access)
+
+
+async def set_managers(conn, principal, line_id: str, user_ids: list[str]) -> None:
+    """Replace the line's managers. Every id must be an active person (never a phone line's user): UnknownPerson
+    otherwise, and nothing changes. People who stay keep their original added_by and added_at."""
+    try:
+        wanted = sorted({str(uuid.UUID(str(u))) for u in user_ids})
+    except ValueError:
+        raise UnknownPerson("not a person") from None
+    async with conn.transaction():
+        await _locked(conn, line_id)
+        cur = await conn.execute(
+            "SELECT count(*) FROM users WHERE id = ANY(%s::uuid[]) AND kind = 'person' AND status = 'active'",
+            (wanted,))
+        if (await cur.fetchone())[0] != len(wanted):
+            raise UnknownPerson("not a person")
+        await conn.execute("DELETE FROM phone_line_managers WHERE line_id = %s AND user_id <> ALL(%s::uuid[])",
+                           (line_id, wanted))
+        for user_id in wanted:
+            await conn.execute("INSERT INTO phone_line_managers (line_id, user_id, added_by) VALUES (%s,%s,%s) "
+                               "ON CONFLICT DO NOTHING", (line_id, user_id, principal.user_id))
+    logger.info("phone line %s: %d manager(s) set by %s", line_id, len(wanted), principal.user_id)
+
+
+async def list_managers(conn, line_ids: list[str]) -> dict[str, list[dict]]:
+    """Each line's managers as `{id, name}`, in the order they were added; every asked line has an entry. Names are
+    the one people label, with email hidden."""
+    out: dict[str, list[dict]] = {lid: [] for lid in line_ids}
+    cur = await conn.execute(
+        f"SELECT m.line_id, {people.person_cols('u')} FROM phone_line_managers m JOIN users u ON u.id = m.user_id "
+        "WHERE m.line_id = ANY(%s::uuid[]) ORDER BY m.added_at, m.user_id", (line_ids,))
+    for row in await cur.fetchall():
+        out[str(row[0])].append(people.person_from(row[1:], False))
+    return out
+
+
+async def managed_line_ids(conn, user_id: str) -> set[str]:
+    """The ids of the lines this person manages."""
+    cur = await conn.execute("SELECT line_id FROM phone_line_managers WHERE user_id = %s", (user_id,))
+    return {str(row[0]) for row in await cur.fetchall()}
 
 
 async def delete_line(conn, principal, line_id: str) -> int:
@@ -262,28 +370,29 @@ async def open_call(conn, line: Line, *, session_id: str, now_ms: int) -> str:
         title = "Call " + datetime.fromtimestamp(now_ms / 1000, zone).strftime("%Y-%m-%d %H:%M")
         # title_source 'person': the helper only renames 'default' and 'cut' titles, and this one should stay.
         await conn.execute(
-            "INSERT INTO chat_sessions (id, title, title_source, model, pins, user_id, scope_project_id) "
-            "VALUES (%s, %s, 'person', %s, %s, %s, %s)",
+            "INSERT INTO chat_sessions (id, title, title_source, model, pins, user_id, scope_project_id, channel) "
+            "VALUES (%s, %s, 'person', %s, %s, %s, %s, 'phone')",
             (session_id, title, line.model_id, Jsonb([]), line.service_user_id, line.project_id))
         await conn.execute(
             "INSERT INTO chat_messages (id, session_id, role, content, timestamp, status, model) "
             "VALUES (%s, %s, 'assistant', %s, %s, 'complete', %s)",
             (new_message_id("a"), session_id, line.greeting, now_ms, line.model_id))
-        cur = await conn.execute("INSERT INTO phone_calls (line_id, session_id) VALUES (%s, %s) RETURNING id",
-                                 (line.id, session_id))
+        cur = await conn.execute("INSERT INTO phone_calls (line_id, session_id, project_id) VALUES (%s, %s, %s) RETURNING id",
+            (line.id, session_id, line.project_id))
         call_id = str((await cur.fetchone())[0])
     logger.info("phone call %s opened on line %s", call_id, line.id)
     return call_id
 
 
-async def record_refused_call(conn, line_id: str, end_reason: str) -> str:
-    """A call refused at connect ('busy' or 'closed'): a row with no chat, ended the moment it started."""
+async def record_refused_call(conn, line: Line, end_reason: str) -> str:
+    """A call refused at connect ('busy', 'closed' or 'refused'): a row with no chat, ended the moment it started,
+    on the project the line has now."""
     async with conn.transaction():
         cur = await conn.execute(
-            "INSERT INTO phone_calls (line_id, ended_at, end_reason, turns) VALUES (%s, now(), %s, 0) "
-            "RETURNING id", (line_id, end_reason))
+            "INSERT INTO phone_calls (line_id, project_id, ended_at, end_reason, turns) "
+            "VALUES (%s, %s, now(), %s, 0) RETURNING id", (line.id, line.project_id, end_reason))
         call_id = str((await cur.fetchone())[0])
-    logger.info("phone call %s refused on line %s (%s)", call_id, line_id, end_reason)
+    logger.info("phone call %s refused on line %s (%s)", call_id, line.id, end_reason)
     return call_id
 
 
@@ -312,14 +421,18 @@ async def close_stale_calls(conn, older_than_s: int) -> int:
 # An open call older than its line's longest call plus this was left by a crash: it is not in progress any more (R11.2).
 LIVE_GRACE_S = 60
 _CALL_COLS = ("c.id, c.line_id, c.session_id, c.started_at, c.ended_at, c.end_reason, c.turns, c.stats, "
-              "(c.ended_at IS NULL AND c.started_at > now() - (l.max_call_s + %s) * interval '1 second')")
-_CALL_FROM = "FROM phone_calls c JOIN phone_lines l ON l.id = c.line_id"
+              "(c.ended_at IS NULL AND c.started_at > now() - (l.max_call_s + %s) * interval '1 second'), "
+              f"c.project_id, c.caller_user_id, {people.person_cols('cu')}")
+_CALL_FROM = ("FROM phone_calls c JOIN phone_lines l ON l.id = c.line_id "
+              "LEFT JOIN users cu ON cu.id = c.caller_user_id")
 
 
 def _call(row) -> dict:
-    cid, line_id, session_id, started_at, ended_at, end_reason, turns, stats, live = row
+    cid, line_id, session_id, started_at, ended_at, end_reason, turns, stats, live, project_id, caller_id = row[:11]
     return {"id": str(cid), "line_id": str(line_id), "session_id": session_id, "started_at": started_at,
-            "ended_at": ended_at, "end_reason": end_reason, "turns": turns, "stats": stats, "in_progress": live}
+            "ended_at": ended_at, "end_reason": end_reason, "turns": turns, "stats": stats, "in_progress": live,
+            "project_id": _str_or_none(project_id), "caller_user_id": _str_or_none(caller_id),
+            "caller": people.person_from(row[11:17], False)}
 
 
 async def list_calls(conn, line_id: str, limit: int = 50) -> list[dict]:
@@ -362,7 +475,8 @@ async def list_all_calls(conn, limit: int, before: tuple[datetime, str] | None =
 
 
 async def get_call(conn, call_id: str) -> dict | None:
-    """One call with its transcript: `messages`, oldest first (empty for a refused call or a deleted chat). A
+    """One call with its transcript: `messages`, oldest first (empty for a refused call, a deleted chat, or a
+    verified call, whose words stay with its caller). A
     question and its reply in the same millisecond keep that order, as in the chat store (R11.9)."""
     try:
         uuid.UUID(str(call_id))
@@ -374,7 +488,8 @@ async def get_call(conn, call_id: str) -> dict | None:
         return None
     call = _call(row)
     messages: list[dict] = []
-    if call["session_id"]:
+    # a verified call's words are the caller's own chat, never shown through the line (spec 5.6)
+    if call["session_id"] and call["caller_user_id"] is None:
         cur = await conn.execute(
             "SELECT id, role, content, timestamp, status, finish_reason FROM chat_messages "
             "WHERE session_id = %s ORDER BY timestamp, CASE role WHEN 'user' THEN 1 ELSE 3 END, created_at, id",
@@ -386,10 +501,11 @@ async def get_call(conn, call_id: str) -> dict | None:
 
 
 async def delete_call(conn, call_id: str) -> None:
-    """Delete a call's chat (its messages cascade), then the row."""
+    """Delete the row, and an anonymous call's chat (its messages cascade). A verified call's chat is its caller's:
+    only they delete it (spec 5.8)."""
     async with conn.transaction():
-        cur = await conn.execute("SELECT session_id FROM phone_calls WHERE id = %s", (call_id,))
+        cur = await conn.execute("SELECT session_id, caller_user_id FROM phone_calls WHERE id = %s", (call_id,))
         row = await cur.fetchone()
-        if row and row[0]:
+        if row and row[0] and row[1] is None:
             await conn.execute("DELETE FROM chat_sessions WHERE id = %s", (row[0],))
         await conn.execute("DELETE FROM phone_calls WHERE id = %s", (call_id,))

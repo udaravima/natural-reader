@@ -114,6 +114,10 @@ async def test_a_call_after_034_is_answered_as_before(upgraded_pool, real_call):
 
     (session_id, end_reason, turns, owner), = await _calls_after_the_old_one(upgraded_pool)
     assert (end_reason, turns, str(owner)) == ("caller", 1, IDS["line_user"])
+    # the new call's chat is marked a phone call, and its row names the project it came in on
+    chat = await _one(upgraded_pool, "SELECT s.channel, c.project_id FROM chat_sessions s "
+                                     "JOIN phone_calls c ON c.session_id = s.id WHERE s.id = %s", (session_id,))
+    assert (chat[0], str(chat[1])) == ("phone", IDS["project"])
     assert [(m[0], m[1]) for m in await messages_of(upgraded_pool, session_id)] == [
         ("assistant", GREETING), ("user", QUESTION), ("assistant", "We open at nine.")]
 
