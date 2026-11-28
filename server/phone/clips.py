@@ -20,7 +20,15 @@ DEFAULT_CLIP_TEXTS: dict[str, list[str]] = {
     "still": ["Are you still there?"],
     "sorry": ["Sorry, I didn't get that. Could you say it again?"],
     "filler": ["Let me check.", "One moment."],
+    # the keypad phase of a verified line (spec 5.2)
+    "ask_id": ["Please key in your phone id, then hash."],
+    "ask_pin": ["Now your PIN, then hash."],
+    "not_matched": ["That didn't match. Please try again."],
+    "verified": ["Thank you. What would you like to know?"],
 }
+# The clips a line needs before it may be switched to "verified users only": a line made before the keypad existed
+# has none of them, and is rendered afresh first.
+VERIFIED_KINDS = ("ask_id", "ask_pin", "not_matched", "verified")
 
 
 async def render_clips(line: Line) -> list[Clip]:

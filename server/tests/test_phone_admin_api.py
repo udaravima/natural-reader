@@ -29,6 +29,7 @@ from server.routers import phone_admin
 from server.services import console_settings, inference_budget, model_settings, profile_library
 from server.tests import seed
 from server.tests.chat_harness import FakeRouter
+from server.tests.phone_fixtures import seed_verified_call
 from server.tests.dbutil import ADMIN_URL, apply_migrations, url_for
 from server.tests.test_project_members import _p, _user
 
@@ -871,15 +872,8 @@ async def test_logs_hold_ids_not_the_greeting(admin_client, world, caplog):
 @pytest.fixture
 async def verified_row(db_conn, line):
     """A verified call as Task 10 will write it, seeded with raw SQL: the caller's own chat, and the row naming them."""
-    jane = await _jane(db_conn)
-    await db_conn.execute("INSERT INTO chat_sessions (id, title, user_id, channel) VALUES ('v-chat', 'Phone call', "
-                          "%s, 'phone')", (jane,))
-    await db_conn.execute("INSERT INTO chat_messages (id, session_id, role, content, timestamp, status) "
-                          "VALUES ('m-v1', 'v-chat', 'user', 'A private question', 1, 'complete')")
-    cur = await db_conn.execute(
-        "INSERT INTO phone_calls (line_id, session_id, project_id, caller_user_id, ended_at, end_reason, turns) "
-        "VALUES (%s, 'v-chat', %s, %s, now(), 'caller', 1) RETURNING id", (line["id"], line["project"]["id"], jane))
-    return str((await cur.fetchone())[0])
+    return await seed_verified_call(db_conn, line_id=line["id"], project_id=line["project"]["id"],
+                                    caller_id=await _jane(db_conn))
 
 
 async def test_a_verified_call_shows_its_caller_not_its_words(admin_client, db_conn, line, verified_row):

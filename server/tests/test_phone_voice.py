@@ -17,7 +17,7 @@ import soundfile as sf
 from server import chat_voice, endpoints
 from server.phone import clips as clips_mod
 from server.phone import store, voice
-from server.phone.clips import DEFAULT_CLIP_TEXTS, ClipCache, render_clips
+from server.phone.clips import DEFAULT_CLIP_TEXTS, VERIFIED_KINDS, ClipCache, render_clips
 from server.phone.store import Clip, Line, LineVoice
 from server.schemas import BatchTTSRequest, TTSRequest
 
@@ -193,7 +193,7 @@ def test_default_texts_are_the_rulings():
     assert DEFAULT_CLIP_TEXTS["busy"] == ["Sorry, this line is busy. Please call again later."]
     assert DEFAULT_CLIP_TEXTS["still"] == ["Are you still there?"]
     assert DEFAULT_CLIP_TEXTS["filler"] == ["Let me check.", "One moment."]
-    assert set(DEFAULT_CLIP_TEXTS) == {"busy", "closed", "goodbye", "still", "sorry", "filler"}
+    assert set(DEFAULT_CLIP_TEXTS) == {"busy", "closed", "goodbye", "still", "sorry", "filler", *VERIFIED_KINDS}
 
 
 async def test_render_clips_has_every_kind(monkeypatch):
