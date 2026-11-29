@@ -55,16 +55,19 @@ function buildComponents(darkMode, pageData) {
         return Component;
     };
 
-    // Fenced blocks keep the block-index wrapper attribute the highlight and
-    // auto-scroll look up; the block itself is not highlighted.
+    // Fenced blocks and diagrams carry the block index (auto-scroll looks it up)
+    // and the same ring as other blocks while their announcement is read aloud.
     const codeOverrides = makeCodeOverrides({
         surface: 'reader',
         darkMode,
-        preProps: (node) => {
+        preProps: (node, activeBlock) => {
             const offset = node?.position?.start?.offset;
             const i = findBlockIndex(offset);
             const isTopLevel = i >= 0 && pageData.blockOffsets[i][0] === offset;
-            return { 'data-block-index': isTopLevel ? i : undefined };
+            return {
+                'data-block-index': isTopLevel ? i : undefined,
+                className: `transition-colors duration-200 ${isTopLevel ? highlightFor(i === activeBlock) : ''}`,
+            };
         },
     });
 
