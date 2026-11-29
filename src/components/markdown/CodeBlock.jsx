@@ -4,6 +4,7 @@ import { copyText } from './copyText';
 import { displayName, highlightToElements, loadHighlighter, useHighlighterReady } from './highlight';
 import { paletteVars } from './codePalette';
 import DiffView from './DiffView';
+import MermaidDiagram from './MermaidDiagram';
 import './code.css';
 
 // Per-surface sizing, close to what each surface used before.
@@ -13,9 +14,15 @@ const SURFACE = {
   chat: { margin: 'my-2', text: 'text-xs' },
 };
 
-export default function CodeBlock({ language, code, darkMode, surface, wrapperProps = {} }) {
-  // Read now, used by the diagram view in a later task.
-  useContext(CodeBlockContext);
+export default function CodeBlock(props) {
+  const { complete, onFixDiagram } = useContext(CodeBlockContext);
+  if (props.language === 'mermaid') {
+    return <MermaidDiagram {...props} complete={complete} onFixDiagram={onFixDiagram} />;
+  }
+  return <HighlightedCode {...props} />;
+}
+
+function HighlightedCode({ language, code, darkMode, surface, wrapperProps = {} }) {
   const [state, setState] = useState('idle');
   const timer = useRef(null);
   const codeRef = useRef(null);
@@ -39,7 +46,7 @@ export default function CodeBlock({ language, code, darkMode, surface, wrapperPr
   const copyLabel = state === 'copied' ? 'Copied' : state === 'manual' ? 'Press Ctrl+C' : 'Copy';
 
   return (
-    <div {...wrapperProps} className={`${s.margin} rounded-lg overflow-hidden code-block`} style={paletteVars(darkMode)}>
+    <div {...wrapperProps} className={`${s.margin} rounded-lg overflow-hidden code-block ${wrapperProps.className || ''}`} style={paletteVars(darkMode)}>
       <div className="flex items-center justify-between px-3 pt-1.5 text-xs opacity-80">
         {language ? <span data-code-label>{displayName(language)}</span> : <span />}
         <button

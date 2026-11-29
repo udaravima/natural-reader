@@ -1,5 +1,7 @@
+import { useContext } from 'react';
 import CodeBlock from './CodeBlock';
 import { codeInfo } from './codeInfo';
+import { ActiveBlockContext } from './ActiveBlockContext';
 
 // `pre` owns every fenced block (it reads language and text from its node and
 // ignores children), so `code` is only reached for inline code. react-markdown
@@ -11,7 +13,8 @@ export function makeCodeOverrides({ surface, darkMode, preProps = () => ({}) }) 
     code: ({ children }) => (
       <code className={`px-1 py-0.5 rounded ${pill} font-mono ${bg}`}>{children}</code>
     ),
-    pre: ({ node }) => {
+    pre: function Pre({ node }) {
+      const activeBlock = useContext(ActiveBlockContext);
       const { language, code } = codeInfo(node);
       return (
         <CodeBlock
@@ -19,7 +22,7 @@ export function makeCodeOverrides({ surface, darkMode, preProps = () => ({}) }) 
           code={code}
           darkMode={darkMode}
           surface={surface}
-          wrapperProps={preProps(node)}
+          wrapperProps={preProps(node, activeBlock)}
         />
       );
     },
