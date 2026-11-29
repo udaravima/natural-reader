@@ -358,7 +358,7 @@ async def _choose(db_conn, value):
 async def test_with_kokoro_the_route_reads_with_the_persons_own_voice(voice_client, monkeypatch):
     spoken = []
 
-    def speak(text, voice, speed):
+    def speak(engine, text, voice, speed):
         spoken.append((text, voice, speed))
         return np.zeros(2400, dtype=np.float32), 24000
     monkeypatch.setattr(endpoints, "_speak", speak)
@@ -411,7 +411,7 @@ async def test_a_voice_that_isnt_googles_reads_with_the_admins(voice_client, db_
 
 async def test_kokoro_ignores_the_google_voice(voice_client, monkeypatch):
     spoken = []
-    monkeypatch.setattr(endpoints, "_speak", lambda text, voice, speed: spoken.append(voice) or (np.zeros(240, dtype=np.float32), 24000))
+    monkeypatch.setattr(endpoints, "_speak", lambda engine, text, voice, speed: spoken.append(voice) or (np.zeros(240, dtype=np.float32), 24000))
     r = await voice_client.post("/v1/chat/voice", json={"text": "Hi.", "voice": "bf_emma", "google_voice": "Puck"})
     assert r.status_code == 200 and spoken == ["bf_emma"]
 
