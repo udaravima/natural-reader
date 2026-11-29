@@ -56,8 +56,10 @@ whether the extension may reach that site; allow it, or every read fails with
 
 ## Usage
 
-- **Read Selection:** Select text → right-click → **"Read selection aloud"** (toolbar pops up with playback controls; audio plays immediately)
+- **Read Selection:** Select text → right-click → **"Read selection aloud"** (toolbar pops up with playback controls; the selection is read as it is, in chunks like a page)
 - **Read Whole Page:** Right-click on the page → **"Read whole page aloud"** (text is chunked automatically; a toolbar shows the progress, e.g., "chunk 3 / 10")
+  - The first chunk is about 100 characters (at most 400), so speech starts within a few seconds. Each later chunk holds up to twice the characters of the one before it (at most 3,000) and renders while that one plays. Kokoro renders about 5× faster than speech plays, at any speed, so there's no gap. The exception is a single sentence much longer than the one before it, which can still leave a short silence.
+  - A highlighted code block is announced ("A code block, 12 lines.") and a Mermaid diagram as "A diagram.", instead of being read. A plain `<pre>` with no code markup, such as a man page or an RFC, is read as prose. A data table (one with header cells) is read as its column names, then one row at a time, skipping hidden rows. List items and headings are read separately. Toolbar buttons ("Copy"), hidden text, icons and scripts are skipped. FAQ or accordion buttons in headings are read. A closed `<details>` is read as its summary only.
 - **Playback Controls:** Play/Pause, Stop, and seek bar in the toolbar
 - **Voice & Speed:** Click the extension popup → **Options** or right-click the extension icon → **Options page**
   - Choose a voice, adjust playback speed, change the backend URL, and paste an access token

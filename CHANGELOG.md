@@ -65,6 +65,31 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **A batch of sentences no longer keeps everyone else waiting for Kokoro.**
+  `/v1/batch_synthesize`, used by the browser extension (30 sentences a
+  request) and the audiobook export, held Kokoro until its last sentence:
+  about a minute for 30 sentences on CPU. Meanwhile the reader's sentences
+  timed out (15 s) and a phone caller heard silence. It now takes Kokoro one
+  sentence at a time, so a request that arrives mid-batch is rendered after
+  the current sentence. The export still runs, and a batch takes longer
+  only while others are also reading.
+- **The browser extension starts speaking within seconds, and reads pages the
+  way a listener needs them.** Reading starts with a chunk of about 100
+  characters. Each next chunk holds up to twice the characters of the one
+  before it (at most 3,000), since Kokoro renders about 5x faster than speech
+  plays, at any speed. The first sound used to wait for 30 sentences.
+  Modelled from measured render speed on real pages (not timed with audio):
+  MDN about 37 s → 3 s, a GitHub README 108 s → 1.5 s, with no silence
+  between chunks. A long selection is now chunked too, not sent as one
+  request.
+  "Read whole page aloud" announces a highlighted code block ("A code block,
+  12 lines.") or a Mermaid diagram ("A diagram.") instead of reading its
+  source. A plain `<pre>` (a man page, an RFC) is still read as prose. It
+  reads a data table as its column names, then one row at a time (hidden rows
+  skipped), and reads list items and headings separately. It skips toolbar
+  buttons, hidden text, icons and scripts, but reads FAQ buttons in headings
+  and the page behind an open cookie dialog. A plain-text file is still read
+  as prose.
 - **Read-aloud no longer stalls on a Markdown table.** A whole table was read
   as one "sentence" (1,288 characters in one document), which Kokoro can't
   render within the reader's 15 s request timeout. Three retries of the same
