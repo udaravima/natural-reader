@@ -100,6 +100,9 @@ async def test_a_batch_stops_soon_after_the_client_leaves(app):
 @pytest.mark.asyncio
 async def test_a_queued_batch_whose_client_left_never_runs(app):
     a, fake = app
+    # Requests take turns at Kokoro sentence by sentence, so the second batch's client must leave before its first
+    # turn: at 0.2 s a sentence, the cancel at 0.1 s lands inside the first batch's first sentence.
+    fake.seconds = 0.2
     first_gone, second_gone = asyncio.Event(), asyncio.Event()
     first = asyncio.create_task(_call(a, "/v1/batch_synthesize", _batch(8), first_gone))
     await asyncio.sleep(0.05)             # the first holds the lock
@@ -122,6 +125,7 @@ async def test_a_batch_whose_client_stays_runs_to_the_end(app):
 async def test_a_single_synthesis_whose_client_left_never_runs(app):
     import json
     a, fake = app
+    fake.seconds = 0.2                    # the cancel must land before the single's first turn (see above)
     hold = asyncio.Event()
     first = asyncio.create_task(_call(a, "/v1/batch_synthesize", _batch(6), hold))
     await asyncio.sleep(0.05)
@@ -133,3 +137,30 @@ async def test_a_single_synthesis_whose_client_left_never_runs(app):
     codes = await asyncio.wait_for(asyncio.gather(first, single), timeout=10)
     assert codes[0] == 200
     assert fake.calls == 6, f"the cancelled single synthesis still ran (statuses {codes})"
+
+
+@pytest.mark.asyncio
+async def test_a_single_read_is_not_kept_waiting_behind_a_whole_batch(app):
+    """One Kokoro, shared: the extension's 30-sentence pages and the audiobook export use batches, while the reader
+    sends one sentence at a time with a 15 s timeout and a phone call waits for its next answer. A batch that held
+    Kokoro to its end kept them waiting for all of it (about a minute for a 30-sentence page on CPU); now each
+    request gets a turn between a batch's sentences."""
+    import json
+    a, fake = app
+    never = asyncio.Event()
+    batch = asyncio.create_task(_call(a, "/v1/batch_synthesize", _batch(20), never))   # ~1 s of sentences
+    for _ in range(1000):                 # bounded: a batch that never reaches Kokoro fails, it doesn't hang
+        if fake.calls:
+            break
+        await asyncio.sleep(0.005)
+    assert fake.calls, "the batch never reached Kokoro"
+    t0 = time.monotonic()
+    code = await asyncio.wait_for(_call(a, "/v1/synthesize", json.dumps(
+        {"text": "Hi.", "voice": "af_heart", "speed": 1}).encode(), never), timeout=5)
+    waited = time.monotonic() - t0
+    assert code == 200
+    assert not batch.done(), "the single read waited for the whole batch"
+    assert waited < 0.4, f"the single read waited {waited:.2f} s behind the batch"
+    assert await asyncio.wait_for(batch, timeout=10) == 200
+    assert fake.calls == 21
+    assert not endpoints.inference_lock.locked()

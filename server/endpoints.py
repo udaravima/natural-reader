@@ -78,8 +78,9 @@ async def _client_gone(http_request: Request) -> bool:
     """A browser that aborts (the audiobook's Cancel, a closed tab) doesn't stop
     a running handler: without these checks the server synthesized every
     cancelled page, and other reads queued behind the lock (measured: a
-    one-word read waited 76.8 s after Cancel). Checked before taking the lock
-    and between sentences; a sentence already in Kokoro still finishes."""
+    one-word read waited 76.8 s after Cancel). Checked once a request's turn at
+    the lock comes (for a batch, at each sentence's turn); a sentence already in
+    Kokoro still finishes."""
     return await http_request.is_disconnected()
 
 
@@ -138,7 +139,10 @@ async def batch_synthesize(
 ):
     """
     Accepts a list of sentences, returns a single merged WAV audio as Base64.
-    Holds the lock for the entire batch to avoid per-sentence queue contention.
+    Takes Kokoro one sentence at a time: the lock is FIFO, so a reader sentence or a phone answer that arrives
+    mid-batch waits one sentence for each request already waiting, not for whole batches (the extension's
+    30-sentence pages and the audiobook export's pages used to hold it for a minute or more on CPU, past the
+    reader's 15 s timeout). A single very long sentence still holds Kokoro for as long as it takes to render.
     """
     # print(f"[TTS] Batch request: {len(request.sentences)} sentences, voice={request.voice}, speed={request.speed}")
     try:
@@ -148,24 +152,24 @@ async def batch_synthesize(
         all_audio = []
         sample_rate = None
 
-        async with _holding_kokoro() as run:
-            for i, sentence in enumerate(request.sentences):
+        for i, sentence in enumerate(request.sentences):
+            if not sentence.strip():
+                continue
+            async with _holding_kokoro() as run:
+                # Checked once it is this batch's turn, so a client that left while others had Kokoro costs nothing.
                 if await _client_gone(http_request):
                     logger.info("tts: client left after %d of %d sentences; stopped", i, len(request.sentences))
                     raise HTTPException(status_code=CLIENT_GONE, detail="Client closed the request")
-                if not sentence.strip():
-                    continue
-
                 audio, sr = await run(_speak, sentence, request.voice, request.speed)
 
-                if sample_rate is None:
-                    sample_rate = sr
+            if sample_rate is None:
+                sample_rate = sr
 
-                if len(audio) > 0:
-                    all_audio.append(audio)
-                    # Add a short silence (0.3 seconds) between sentences
-                    silence = np.zeros(int(sample_rate * 0.3), dtype=audio.dtype)
-                    all_audio.append(silence)
+            if len(audio) > 0:
+                all_audio.append(audio)
+                # Add a short silence (0.3 seconds) between sentences
+                silence = np.zeros(int(sample_rate * 0.3), dtype=audio.dtype)
+                all_audio.append(silence)
 
         if not all_audio:
             raise HTTPException(status_code=400, detail="No audio generated from sentences")
