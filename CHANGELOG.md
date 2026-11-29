@@ -6,6 +6,23 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`TTS_LANES`: several Kokoro renders at once, for machines with cores to
+  spare (default 1, unchanged).** Each lane is its own Kokoro session, about
+  370 MB of RAM, rendering one thing at a time. With more than one lane,
+  several readers, phone callers, extension pages and audiobook exports are
+  served together instead of one after another. A single render is no
+  faster.
+  - Measured on 24 cores / 32 threads at 6 threads a lane: 2 lanes give 1.37x
+    the throughput, 3 lanes 1.59x, 4 lanes 1.73x.
+  - Keep `TTS_LANES × TTS_CPU_THREADS` well under the CPU threads, since
+    Whisper and a local model share them; the server warns at start when it's
+    over. On 8 cores or fewer, keep 1.
+  - espeak-ng (the phonemizer) still runs one at a time, because it keeps
+    global state: unlocked, 12 threads mixed words between sentences.
+  - Checked with the real model: 3 lanes gave audio bit-identical to one at a
+    time (6 voices, 5 languages); 30 requests at once raised no errors.
+  - Lanes are handed out first come, first served, and a cancelled render
+    keeps its lane until Kokoro returns.
 - **Phone lines: ring a number and talk to an assistant that knows a
   project.** An admin makes a line in Admin → Phone lines (a name, who answers,
   the project it knows, a model, a voice, a welcome message and limits), pastes
