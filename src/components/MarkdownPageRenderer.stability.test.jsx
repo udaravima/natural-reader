@@ -30,7 +30,9 @@ describe('MarkdownPageRenderer stability', () => {
     const block = (n) => container.querySelector(`[data-block-index="${n}"]`);
     expect(block(0).className).toContain('ring-1');
     expect(block(2).className).not.toContain('ring-1');
-    rerender(view(1));
+    // The code block between the paragraphs is spoken too ("A code block, 1 line."), so look the second
+    // paragraph's sentence up instead of assuming its index.
+    rerender(view(pageData.paragraphMap.indexOf(2)));
     expect(block(0).className).not.toContain('ring-1');
     expect(block(2).className).toContain('ring-1');
   });

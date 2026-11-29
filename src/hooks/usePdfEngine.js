@@ -304,8 +304,8 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     };
 
     // Load a markdown document: parse blocks, paginate paragraph-aware, then
-    // hand off to the markdown renderer. Sentences for TTS already pass through
-    // markdownToSpeech() during segmentation, so the audio path stays plain.
+    // hand off to the markdown renderer. segmentMarkdown() gives the spoken
+    // sentences (plain text from the AST; tables row by row, code announced).
     const loadMarkdownDocument = (rawText, fileName, { inLibrary = false, bytes = null } = {}) => {
         const blocks = segmentMarkdown(rawText);
         const pages = paginateMarkdownBlocks(blocks, SENTENCES_PER_TEXT_PAGE);
