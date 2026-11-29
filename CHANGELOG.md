@@ -6,6 +6,24 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Rich Markdown: coloured code, diffs, callouts and diagrams.** In chat
+  replies, the Markdown reader and a PDF's Markdown view, code fences are coloured
+  by language in light and dark, with a language label and a Copy button; `diff`
+  and `patch` fences are coloured per line; `> [!NOTE]`, `TIP`, `IMPORTANT`,
+  `WARNING` and `CAUTION` draw as boxed callouts (read aloud as "Warning: ..."
+  rather than "[!WARNING]"); and inline `code` is a pill again. ` ```mermaid `
+  fences draw as diagrams, with Show source and Open full size. Mermaid runs in a
+  sandboxed frame (`/mermaid/frame.html`, no network, no access to the app) and
+  its drawing reaches the page only as a picture. A diagram that fails shows its
+  source and the error, and in chat a Fix diagram button asks the model to correct
+  it. The chat agent is told how to write diagrams that draw (not in Talk or phone
+  calls). Admin → Deployment (or `DIAGRAM_HTML_LABELS`) chooses plain or HTML
+  diagram labels; HTML labels may not show on iPhone or in Safari. Samples:
+  `docs/samples/rich-markdown-sample.md` and the attack set
+  `docs/samples/hostile-mermaid.md`; `scripts/diagram-check/` measures how often
+  a model's diagrams parse. A reverse proxy should not cache `/mermaid/frame.html`
+  or `frame.js` for long: see the optional note in
+  `docs/sample_configs/chat.example.com.sample`.
 - **Phone lines: ring a number and talk to an assistant that knows a
   project.** An admin makes a line in Admin → Phone lines (a name, who answers,
   the project it knows, a model, a voice, a welcome message and limits), pastes
