@@ -656,3 +656,24 @@ async def test_disconnect_during_a_silent_phase_saves_aborted_and_releases_the_c
             break
         await asyncio.sleep(0.05)
     assert row == ("aborted", "Hi") and claim is None
+
+
+FIX = {"source": "flowchart TD\nA-->B", "error": "Parse error"}
+
+
+@pytest.mark.parametrize("fix", [{**FIX, "source": "x" * 20001}, {**FIX, "error": "e" * 1001},
+                                 {**FIX, "extra": "no"}, {"source": "", "error": "e"}])
+async def test_a_bad_diagram_fix_is_refused(db_conn, app, fix):
+    r = await _post(app, await member(db_conn, "alice"), body={**BODY, "context": {"timezone": "UTC", "diagram_fix": fix}})
+    assert r.status_code == 422
+
+
+async def test_diagram_fix_reaches_the_model_but_not_the_stored_message(db_conn, app):
+    _, fake, _ = app
+    msg = "Fix the diagram that didn't draw in your last reply."
+    body = {**BODY, "message": {"content": msg}, "context": {"timezone": "UTC", "diagram_fix": FIX}}
+    assert (await _post(app, await member(db_conn, "alice"), body=body)).status_code == 200
+    last = [m for m in fake.calls[0]["messages"] if m.role == "user"][-1].content
+    assert last.startswith(msg) and "<failed_diagram>" in last and "flowchart TD\nA-->B" in last
+    stored = await _one(db_conn, "SELECT content FROM chat_messages WHERE role='user'")
+    assert stored[0] == msg
