@@ -37,6 +37,23 @@ async def test_an_invalid_zone_is_a_422_naming_the_setting_and_writes_nothing(db
     assert await cur.fetchone() is None
 
 
+async def test_the_diagram_label_switch_saves_resets_and_refuses_a_non_boolean(db_conn, monkeypatch):
+    monkeypatch.delenv("DIAGRAM_HTML_LABELS", raising=False)
+    async with _client(_app(db_conn, await _admin(db_conn))) as c:
+        row = (await c.get("/v1/admin/settings/deployment")).json()["settings"]["diagram_html_labels"]
+        assert row["value"] is False and row["source"] == "default" and row["env"] == "DIAGRAM_HTML_LABELS"
+        r = await c.put("/v1/admin/settings/deployment", json={"changes": {"diagram_html_labels": True}})
+        assert r.json()["settings"]["diagram_html_labels"]["value"] is True
+        assert r.json()["settings"]["diagram_html_labels"]["source"] == "admin"
+        monkeypatch.setenv("DIAGRAM_HTML_LABELS", "yes")
+        r = await c.put("/v1/admin/settings/deployment", json={"changes": {"diagram_html_labels": None}})
+        assert r.json()["settings"]["diagram_html_labels"]["source"] == "env"
+        assert r.json()["settings"]["diagram_html_labels"]["value"] is True
+        r = await c.put("/v1/admin/settings/deployment", json={"changes": {"diagram_html_labels": "yes"}})
+    assert r.status_code == 422
+    assert r.json()["detail"]["error"] == "invalid_setting" and r.json()["detail"]["setting"] == "diagram_html_labels"
+
+
 async def test_unknown_section_is_404(db_conn):
     async with _client(_app(db_conn, await _admin(db_conn))) as c:
         r = await c.get("/v1/admin/settings/nope")
