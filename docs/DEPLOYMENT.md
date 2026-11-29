@@ -408,6 +408,10 @@ it works there, it's the cache. Kill it client-side (`chrome://flags/#enable-qui
 browsers to forget the stale h3 mapping. Do **not** touch `proxy_http_version
 1.1`; that governs nginx↔upstream, a different leg entirely.
 
+## Diagram label style
+
+Diagrams (mermaid code blocks in chat replies and documents) draw with plain SVG text labels by default, which every browser shows correctly. `DIAGRAM_HTML_LABELS=true` (also `1` or `yes`; `false`, `0`, `no` for off) switches to HTML labels, which can wrap long text better but may show blank or cut-off labels on iPhone and in Safari. **Admin console → Deployment → Diagram labels as HTML** wins over the variable, and its **Use the server setting** goes back to it. A value that isn't a yes/no word is ignored with one log warning and the default applies. A browser reads the choice once when the page loads, so a change reaches people on their next page load.
+
 ## What the app is called
 
 Three settings in `.env`, read once at start, so a change needs a restart:

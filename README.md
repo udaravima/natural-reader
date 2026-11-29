@@ -497,6 +497,8 @@ Chat always runs on the server (`server/chat/`, `server/llm/`) against one or mo
 
 Admin knobs: `INFERENCE_PROVIDERS` + `INFERENCE_<NAME>_*` (providers), `INFERENCE_MODELS` (legacy single-Ollama allowlist, still the default with no providers configured), `INFERENCE_DAILY_TOKEN_BUDGET` (default per-user daily tokens; resets at midnight in the deployment's timezone, **Admin → Deployment** or `TZ`, UTC if neither — a reply you stop or that fails still counts), per-user overrides under **Admin → People**, usage by model, person and day under **Admin → Usage** (`/v1/admin/users/{id}` and `/v1/admin/inference/usage` from a script). See [.env.example](.env.example).
 
+Diagram label style: **Admin → Deployment → Diagram labels as HTML** (or `DIAGRAM_HTML_LABELS`, default off) picks how diagrams draw their labels: plain SVG text, which every browser draws, or HTML labels, which can wrap long text better but may show blank or cut-off labels on iPhone and in Safari. The console's value wins over the variable. Each browser reads it once when the page loads (`GET /v1/settings/diagrams`).
+
 #### Ollama (default local model provider, `localhost:11434`)
 
 Ollama is the no-config default chat provider **and** always runs document/chat embeddings (`OLLAMA_URL`), even after other providers are added — removing it breaks indexing, not just chat:

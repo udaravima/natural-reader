@@ -47,3 +47,25 @@ async def test_a_posix_TZ_string_is_ignored_with_one_warning(db_conn, caplog):
         for _ in range(2):
             assert await ds.deployment_zone_name(db_conn, {"TZ": "EST5EDT,M3.2.0"}) == "UTC"
     assert len([r for r in caplog.records if "TZ" in r.getMessage()]) == 1
+
+
+async def test_diagram_labels_are_plain_with_nothing_set(db_conn):
+    assert await ds.diagram_html_labels(db_conn, {}) is False
+
+
+async def test_diagram_labels_follow_the_env_var(db_conn):
+    assert await ds.diagram_html_labels(db_conn, {"DIAGRAM_HTML_LABELS": "yes"}) is True
+    assert await ds.diagram_html_labels(db_conn, {"DIAGRAM_HTML_LABELS": "0"}) is False
+
+
+async def test_the_console_wins_over_the_diagram_env_var(db_conn):
+    await console_settings.save(db_conn, ds.SECTION, {"diagram_html_labels": False},
+                                updated_by=SEED_ADMIN_ID, env={})
+    assert await ds.diagram_html_labels(db_conn, {"DIAGRAM_HTML_LABELS": "yes"}) is False
+
+
+async def test_a_bad_diagram_env_value_warns_once_and_means_plain(db_conn, caplog):
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            assert await ds.diagram_html_labels(db_conn, {"DIAGRAM_HTML_LABELS": "maybe"}) is False
+    assert len([r for r in caplog.records if "DIAGRAM_HTML_LABELS" in r.getMessage()]) == 1

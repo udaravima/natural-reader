@@ -5,8 +5,9 @@ import { SearchableSelect } from '../SearchableList';
 import { SettingRow, SectionSaveBar, SourceLine } from './SettingRow';
 
 /**
- * Admin console: Deployment (spec §4.5). The one setting the console edits here is the
- * timezone (it decides where a day, and so the token budget's reset, begins). Below it,
+ * Admin console: Deployment (spec §4.5). The console edits two settings here: the
+ * timezone (it decides where a day, and so the token budget's reset, begins) and the
+ * diagram label style (rich-markdown spec §6.6). Below them,
  * what the server runs with, read-only: those values belong to the deployer's
  * environment, so each says which variable to change. A secret is only ever "set" or
  * "not set"; the server never sends its value.
@@ -14,11 +15,14 @@ import { SettingRow, SectionSaveBar, SourceLine } from './SettingRow';
 
 const TIMEZONE_HELP = "Decides when each day's token budget resets and which day usage counts toward. Changing it moves today's reset once, so someone may get a fresh budget a few hours early or late.";
 const ID = 'deployment-timezone';
+const DIAGRAM_ID = 'deployment-diagram-labels';
+const DIAGRAM_HELP = 'Off draws labels as plain SVG text, which works everywhere. On uses HTML labels, which can wrap long text better but may show blank or cut-off labels on iPhone and in Safari.';
 const sectionTitle = 'text-xs font-bold uppercase tracking-wider text-blue-500';
 
 export function DeploymentSection({ theme, apiHost, apiPort, showToast, onDirtyChange, onSaved }) {
   const s = useSectionSettings(apiHost, apiPort, 'deployment');
   const zone = s.value('timezone');
+  const htmlLabels = !!s.value('diagram_html_labels');
   // Some 400 options: built once per list, so a keystroke elsewhere doesn't re-render them all.
   const options = useMemo(() => zoneOptions(zone).map((z) => ({ value: z, label: z })), [zone]);
 
@@ -27,7 +31,7 @@ export function DeploymentSection({ theme, apiHost, apiPort, showToast, onDirtyC
   const save = async () => {
     if (!(await s.save())) return;
     // The save answered with the zone now in force, which is what the rest of the console should show.
-    showToast?.('Timezone saved. It applies from the next request.', 4000);
+    showToast?.('Saved. The timezone applies from the next request, and diagram labels from the next page load.', 4000);
     onSaved?.(zone);
   };
 
@@ -51,6 +55,22 @@ export function DeploymentSection({ theme, apiHost, apiPort, showToast, onDirtyC
                 aria-describedby={`${ID}-help ${ID}-source`}
                 className={`px-2 py-1 text-xs rounded border ${theme.border} ${theme.bg} min-h-11 md:min-h-0`}
               />
+            </SettingRow>
+            <SettingRow
+              theme={theme} id={DIAGRAM_ID} label="Diagram labels as HTML" help={DIAGRAM_HELP} warn={htmlLabels} group
+              source={s.source('diagram_html_labels')} envName={s.envName('diagram_html_labels')}
+              canUseServer={s.canUseServer('diagram_html_labels')} onUseServer={() => s.useServer('diagram_html_labels')}
+            >
+              <div role="group" aria-labelledby={`${DIAGRAM_ID}-label`} aria-describedby={`${DIAGRAM_ID}-help ${DIAGRAM_ID}-source`}>
+                <label className={`flex items-center gap-2 text-xs ${theme.text} cursor-pointer min-h-11 md:min-h-0`}>
+                  <input
+                    type="checkbox" checked={htmlLabels} disabled={s.saving}
+                    onChange={(e) => s.set('diagram_html_labels', e.target.checked)}
+                    className="h-3 w-3 accent-blue-500"
+                  />
+                  Use HTML labels
+                </label>
+              </div>
             </SettingRow>
             <SectionSaveBar theme={theme} dirty={s.dirty} saving={s.saving} error={s.error} onSave={save} onDiscard={s.discard} />
           </div>
