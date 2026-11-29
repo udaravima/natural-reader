@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from server import endpoints
 from server.auth import deps
+from server.tts_lanes import KokoroLanes
 
 SR = 24000
 
@@ -41,9 +42,9 @@ class FakeKokoro:
 def app(monkeypatch):
     fake = FakeKokoro()
     monkeypatch.setattr(endpoints, "kokoro", fake)
-    # A fresh lock per test: an asyncio.Lock binds to the first event loop that
-    # waits on it, and each test runs on its own loop (a stale one 500s).
-    monkeypatch.setattr(endpoints, "inference_lock", asyncio.Lock())
+    # One lane on the fake, fresh per test: the pool's semaphore binds to the
+    # first event loop that waits on it, and each test runs on its own loop.
+    monkeypatch.setattr(endpoints, "lanes", KokoroLanes([fake]))
     a = FastAPI()
     a.include_router(endpoints.router)
     a.dependency_overrides[deps.get_current_user] = lambda: deps.Principal(
@@ -94,7 +95,7 @@ async def test_a_batch_stops_soon_after_the_client_leaves(app):
     gone.set()                            # Cancel
     await asyncio.wait_for(task, timeout=5)
     assert fake.calls < 10, f"kept synthesizing after the client left: {fake.calls} of 40"
-    assert not endpoints.inference_lock.locked()
+    assert endpoints.lanes.idle()
 
 
 @pytest.mark.asyncio
@@ -163,4 +164,4 @@ async def test_a_single_read_is_not_kept_waiting_behind_a_whole_batch(app):
     assert waited < 0.4, f"the single read waited {waited:.2f} s behind the batch"
     assert await asyncio.wait_for(batch, timeout=10) == 200
     assert fake.calls == 21
-    assert not endpoints.inference_lock.locked()
+    assert endpoints.lanes.idle()
