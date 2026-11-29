@@ -54,6 +54,30 @@ server {
        add_header Cache-Control "public, max-age=31536000, immutable";
     }    
 
+    # OPTIONAL: the diagram renderer's files (Mermaid is about 5.7 MB; the chat and readers fetch it only when a
+    # diagram is first shown). Remove the leading "#" to use. The app works without any of this.
+    #
+    # Cache rule, and why it matters: only the Mermaid file's name carries a version (mermaid-<version>.min.js,
+    # for example mermaid-12.4.0.min.js). `frame.html` and `frame.js` are NOT versioned. If a long cache holds a
+    # stale `frame.html` after an upgrade, it asks for the OLD Mermaid file name, that file is gone (404), and
+    # every diagram then fails after a 15 s timeout. So: long cache for the versioned Mermaid file only, and no
+    # long cache for the two unversioned files.
+    #
+    # location ~ ^/mermaid/mermaid-[0-9][^/]*\.min\.js$ {
+    #    gzip on;
+    #    gzip_types text/javascript application/javascript;
+    #    gzip_min_length 1024;
+    #    add_header Cache-Control "public, max-age=31536000, immutable";
+    #    try_files $uri =404;
+    # }
+    #
+    # location ~ ^/mermaid/(frame\.html|frame\.js)$ {
+    #    gzip on;
+    #    gzip_types text/html text/javascript application/javascript;
+    #    add_header Cache-Control "no-cache";   # revalidate each time (a short max-age=60 also works)
+    #    try_files $uri =404;
+    # }
+
     location / {
        try_files $uri $uri/ /index.html;
     }
