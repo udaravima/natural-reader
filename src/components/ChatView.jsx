@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Send,
   Square,
@@ -53,6 +53,7 @@ import {
 import { heldBySwitch } from "../utils/heldBySwitch";
 import { makeCodeOverrides } from "./markdown/codeOverrides";
 import { loadHighlighter } from "./markdown/highlight";
+import { CodeBlockContext } from "./markdown/CodeBlockContext";
 import {
   TEXT_FILE_MAX_BYTES,
   TEXT_MESSAGE_MAX_BYTES,
@@ -60,6 +61,11 @@ import {
   maskText,
   readTextFile,
 } from "../utils/textAttachment";
+
+// Limits of DiagramFixIn in server/routers/chat_turns.py (characters).
+const DIAGRAM_FIX_SOURCE_MAX = 20000;
+const DIAGRAM_FIX_ERROR_MAX = 1000;
+const DIAGRAM_FIX_TEXT = "Fix the diagram that didn't draw in your last reply.";
 
 const NOT_ATTACHABLE =
   "Only images and text files can be attached here. PDFs go in the Library.";
@@ -514,6 +520,23 @@ export default function ChatView({
     focusComposer();
   };
 
+  // "Fix diagram" (rich-markdown spec §6.5): a visible follow-up turn, with the
+  // broken source and the error riding along as this turn's context only.
+  // Outside the server's bounds (DIAGRAM_FIX_* above) the server answers 422
+  // and the whole turn fails, so the details are cut or left off here and the
+  // turn still goes (the model has its own reply in its history).
+  const handleFixDiagram = ({ source, error } = {}) => {
+    const src = typeof source === "string" ? source : "";
+    const diagramFix =
+      src.length >= 1 && src.length <= DIAGRAM_FIX_SOURCE_MAX
+        ? {
+            source: src,
+            error: (error || "The diagram did not draw.").slice(0, DIAGRAM_FIX_ERROR_MAX),
+          }
+        : null;
+    sendMessage(DIAGRAM_FIX_TEXT, [], diagramFix ? { diagramFix } : {});
+  };
+
   return (
     <section
       className={`flex-1 flex flex-col overflow-hidden ${theme.viewportBg} transition-colors duration-300 relative`}
@@ -581,6 +604,7 @@ export default function ChatView({
                   searchDisabled={isStreaming}
                   onWebSearch={handleWebSearch}
                   onWebDismiss={focusComposer}
+                  onFixDiagram={isLatestAssistant && !isStreaming ? handleFixDiagram : null}
                 />
               );
             })}
@@ -787,6 +811,7 @@ function MessageBubble({
   searchDisabled = false,
   onWebSearch,
   onWebDismiss,
+  onFixDiagram = null,
 }) {
   const isUser = message.role === "user";
   const Icon = isUser ? User : Bot;
@@ -894,6 +919,12 @@ function MessageBubble({
                 citeDoc={cite?.single}
                 citeNames={cite?.names}
                 onOpenCitation={onOpenCitation}
+                complete={message.status !== "streaming"}
+                onFixDiagram={
+                  onFixDiagram && !["streaming", "aborted", "error"].includes(message.status)
+                    ? onFixDiagram
+                    : null
+                }
               />
             ) : (
               <p className={`text-sm ${theme.textMuted} italic`}>…</p>
@@ -1073,7 +1104,7 @@ const PLAIN_PLUGINS = [remarkGfm, remarkCallouts];
 
 const NO_NAMES = [];
 
-export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames = NO_NAMES, onOpenCitation }) {
+export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames = NO_NAMES, onOpenCitation, complete = true, onFixDiagram = null }) {
   // The renderer set below must stay the same object across renders — a new
   // one remounts the whole reply, on every streaming token. So it depends on
   // the cited documents' ids and names only; the click handler, which the
@@ -1087,6 +1118,17 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
   const names = useMemo(() => JSON.parse(namesKey), [namesKey]);
   const openCitationRef = useRef(onOpenCitation);
   useEffect(() => { openCitationRef.current = onOpenCitation; }, [onOpenCitation]);
+  // Diagrams wait for `complete`; a broken one offers Fix only when a handler
+  // is given. The handler is read through a ref, so only the yes/no is in the
+  // context value and a new handler each render changes nothing downstream.
+  const fixDiagramRef = useRef(onFixDiagram);
+  useEffect(() => { fixDiagramRef.current = onFixDiagram; }, [onFixDiagram]);
+  const canFix = !!onFixDiagram;
+  const fixDiagram = useCallback((details) => fixDiagramRef.current?.(details), []);
+  const blockContext = useMemo(
+    () => ({ complete, onFixDiagram: canFix ? fixDiagram : null }),
+    [complete, canFix, fixDiagram],
+  );
   const plugins = useMemo(
     () => (citeDocId || names.length ? [remarkGfm, remarkCallouts, [remarkCitations, { names }]] : PLAIN_PLUGINS),
     [citeDocId, names],
@@ -1188,12 +1230,14 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
 
   return (
     <div className="text-sm leading-relaxed">
-      <ReactMarkdown
-        remarkPlugins={plugins}
-        components={components}
-      >
-        {content}
-      </ReactMarkdown>
+      <CodeBlockContext.Provider value={blockContext}>
+        <ReactMarkdown
+          remarkPlugins={plugins}
+          components={components}
+        >
+          {content}
+        </ReactMarkdown>
+      </CodeBlockContext.Provider>
     </div>
   );
 }
