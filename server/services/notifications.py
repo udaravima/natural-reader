@@ -43,6 +43,9 @@ KINDS: dict[str, Kind] = {
     "doc.indexed": Kind("info", "{n} documents finished indexing"),
     "doc.convert_failed": Kind("action", "{n} conversions failed"),
     "doc.converted": Kind("info", "{n} documents are converted and ready"),
+    "phone.locked": Kind("info", "Phone sign-in was paused {n} times"),
+    "phone.line_paused": Kind("info", "Phone sign-in was paused on lines {n} times"),
+    "phone.refused": Kind("info", "{n} phone calls couldn't start"),
 }
 
 ADMIN_MODELS = {"admin": "models"}

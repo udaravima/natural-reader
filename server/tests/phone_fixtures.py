@@ -3,18 +3,23 @@
 `scratch_database` makes one database, migrated up to a version when the test needs the schema as an older release
 left it. `pool_on` opens the app's own pool settings on a URL and publishes it as the app's pool, so the store, the
 chat store and the chat engine all take their connections from it. Import the `scratch_url` and `pool` fixtures into a
-test module (`# noqa: F401`); build more fixtures from the two helpers."""
+test module (`# noqa: F401`); build more fixtures from the two helpers. `seed_caller` makes a person who keys in on a
+members-only line."""
 import asyncio
 import secrets
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
 
 import pytest
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
 from server import db
+from server.auth import users
 from server.chat import orchestrator
+from server.phone import identity
 from server.speech import service as speech_service
+from server.tests import seed
 from server.tests.dbutil import ADMIN_URL, apply_migrations, url_for
 
 
@@ -77,3 +82,31 @@ async def seed_verified_call(db_conn, *, line_id: str, project_id: str | None, c
         "INSERT INTO phone_calls (line_id, session_id, project_id, caller_user_id, ended_at, end_reason, turns) "
         "VALUES (%s, %s, %s, %s, now(), 'caller', 1) RETURNING id", (line_id, chat, project_id, caller_id))
     return str((await cur.fetchone())[0])
+
+
+@dataclass(frozen=True)
+class Caller:
+    """A person as a members-only line knows them: who they are, and what they key in."""
+    user_id: str
+    phone_id: str
+    pin: str | None
+
+
+async def seed_caller(conn, project_id: str | None, *, role: str | None = "reader", pin: str | None = "1357",
+                      capabilities=("reader", "chat"), status: str = "active", phone_id: str | None = None) -> Caller:
+    """A person with a phone id and, unless `pin` is None, a PIN: `status`, holding `capabilities`, and a member of
+    `project_id` as `role` (no project, or no role: a member of nothing). `phone_id` sets the id instead of drawing
+    one; it is inserted with ON CONFLICT DO NOTHING, so a taken id fails the assert, never a unique violation."""
+    sub = f"caller-{secrets.token_hex(4)}"
+    found = await users.resolve_or_provision_user(conn, iss="i", sub=sub, email=f"{sub}@x.io")
+    uid = str(found["id"])
+    await users.set_status(conn, uid, status)
+    await users.set_capabilities(conn, uid, capabilities)
+    if project_id is not None and role is not None:
+        await seed.add_member(conn, project_id, uid, role)
+    if phone_id is not None:
+        await conn.execute("INSERT INTO phone_identities (user_id, phone_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                           (uid, phone_id))
+    held = await (identity.set_pin(conn, uid, pin) if pin is not None else identity.ensure_identity(conn, uid))
+    assert phone_id is None or held.phone_id == phone_id, "that phone id is already someone's in this database"
+    return Caller(uid, held.phone_id, pin)
