@@ -14,7 +14,17 @@ const KNOWN_EXTENSIONS = new Set([
 const DOTTED = /(?<![\p{L}\p{N}])[\p{L}\p{N}]+(?:\.[\p{L}\p{N}]+)+/gu;
 
 // A callout's marker line: `> [!WARNING]` on its own. Python twin: _CALLOUT in server/phone/sentences.py.
-const CALLOUT_MARKER = /^(\s{0,3}>\s?)\[!(note|tip|important|warning|caution)\][ \t]*$/gim;
+const CALLOUT_MARKER = /^(\s{0,3}>\s?)\[!(note|tip|important|warning|caution)\][ \t]*(\r?\n|$)/gim;
+
+// The marker line says its title, unless the line after it already opens with that title and a colon ("Warning: ...",
+// "**Note:** ..." once emphasis is gone): then the marker line is dropped. Case-insensitive; "Tips are good." is not "Tip:".
+function speakCalloutMarker(match, quote, type, newline, offset, whole) {
+    const title = CALLOUT_TITLES[type.toLowerCase()];
+    const from = offset + match.length;
+    const next = whole.slice(from, from + 40).replace(/^\s{0,3}>?\s?/, '');   // a short look-ahead, never the rest of the text
+    if (newline && next.slice(0, title.length + 1).toLowerCase() === `${title.toLowerCase()}:`) return '';
+    return `${quote}${title}:${newline}`;
+}
 
 const LONG_STEM = /^[\p{L}\p{N}]{2}/u;   // two characters or more: code points, as Python counts them
 
@@ -160,7 +170,7 @@ export function markdownToSpeech(md) {
     // Heading hashes → strip leading #s, append ":" so TTS pauses naturally
     s = s.replace(/^\s{0,3}(#{1,6})\s+(.+)$/gm, '$2:');
     // Callout marker line ([!WARNING]) → its title, spoken like a heading. Before the quote marker is dropped.
-    s = s.replace(CALLOUT_MARKER, (_, quote, type) => `${quote}${CALLOUT_TITLES[type.toLowerCase()]}:`);
+    s = s.replace(CALLOUT_MARKER, speakCalloutMarker);
     // Blockquote markers
     s = s.replace(/^\s{0,3}>\s?/gm, '');
     // List bullets and numeric prefixes → drop marker, keep item text

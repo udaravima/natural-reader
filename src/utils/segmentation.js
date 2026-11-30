@@ -102,7 +102,11 @@ export const segmentMarkdown = (rawText) => {
         // pages and chunks do not move.
         const callout = node.type === 'blockquote' ? detectCallout(node) : null;
         if (callout && sentences.length > 0) {
-            sentences[0] = sentences[0].replace(/^\[![a-z]+\]\s*/i, `${callout.title}: `);
+            // Not twice: text that already opens with its title and a colon ("Warning: ...", "**Note:** ...")
+            // says it itself. Same rule in markdownToSpeech and server/phone/sentences.py.
+            const rest = sentences[0].replace(/^\[![a-z]+\]\s*/i, '');
+            const said = rest.slice(0, callout.title.length + 1).toLowerCase() === `${callout.title.toLowerCase()}:`;
+            sentences[0] = said ? rest : `${callout.title}: ${rest}`;
         }
         blocks.push({ raw, plain, sentences, layoutSize, type: node.type });
     }

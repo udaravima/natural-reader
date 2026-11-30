@@ -40,6 +40,19 @@ describe('callouts in segmentation', () => {
         expect(nested[0].sentences.join(' ')).toContain('[!NOTE]');
     });
 
+    // The same three inputs, and the same rule, as the shared speech cases (server/tests/fixtures/speech/sentences_cases.json)
+    // that pin markdownToSpeech and the phone twin: the title is said once.
+    it.each([
+        ['> [!WARNING]\n> Warning: x', 'Warning: x'],
+        ['> [!NOTE]\n> **Note:** x', 'Note: x'],
+        ['> [!CAUTION]\n> caution: x', 'caution: x'],
+        ['> [!TIP]\n> Tips are good.', 'Tip: Tips are good.'],
+        ['> [!WARNING]\n> Note: x', 'Warning: Note: x'],
+    ])('says the title once: %j', (md, spoken) => {
+        const [block] = segmentMarkdown(md);
+        expect(block.sentences.join(' ')).toBe(spoken);
+    });
+
     it('does not move chunks or pages', () => {
         expect(chunkLayout('markdown', text)).toEqual(expectedLayout);
     });
