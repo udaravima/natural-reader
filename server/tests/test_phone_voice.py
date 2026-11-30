@@ -20,6 +20,7 @@ from server.phone import store, voice
 from server.phone.clips import DEFAULT_CLIP_TEXTS, VERIFIED_KINDS, ClipCache, render_clips
 from server.phone.store import Clip, Line, LineVoice
 from server.schemas import BatchTTSRequest, TTSRequest
+from server.tts_lanes import KokoroLanes
 
 CREDS = {"GOOGLE_APPLICATION_CREDENTIALS": "/run/secrets/google.json"}
 
@@ -107,12 +108,12 @@ class _BlockingSpeak:
         self._mu = threading.Lock()
         self.inside = self.peak = self.entries = self.unlocked = 0
 
-    def __call__(self, text, voice_name, speed):
+    def __call__(self, engine, text, voice_name, speed):
         with self._mu:
             self.inside += 1
             self.entries += 1
             self.peak = max(self.peak, self.inside)
-            self.unlocked += not endpoints.inference_lock.locked()
+            self.unlocked += endpoints.lanes.idle()
         try:
             self.release.wait(5)
         finally:
@@ -148,7 +149,7 @@ async def _until(check, timeout=2.0):
 async def test_a_cancelled_render_keeps_the_kokoro_lock_until_its_thread_ends(monkeypatch, route):
     """A barge-in cancels the turn's voice task, but the thread already in Kokoro can't be stopped. The lock must
     stay held until that thread ends, or the next render runs Kokoro beside it (Kokoro isn't thread-safe)."""
-    monkeypatch.setattr(endpoints, "inference_lock", asyncio.Lock())
+    monkeypatch.setattr(endpoints, "lanes", KokoroLanes([object()]))
     speak = _BlockingSpeak()
     monkeypatch.setattr(endpoints, "_speak", speak)
     first = asyncio.create_task(_KOKORO_ROUTES[route]())
@@ -160,17 +161,17 @@ async def test_a_cancelled_render_keeps_the_kokoro_lock_until_its_thread_ends(mo
         second = asyncio.create_task(endpoints.kokoro_pcm("B.", "af_heart", 1.0))
         await asyncio.sleep(0.2)
         assert speak.entries == 1, "a second render entered Kokoro while the cancelled one's thread still ran"
-        assert endpoints.inference_lock.locked()
+        assert not endpoints.lanes.idle()
     finally:
         speak.release.set()
     audio, rate = await asyncio.wait_for(second, 5)
     assert rate == 24000 and len(audio) == 3
     assert speak.entries == 2 and speak.peak == 1 and speak.unlocked == 0
-    assert not endpoints.inference_lock.locked()
+    assert endpoints.lanes.idle()
 
 
 async def test_a_render_cancelled_while_waiting_for_kokoro_holds_nothing(monkeypatch):
-    monkeypatch.setattr(endpoints, "inference_lock", asyncio.Lock())
+    monkeypatch.setattr(endpoints, "lanes", KokoroLanes([object()]))
     speak = _BlockingSpeak()
     monkeypatch.setattr(endpoints, "_speak", speak)
     first = asyncio.create_task(endpoints.kokoro_pcm("A.", "af_heart", 1.0))
@@ -184,9 +185,9 @@ async def test_a_render_cancelled_while_waiting_for_kokoro_holds_nothing(monkeyp
     finally:
         speak.release.set()
     await asyncio.wait_for(first, 5)
-    assert speak.entries == 1 and not endpoints.inference_lock.locked()
+    assert speak.entries == 1 and endpoints.lanes.idle()
     await asyncio.wait_for(endpoints.kokoro_pcm("C.", "af_heart", 1.0), 5)
-    assert speak.entries == 2 and not endpoints.inference_lock.locked()
+    assert speak.entries == 2 and endpoints.lanes.idle()
 
 
 def test_default_texts_are_the_rulings():

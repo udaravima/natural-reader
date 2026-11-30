@@ -646,7 +646,7 @@ The table below is the *un-authenticated* exposure — i.e. what OIDC now closes
 | Endpoint | What an unauthenticated caller can do | Cost to you |
 |---|---|---|
 | `POST /v1/synthesize` | Generate arbitrary TTS audio of any length | GPU/CPU burn, electricity |
-| `POST /v1/batch_synthesize` | Submit huge sentence arrays; with **Unlimited batch timeout** on, a single request can pin Kokoro's inference lock for hours | Same, amplified — practical DoS surface |
+| `POST /v1/batch_synthesize` | Submit huge sentence arrays; with **Unlimited batch timeout** on, a single request can keep Kokoro busy for hours (it takes turns with other requests one sentence at a time, so it slows them rather than blocks them) | Same, amplified — practical DoS surface |
 
 `/api/*` (direct Ollama) is closed now that chat runs on the authenticated backend — **delete the nginx `/api/` block** and keep Ollama bound to loopback. If you still proxy `/api/*` for other clients, everything in the old rows applies: any unauthenticated caller could run any installed model (`POST /api/chat`) or list models (`GET /api/tags`) — proxy-gate it or remove it.
 
