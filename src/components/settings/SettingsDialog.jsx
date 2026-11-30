@@ -12,6 +12,7 @@ import { SearchableSelect } from '../SearchableList';
 import { SnapSlider } from '../SnapSlider';
 import { voiceSample, SAMPLE_TEXT } from '../../lib/speech/voiceSample';
 import { TalkSettingsPanel } from './TalkSettingsPanel';
+import { PhonePanel } from './PhonePanel';
 
 function Field({ theme, label, children }) {
     return (
@@ -29,6 +30,7 @@ const SETTINGS_TABS = [
     { id: 'voice', label: 'Voice & reading' },
     { id: 'chat', label: 'Chat' },
     { id: 'talk', label: 'Talk' },
+    { id: 'phone', label: 'Phone' },
     { id: 'appearance', label: 'Appearance' },
     { id: 'connection', label: 'Connection' },
     { id: 'tokens', label: 'Access tokens' },
@@ -143,6 +145,10 @@ export default function SettingsDialog({ theme, tab, onTab, onClose, profile = n
                             {active === 'voice' && <VoicePanel theme={theme} v={voiceSettings} />}
                             {active === 'chat' && <ChatPanel theme={theme} ch={chatSettings} />}
                             {active === 'talk' && <TalkSettingsPanel theme={theme} t={talkSettings} />}
+                            {active === 'phone' && (
+                                // accountProps can be absent; the connection settings carry the same host and port.
+                                <PhonePanel theme={theme} apiHost={(accountProps ?? connectionSettings).apiHost} apiPort={(accountProps ?? connectionSettings).apiPort} />
+                            )}
                             {active === 'appearance' && <AppearancePanel theme={theme} a={appearanceSettings} />}
                             {active === 'connection' && <ConnectionPanel theme={theme} c={connectionSettings} />}
                             {active === 'tokens' && (
