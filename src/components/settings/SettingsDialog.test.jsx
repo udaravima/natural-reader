@@ -54,7 +54,7 @@ describe('SettingsDialog — a dialog over the current view', () => {
     render(<SettingsDialog {...bags()} />);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveAttribute('aria-modal', 'true');
     expect(screen.getAllByRole('tab').map((t) => t.textContent))
-      .toEqual(['Voice & reading', 'Chat', 'Appearance', 'Connection', 'Access tokens']);
+      .toEqual(['Voice & reading', 'Chat', 'Phone', 'Appearance', 'Connection', 'Access tokens']);
     expect(screen.getByRole('tab', { name: 'Voice & reading' })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -63,7 +63,7 @@ describe('SettingsDialog — a dialog over the current view', () => {
     const talkSettings = { defaults: { silence_ms: 700 }, choices: {}, setChoices: vi.fn() };
     render(<SettingsDialog {...bags({ tab: 'talk', talkSettings })} />);
     expect(screen.getAllByRole('tab').map((t) => t.textContent))
-      .toEqual(['Voice & reading', 'Chat', 'Talk', 'Appearance', 'Connection', 'Access tokens']);
+      .toEqual(['Voice & reading', 'Chat', 'Talk', 'Phone', 'Appearance', 'Connection', 'Access tokens']);
     expect(screen.getByRole('slider', { name: 'Pause that ends your turn' })).toBeInTheDocument();
   });
 
@@ -181,6 +181,13 @@ describe('SettingsDialog — a dialog over the current view', () => {
     expect(screen.getByLabelText(/configuring model/i)).toHaveValue('ollama:m1');
     fireEvent.change(screen.getByLabelText(/context window/i), { target: { value: '8192' } });
     expect(setInferenceByModel).toHaveBeenCalled();
+  });
+
+  it('renders the Phone panel (id and PIN) for everyone, even without account props', async () => {
+    apiFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ phoneId: '042137', pinSet: false, pinSetAt: null }) });
+    render(<SettingsDialog {...bags({ tab: 'phone', accountProps: undefined })} />);
+    expect(await screen.findByText('042137')).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith('', '8000', '/v1/auth/me/phone');
   });
 
   it('renders the Account panel (PAT management) in the Access tokens tab', async () => {
