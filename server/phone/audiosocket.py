@@ -13,8 +13,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 import uuid
 from typing import AsyncIterator, Awaitable, Callable
+
+import numpy as np
 
 from .config import PhoneConfig, is_loopback_host, normalize_ip, split_listen
 from .media import Audio, CallMedia, Digit, HungUp
@@ -26,6 +29,9 @@ MAX_PAYLOAD = 4096          # a real audio frame is 320 bytes; anything this lar
 FIRST_FRAME_S = 5.0         # a peer that connects and says nothing is not a call
 HANGUP_WRITE_S = 2.0        # how long a close may take to finish
 STALL_S = 1.0               # a peer that won't take audio for this long is gone
+RATE_CHECK_S = 4.0          # steady audio for this long tells 16,000 B/s from 8,000 B/s
+MAX_GAP_S = 0.1             # a longer pause between frames in that window (a stall, DTX) means no verdict
+FULL_RATE = 16_000          # bytes per second of 8 kHz s16le
 STALL_BYTES = 16_000        # one second of 8 kHz s16le audio: more than this unsent means the peer stopped reading
 
 
@@ -57,35 +63,94 @@ class AudioSocketCall(CallMedia):
         self._peer = peer
         self._gone = False          # the peer ended the call, or we closed it
         self._hung_up = False       # hang_up() has run
+        # What came in, for the end-of-call line: counts, sizes and a level, never audio or key digits.
+        self._began = time.monotonic()
+        self._kinds: dict[int, int] = {}
+        self._bytes = 0
+        self._audio_bytes = 0
+        self._sizes: set[int] = set()
+        self._peak = 0
+        self._first_audio_at: float | None = None
+        self._rate_checked = False
+        self._last_audio_at = 0.0
+        self._stats_logged = False
+        self._unknown_logged: set[int] = set()
 
     async def events(self) -> AsyncIterator[Audio | Digit | HungUp]:
         """Audio and digits as they come, then one `HungUp`: "caller" on 0x00, on EOF or a broken link, "error" on
         0xFF. An unknown kind is logged (kind and length only) and skipped."""
         reason = "caller"
-        while True:
-            try:
-                kind, payload = await read_frame(self._reader)
-            except (asyncio.IncompleteReadError, ConnectionError, FrameError, OSError) as exc:
-                logger.info("audiosocket %s line %s: stream ended (%s)", self._peer, self.line_id,
-                            type(exc).__name__)
-                break
-            if kind == KIND_AUDIO:
-                yield Audio(payload)
-            elif kind == KIND_DIGIT:
-                yield Digit(payload.decode("ascii", "replace"))
-            elif kind == KIND_HANGUP:
-                break
-            elif kind == KIND_ERROR:
-                logger.warning("audiosocket %s line %s: error frame from the peer", self._peer, self.line_id)
-                reason = "error"
-                break
-            else:
-                logger.warning("audiosocket %s line %s: unknown frame kind 0x%02x, %d bytes skipped",
-                               self._peer, self.line_id, kind, len(payload))
-        # Only here has the call truly ended. A consumer that stops iterating (cancelled, or closing the
-        # generator) leaves the call up: the goodbye clip still has to be sent and the hang-up written.
-        self._gone = True
+        try:
+            while True:
+                try:
+                    kind, payload = await read_frame(self._reader)
+                except (asyncio.IncompleteReadError, ConnectionError, FrameError, OSError) as exc:
+                    logger.info("audiosocket %s line %s: stream ended (%s)", self._peer, self.line_id,
+                                type(exc).__name__)
+                    break
+                self._count(kind, payload)
+                if kind == KIND_AUDIO:
+                    yield Audio(payload)
+                elif kind == KIND_DIGIT:
+                    yield Digit(payload.decode("ascii", "replace"))
+                elif kind == KIND_HANGUP:
+                    break
+                elif kind == KIND_ERROR:
+                    logger.warning("audiosocket %s line %s: error frame from the peer", self._peer, self.line_id)
+                    reason = "error"
+                    break
+                elif kind not in self._unknown_logged:      # a 0x11-0x18 stream would be 50 lines a second
+                    self._unknown_logged.add(kind)
+                    logger.warning("audiosocket %s line %s: unknown frame kind 0x%02x, %d bytes skipped "
+                                   "(logged once per kind per call)", self._peer, self.line_id, kind, len(payload))
+            # Only here has the call truly ended. A consumer that stops iterating (cancelled, or closing the
+            # generator) leaves the call up: the goodbye clip still has to be sent and the hang-up written.
+            self._gone = True
+        finally:
+            self._log_stats()    # once, on every ending: also a cancelled consumer or a closed generator
         yield HungUp(reason)
+
+    def _count(self, kind: int, payload: bytes) -> None:
+        self._kinds[kind] = self._kinds.get(kind, 0) + 1
+        self._bytes += len(payload)
+        if kind != KIND_AUDIO:
+            return
+        now = time.monotonic()
+        self._audio_bytes += len(payload)
+        self._sizes.add(len(payload))
+        if len(payload) >= 2:
+            samples = np.frombuffer(payload, dtype="<i2", count=len(payload) // 2)
+            self._peak = max(self._peak, int(np.abs(samples.astype(np.int32)).max()))
+        if self._first_audio_at is None:
+            self._first_audio_at = self._last_audio_at = now
+        elif not self._rate_checked:
+            # The first four seconds of audio. 8 kHz s16le is 16,000 B/s; half of that is a codec's bytes (G.722 is
+            # 8,000 B/s) that Asterisk labelled as linear, which the phone hears as noise (Task 23, "812"). Frame size
+            # can't say (10 ms slin frames are 160 B too), so the rate decides, and only if the window was steady:
+            # a pause over 100 ms (a stalled loop, silence suppression) or a burst after one gives no verdict.
+            if now - self._last_audio_at > MAX_GAP_S:
+                self._rate_checked = True
+                return
+            if now - self._first_audio_at < RATE_CHECK_S:
+                self._last_audio_at = now
+                return
+            self._rate_checked = True
+            rate = self._audio_bytes / (now - self._first_audio_at)
+            if 0.4 * FULL_RATE <= rate <= 0.6 * FULL_RATE:
+                logger.warning("audiosocket %s line %s: inbound audio runs at about %d B/s, not %d: the phone's codec "
+                               "is probably labelled as linear. Add /c(slin) to the Dial target in the dialplan",
+                               self._peer, self.line_id, round(rate), FULL_RATE)
+
+    def _log_stats(self) -> None:
+        if self._stats_logged:
+            return
+        self._stats_logged = True
+        seconds = max(time.monotonic() - self._began, 0.0)
+        kinds = ",".join(f"0x{k:02x}={n}" for k, n in sorted(self._kinds.items())) or "none"
+        sizes = ",".join(str(n) for n in sorted(self._sizes)) or "none"
+        rate = round(self._audio_bytes / seconds) if seconds > 0 else 0
+        logger.info("audiosocket %s line %s: inbound frames %s bytes=%d audio_bytes_per_s=%d sizes=%s peak=%d "
+                    "seconds=%.1f", self._peer, self.line_id, kinds, self._bytes, rate, sizes, self._peak, seconds)
 
     async def send(self, pcm: bytes) -> None:
         """One 0x10 audio frame. Raises `ConnectionError` once the peer is gone, which is how the pacer learns to
@@ -118,6 +183,7 @@ class AudioSocketCall(CallMedia):
         if self._hung_up:
             return
         self._hung_up = True
+        self._log_stats()           # a call the app ends may never have been read to its end
         transport = self._writer.transport
         if not self._gone and not self._writer.is_closing():
             with contextlib.suppress(OSError):
