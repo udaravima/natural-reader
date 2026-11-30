@@ -157,5 +157,20 @@
    "expect": [{"text": "[!NOTE] Back up first.", "end": 24}]},
   {"name": "a marker spelled with a dotted capital I is left alone, no error",
    "input": {"first_clause_chars": 0, "deltas": ["> [!T\u0130P]\n> Back up first.\n"], "flush": true},
-   "expect": [{"text": "[!T\u0130P]\nBack up first.", "end": 25}]}
+   "expect": [{"text": "[!T\u0130P]\nBack up first.", "end": 25}]},
+  {"name": "a callout whose text already starts with its title does not say it twice",
+   "input": {"first_clause_chars": 0, "deltas": ["> [!WARNING]\n> Warning: x\n"], "flush": true},
+   "expect": [{"text": "Warning: x", "end": 25}]},
+  {"name": "a bold title in the callout text counts as the title, in any case",
+   "input": {"first_clause_chars": 0, "deltas": ["> [!NOTE]\n> **Note:** x\n"], "flush": true},
+   "expect": [{"text": "Note: x", "end": 23}]},
+  {"name": "a lowercase title word in the callout text counts too",
+   "input": {"first_clause_chars": 0, "deltas": ["> [!CAUTION]\n> caution: x\n"], "flush": true},
+   "expect": [{"text": "caution: x", "end": 25}]},
+  {"name": "a callout text that only begins with the letters of its title still gets the title",
+   "input": {"first_clause_chars": 0, "deltas": ["> [!TIP]\n> Tips are good.\n"], "flush": true},
+   "expect": [{"text": "Tip:\nTips are good.", "end": 25}]},
+  {"name": "a different title word in the callout text does not count",
+   "input": {"first_clause_chars": 0, "deltas": ["> [!WARNING]\n> Note: x\n"], "flush": true},
+   "expect": [{"text": "Warning:\nNote: x", "end": 22}]}
 ]

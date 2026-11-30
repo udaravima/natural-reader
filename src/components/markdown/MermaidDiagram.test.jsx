@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 
 vi.mock('../../utils/mermaidRenderer', () => ({
   renderDiagram: vi.fn(),
@@ -133,6 +133,35 @@ describe('MermaidDiagram', () => {
       expect(dialog.querySelector('a, iframe, object, embed')).toBeNull();
       expect(open).not.toHaveBeenCalled();
       fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('keeps Close outside the box that scrolls, so panning a wide diagram never moves it away', async () => {
+      render(show());
+      await screen.findByRole('img');
+      fireEvent.click(screen.getByRole('button', { name: 'Open full size' }));
+      const dialog = screen.getByRole('dialog');
+      const close = within(dialog).getByRole('button', { name: 'Close' });
+      const scroller = dialog.querySelector('img').closest('[class*="overflow-"]');
+      expect(scroller).not.toBeNull();
+      expect(scroller.className).toMatch(/overflow-(auto|scroll|x-auto)/);
+      expect(scroller.contains(close)).toBe(false);
+      // Both sit in the same panel, Close above the diagram.
+      const panel = scroller.parentElement;
+      expect(panel.contains(close)).toBe(true);
+      expect(close.compareDocumentPosition(scroller) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('puts focus on Close when it opens, and closing on Close or Escape gives focus back to the opener', async () => {
+      render(show());
+      await screen.findByRole('img');
+      const button = screen.getByRole('button', { name: 'Open full size' });
+      button.focus();
+      fireEvent.click(button);
+      const close = within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' });
+      expect(document.activeElement).toBe(close);
+      fireEvent.click(close);
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(document.activeElement).toBe(button);
     });

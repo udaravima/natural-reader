@@ -144,12 +144,209 @@ describe('SECURE_KEYS and buildConfig', () => {
     })
 })
 
+// Mermaid 12.4.0's themes draw an edge label's background box (`.edgeLabel rect`, state diagrams' `.edgeLabel .label
+// rect`, HTML labels' `.labelBkg`) half see-through, so the edge line shows through the text like a strike-through.
+// The frame's own base config makes the box opaque, in the theme's own colour.
+describe('opaque edge labels', () => {
+    const COLOUR = { default: '#e8e8e8', dark: '#585858' }
+
+    it.each(['default', 'dark'])('buildConfig carries the opaque edge-label rule in the %s theme\'s colour', (theme) => {
+        const css = frame.buildConfig({ theme, htmlLabels: false }).themeCSS
+        expect(typeof css).toBe('string')
+        for (const selector of ['.edgeLabel rect', '.edgeLabel .label rect', '.edgeLabel[data-look="neo"] rect']) {
+            expect(css).toContain(selector)
+        }
+        expect(css).toContain('.labelBkg')
+        expect(css).toContain('opacity:1 !important')
+        expect(css).toContain(`fill:${COLOUR[theme]} !important`)
+        expect(css).toContain(`background-color:${COLOUR[theme]} !important`)
+        expect(css).not.toMatch(/url\(|@import/i)
+    })
+
+    it('does not add a themeCSS key to the locked list', () => {
+        expect(frame.SECURE_KEYS).toContain('themeCSS')
+        expect(frame.buildConfig({ theme: 'dark', htmlLabels: true }).secure).toContain('themeCSS')
+    })
+
+    // The real Mermaid, as the frame configures it: a diagram's own directive must neither replace nor clear the rule.
+    describe('with the real Mermaid', () => {
+        const directive = (css) => `%%{init: {"themeCSS": ${JSON.stringify(css)}}}%%\nflowchart TD\n    A-->B`
+
+        it.each(['default', 'dark'])('a diagram\'s init directive cannot replace or clear it (%s)', async (theme) => {
+            const { default: mermaid } = await import('mermaid')
+            const config = frame.buildConfig({ theme, htmlLabels: false })
+            mermaid.initialize(config)
+            for (const evil of ['.edgeLabel rect { opacity: 0.1 }', '']) {
+                await mermaid.parse(directive(evil))
+                expect(mermaid.mermaidAPI.getConfig().themeCSS).toBe(config.themeCSS)
+            }
+        })
+
+        it('would let the directive win if themeCSS were not locked (the test can tell)', async () => {
+            const { default: mermaid } = await import('mermaid')
+            mermaid.initialize({ ...frame.buildConfig({ theme: 'default', htmlLabels: false }), secure: frame.SECURE_KEYS.filter((key) => key !== 'themeCSS') })
+            await mermaid.parse(directive('.edgeLabel rect { opacity: 0.1 }'))
+            expect(mermaid.mermaidAPI.getConfig().themeCSS).toBe('.edgeLabel rect { opacity: 0.1 }')
+        })
+    })
+})
+
 describe('sizeSvg', () => {
     it('sets pixel width and height from the viewBox', () => {
         const svg = new DOMParser().parseFromString(svgFor('x', '-8 -8 640 320'), 'text/html').querySelector('svg')
         expect(frame.sizeSvg(svg)).toEqual({ width: 640, height: 320 })
         expect(svg.getAttribute('width')).toBe('640')
         expect(svg.getAttribute('height')).toBe('320')
+    })
+})
+
+// What Mermaid 12.4.0 really returns for style statements in state, class and block diagrams (walk, Step 4): the url()
+// sits in <style> text as `…!important` rules, and in an element's style attribute. `click … href` leaves an <a>.
+const ATTACKER = 'attacker.invalid'
+const STATE_SVG = '<svg id="nrd-29" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>#nrd-29{font-family:"trebuchet ms",verdana,arial,sans-serif;}' +
+    '#nrd-29 .bad rect{fill:rgb(255, 0, 0)!important;stroke:url("https://attacker.invalid/state.png")!important;}' +
+    '#nrd-29 .bad path{fill:rgb(255, 0, 0)!important;stroke:url("https://attacker.invalid/state.png")!important;}</style>' +
+    '<g><defs><marker id="nrd-29_arrow"><path d="M0 0"/></marker></defs><path marker-end="url(#nrd-29_arrow)" d="M1 1"/></g></svg>'
+const CLASS_SVG = '<svg id="nrd-30" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>#nrd-30 .A rect{stroke:url("https://attacker.invalid/class.png")!important;}' +
+    '#nrd-30 .A path{stroke:url("https://attacker.invalid/class.png")!important;background:url("https://attacker.invalid/class-style.png")!important;}</style>' +
+    '<g class="divider" style="fill:#f00;stroke:url(https://attacker.invalid/class.png);fill:#f00;background:url(https://attacker.invalid/class-style.png)"></g></svg>'
+const BLOCK_SVG = '<svg id="nrd-31" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>#nrd-31 .bad ellipse{fill:rgb(255, 0, 0)!important;stroke:url("https://attacker.invalid/block.png")!important;}</style>' +
+    '<g/><defs/></svg>'
+const CLICK_SVG = '<svg id="nrd-32" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><g class="nodes">' +
+    '<a xlink:href="https://attacker.invalid/landing" data-look="neo" transform="translate(1,1)"><g class="node"><text>click me</text></g></a></g></svg>'
+
+// The path that ships: Mermaid's string through finishSvg, read back the way an opened page parses it. More cases,
+// by namespace, in frame.inert.test.js.
+function inertSvg(html) {
+    const { svg } = frame.finishSvg(html, window)
+    return new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+}
+// The same string through the same parses and sizing, with nothing removed.
+function plainSvg(html) {
+    const svg = new DOMParser().parseFromString(html, 'text/html').querySelector('svg')
+    frame.sizeSvg(svg)
+    return new DOMParser().parseFromString(new XMLSerializer().serializeToString(svg), 'image/svg+xml').documentElement
+}
+const outer = (svg) => svg.outerHTML
+
+describe('makeInert', () => {
+    it.each([
+        ['state', STATE_SVG], ['class', CLASS_SVG], ['block-beta', BLOCK_SVG], ['click href', CLICK_SVG],
+    ])('removes every outside address Mermaid left in a %s diagram', (_name, html) => {
+        expect(html).toContain(ATTACKER)
+        expect(outer(inertSvg(html))).not.toContain(ATTACKER)
+    })
+
+    it('keeps the rest of a state diagram: the font rule, the fill, and the #-marker', () => {
+        const out = outer(inertSvg(STATE_SVG))
+        expect(out).toContain('font-family:"trebuchet ms",verdana,arial,sans-serif;')
+        expect(out).toContain('fill:rgb(255, 0, 0)!important')
+        expect(out).toContain('marker-end="url(#nrd-29_arrow)"')
+    })
+
+    it('removes the url() from an element\'s style attribute but keeps its other declarations', () => {
+        const svg = inertSvg(CLASS_SVG)
+        const style = svg.querySelector('g.divider').getAttribute('style')
+        expect(style).toContain('fill:#f00')
+        expect(style).not.toMatch(/url\(/i)
+    })
+
+    it('drops the href of a click link but keeps the link\'s content', () => {
+        const svg = inertSvg(CLICK_SVG)
+        const a = svg.querySelector('a')
+        expect(a).not.toBeNull()
+        expect(a.attributes.length).toBe(2) // data-look and transform only
+        expect(a.textContent).toBe('click me')
+    })
+
+    it.each([
+        ['spaces and an upper-case scheme', 'url( "HTTPS://attacker.invalid/a" )'],
+        ['a CSS escape for the h', 'url(\\68ttps://attacker.invalid/a)'],
+        ['a CSS escape for the u', '\\75rl(https://attacker.invalid/a)'],
+        ['an escaped r', 'u\\rl(https://attacker.invalid/a)'],
+        ['a six-digit hex escape with its space', 'url(\\000068 ttps://attacker.invalid/a)'],
+        ['a protocol-relative address', 'url(//attacker.invalid/a)'],
+        ['single quotes', "URL('https://attacker.invalid/a')"],
+        ['an unquoted address', 'url(https://attacker.invalid/a)'],
+        ['a data address', 'url(data:image/svg+xml;base64,AAAA)'],
+        ['image-set', 'image-set("https://attacker.invalid/a" 1x)'],
+        ['a comment between', 'url(/**/https://attacker.invalid/a)'],
+    ])('removes %s in a style attribute', (_name, value) => {
+        const svg = inertSvg(`<svg viewBox="0 0 1 1"><rect style="fill:red;background:${value.replace(/"/g, '&quot;')};stroke:blue"/></svg>`)
+        const style = svg.querySelector('rect').getAttribute('style')
+        expect(style).not.toMatch(/attacker|data:|\/\/|url\(|image-set\(/i)
+        expect(style).toContain('fill:red')
+        expect(style).toContain('stroke:blue')
+    })
+
+    it('removes an unterminated url( in a style element', () => {
+        const svg = inertSvg('<svg viewBox="0 0 1 1"><style>a{fill:red}b{background:url(https://attacker.invalid/a</style></svg>')
+        expect(svg.querySelector('style').textContent).not.toMatch(/attacker|url\(/i)
+        expect(svg.querySelector('style').textContent).toContain('a{fill:red}')
+    })
+
+    it('removes @import rules, quoted, url() and upper-case, and keeps the rules around them', () => {
+        const css = '@import "https://attacker.invalid/a.css";\n.a{fill:red}\n@IMPORT url(https://attacker.invalid/b.css) screen;.b{fill:blue}@import\'x.css\''
+        const text = inertSvg(`<svg viewBox="0 0 1 1"><style>${css}</style></svg>`).querySelector('style').textContent
+        expect(text).not.toMatch(/@import|attacker|x\.css/i)
+        expect(text).toContain('.a{fill:red}')
+        expect(text).toContain('.b{fill:blue}')
+    })
+
+    it('removes an outside url() in a presentation attribute', () => {
+        const svg = inertSvg('<svg viewBox="0 0 1 1"><rect fill="url(https://attacker.invalid/a)" filter="url(#f)"/></svg>')
+        const rect = svg.querySelector('rect')
+        expect(rect.getAttribute('fill')).not.toMatch(/attacker|url\(/i)
+        expect(rect.getAttribute('filter')).toBe('url(#f)')
+    })
+
+    it('removes href and xlink:href that are not #-fragments, on <a>, <image> and <use>', () => {
+        const svg = inertSvg('<svg viewBox="0 0 1 1" xmlns:xlink="http://www.w3.org/1999/xlink"><a href="https://attacker.invalid/a"><a xlink:href="//attacker.invalid/b"></a></a>' +
+            '<image href="https://attacker.invalid/c"/><image xlink:href="data:image/png;base64,AAAA"/><use href="https://attacker.invalid/d#x"/><a href="javascript:window.__pwned=1"/></svg>')
+        expect(outer(svg)).not.toMatch(/attacker|data:|javascript/i)
+        expect([...svg.querySelectorAll('*')].every((el) => !el.hasAttribute('href') && !el.hasAttribute('xlink:href'))).toBe(true)
+    })
+
+    it('removes on* attributes in any case, and <script> elements', () => {
+        const svg = inertSvg('<svg viewBox="0 0 1 1" ONLOAD="window.__pwned=1"><rect onclick="x()" OnMouseOver="x()" width="1"/><script>window.__pwned=1</script><g><script href="x"></script></g></svg>')
+        expect(outer(svg)).not.toMatch(/onload|onclick|onmouseover|<script|__pwned/i)
+        expect(svg.querySelector('rect').getAttribute('width')).toBe('1')
+    })
+
+    it('removes src and srcset, and <iframe>, <object>, <embed>, <link>, <meta>, <base>, inside a foreignObject', () => {
+        const svg = inertSvg('<svg viewBox="0 0 1 1"><foreignObject><div xmlns="http://www.w3.org/1999/xhtml"><img src="https://attacker.invalid/a" srcset="https://attacker.invalid/b 2x" onerror="x()" alt="k">' +
+            '<iframe src="https://attacker.invalid/f"></iframe><object data="https://attacker.invalid/o"></object><embed src="https://attacker.invalid/e"><link rel="stylesheet" href="https://attacker.invalid/l"><meta http-equiv="refresh" content="0;url=https://attacker.invalid/m"><base href="https://attacker.invalid/"><span style="background:url(https://attacker.invalid/s)">text</span></div></foreignObject></svg>')
+        const out = outer(svg)
+        expect(out).not.toMatch(/attacker|<iframe|<object|<embed|<link|<meta|<base|onerror|srcset/i)
+        expect(svg.querySelector('img').getAttribute('alt')).toBe('k')
+        expect(svg.querySelector('span').textContent).toBe('text')
+    })
+
+    it('removes an animation that would set an address later', () => {
+        const svg = inertSvg('<svg viewBox="0 0 1 1"><a href="#x"><set attributeName="href" to="https://attacker.invalid/a"/><animate attributeName="xlink:href" values="https://attacker.invalid/b"/><animate attributeName="opacity" values="0;1"/></a></svg>')
+        expect(outer(svg)).not.toMatch(/attacker/i)
+        expect(svg.querySelectorAll('animate')).toHaveLength(1)
+    })
+
+    it('keeps #-fragments: url(#id) in styles and attributes, quoted or not, href="#x", and use', () => {
+        const html = '<svg viewBox="0 0 1 1" xmlns:xlink="http://www.w3.org/1999/xlink"><style>.m{marker-end:url(#arrowhead)}.n{fill:url( "#grad" )}.o{clip-path:URL(\'#c\')}</style>' +
+            '<defs><linearGradient id="grad"/><clipPath id="c"/><marker id="arrowhead"/></defs><use href="#x"/><a xlink:href="#y"><rect fill="url(#grad)" style="filter:url(#f)"/></a></svg>'
+        expect(outer(inertSvg(html))).toBe(outer(plainSvg(html)))
+    })
+
+    it('leaves a diagram with nothing to remove byte for byte as it was', () => {
+        const html = svgFor('nrd-1')
+        expect(outer(inertSvg(html))).toBe(outer(plainSvg(html)))
+    })
+
+    it('is part of the post path: a drawing with outside addresses is posted inert', async () => {
+        const { post } = begin(fakeMermaid(async () => ({ svg: STATE_SVG.replace('<svg ', '<svg width="100%" ') })))
+        send(renderMsg())
+        await flush()
+        const [reply] = replies(post)
+        expect(reply.type).toBe('result')
+        expect(reply.svg).not.toContain(ATTACKER)
+        expect(reply.svg).toContain('marker-end="url(#nrd-29_arrow)"')
     })
 })
 

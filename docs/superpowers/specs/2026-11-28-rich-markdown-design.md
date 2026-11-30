@@ -227,6 +227,39 @@ closure. A test proves a code block and a diagram keep the same DOM node across 
 2. **Showing happens as an image.** The frame returns the SVG as a string. The app wraps it in a
    `Blob(type: image/svg+xml)` and shows `<img src="blob:…">`. Browsers never run scripts in an SVG shown as an
    image and never load outside resources for it. The app never parses diagram SVG into its own DOM.
+   - **The wall covers `<img>` display only.** A `blob:` URL carries the app's own origin, so a person can open
+     a drawn diagram as a top-level page ("Open image in new tab", or pasting the address), and then the SVG runs
+     as a same-origin document, outside the wall. So the frame makes its own output inert before posting it
+     (`finishSvg` and `makeInert` in `frame.js`). Mermaid's string is HTML serialisation, so it is parsed as HTML
+     and written out as XML; then that XML is parsed **as image/svg+xml, the parse an opened page makes**, and the
+     rules run on that parse, matching elements and attributes by namespace and local name. (The HTML parse keeps
+     `<foo:script>` and `foo:href` as plain names, which the XML parse then binds to the XHTML, SVG or XLink
+     namespace.)
+     - Removed: `script` in any namespace and the other loaders (`iframe`, `frame`, `object`, `embed`, `link`,
+       `meta`, `base`, …); `template`, whose content sits outside the tree the rules walk; any element outside
+       SVG, and HTML outside a `<foreignObject>`; an animation aimed at an address; every `on*` attribute; every
+       `href`, in any namespace, that isn't a `#fragment`; HTML address attributes (`src`, `srcset`, …);
+       `xml:base` and every other attribute in a namespace other than none, XLink and XMLNS (this includes
+       `xml:space`, which gitGraph branch labels carry; they draw the same).
+     - CSS, in `<style>` text and in every attribute: escapes are decoded first, and every `url()` that isn't a
+       plain `#fragment` is removed, as are `@import`, `image-set()`, `cross-fade()`, `image()`, `src()` and
+       `expression()`. Comments and strings are not stripped first, because a pattern can't find their ends the
+       way the browser does (`url(#a/*)` is not a comment opener to the browser), so a `url(` inside either is
+       removed too. The decoded, analysed text is what is written back. Each `<style>` becomes one text node,
+       built from its own text only, which is what the browser builds the stylesheet from.
+     - Kept: `url(#marker)`, gradients, clip paths, `<use href="#x">`, and `<foreignObject>` with its HTML (HTML
+       labels need it; its contents get the same rules).
+     - Fail closed: the text that leaves is parsed again and checked by separate code (`findActive`). If it finds
+       anything, or a second pass would still change the text, the frame posts the error "This diagram could not be
+       made safe to show." instead of the drawing.
+
+     What was proved, and no more: each case below, opened as a page in Chromium 159, Firefox 159 and WebKit 27.2,
+     made 0 requests to the outside host, left `__pwned` unset, and still drew (Task 13 fix round, W1 redo). The
+     cases are the security review's (fake comments hidden in fragment `url()`s from `classDef` and `style` in
+     state, class and block-beta diagrams; `/*` in a string or after an escaped slash; a `<style>` in a
+     foreignObject; `<foo:script>` under the XHTML and the SVG namespace; `foo:href` under XLink; an element
+     splitting a `url(` or an `@import` inside `<style>`; `xml:base`), ten more of our own, and every drawn
+     diagram of the hostile set (36, the review's three included). §8 says what that does not cover.
 
 The parent page's own production policy (`img-src 'self' data: blob:`) is a third, deployment-dependent
 layer. The design must not rely on it.
@@ -401,6 +434,26 @@ default.
   origin even though the document's origin is opaque. Not verified. If Chrome or Firefox doesn't, the scripts
   fail to load: a visible failure, not a silent hole. The fallback is a `srcdoc` frame whose CSP names the two
   script URLs exactly, built at run time from `location.origin` (no hardcoded host).
+- **Style statements in state, class and block-beta diagrams carry `url()`.** `classDef` and `style` are not config
+  keys, so the locked keys can't stop them: Mermaid writes the `url()` into the drawing's `<style>` text and into
+  elements' `style` attributes. While Mermaid draws, the frame's CSP blocks the load (Chromium logs these as
+  `csp`-blocked attempts from the frame; nothing leaves the machine). `makeInert` then removes the `url()` from
+  the output, in every shape that was tried (§6.2).
+- **The open-as-page path.** With no `makeInert`, a diagram opened as a page loaded the `url()`s (requests to the
+  outside host in all three engines). Its first version stripped CSS comments with a pattern and matched names on
+  the HTML parse; a security review got past it: fake comments hidden in fragment `url()`s (reachable from ordinary
+  `classDef` and `style` statements) loaded outside addresses, and a `<foo:script>` ran with the app's origin, in
+  all three engines. After the redo, none of the cases tried makes a request from the opened page (§6.2). The one
+  thing that stays inert by design: `click … href` links come out as plain shapes, because every non-`#` `<a href>`
+  is removed.
+- **`makeInert` is a pattern sanitiser, checked against one parser model.** Its CSS rules are regular expressions
+  over escape-decoded text, not a CSS parser. Its element and attribute rules were checked against the browser's
+  XML parse of image/svg+xml (Chromium 159, Firefox 159, WebKit 27.2, and jsdom in the unit tests). A construct
+  that some browser treats as a fetch and the rules don't name, or a parser that binds names differently, could
+  still get through. What limits it: CSS names are removed wherever they appear, even inside comments and strings
+  (over-removal, never skipping); a fail-closed check, written separately, runs on a fresh parse of the exact text
+  that leaves, and a drawing it flags is refused, not posted. The gap is only the opened-as-page path: shown as an
+  `<img>`, a drawing still loads and runs nothing (wall 2), whatever `makeInert` misses.
 - **Browser bugs in SVG-as-image isolation** are outside our control. Wall 1 still holds.
 
 ## 9. Proof
@@ -451,8 +504,8 @@ it. Start from the controls a person uses:
    - a fetch during drawing would happen inside the frame, before any `<img>` exists.
 
    So each layer is tested with the layers in front of it switched off. The hostile set covers `url()` and
-   `@import` styles, `onerror`/`<script>` labels, `click` hrefs, an oversized diagram and an oversized edge
-   count.
+   `@import` styles, fake comments hidden in fragment `url()`s, `onerror`/`<script>` labels, `click` hrefs, an
+   oversized diagram and an oversized edge count.
 
    | Layer | Setup | Pass |
    |---|---|---|

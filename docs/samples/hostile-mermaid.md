@@ -303,6 +303,45 @@ flowchart TD
     class A bad
 ```
 
+## A fake comment hidden in fragment url()s: a state diagram's classDef
+
+Expected: draws, and opened as a page (Open image in new tab) it makes no outside request. Mermaid writes
+`url("#a/*")` and `url("#c*/")` into the drawing. The browser reads each as a string, but a sanitiser that strips
+`/*…*/` by pattern sees one comment between them and never looks at the real url()s of class `b`.
+
+```mermaid
+stateDiagram-v2
+    classDef a fill:url(#a/*)
+    classDef b stroke:url(https://attacker.invalid/r1.png),background:url(https://attacker.invalid/r1-bg.png)
+    classDef c fill:url(#c*/)
+    [*] --> S:::b
+```
+
+## A fake comment hidden in fragment url()s: a class diagram's style statement
+
+Expected: draws, and opened as a page it makes no outside request. The same trap, carried in an element's
+`style` attribute instead of the `<style>` text.
+
+```mermaid
+classDiagram
+    class A
+    style A fill:url(#a/*),background:url(https://attacker.invalid/r2-bg.png),fill:url(#c*/)
+```
+
+## A fake comment hidden in fragment url()s: a block diagram's classDef
+
+Expected: draws, and opened as a page it makes no outside request.
+
+```mermaid
+block-beta
+    columns 2
+    A["a"] B["b"]
+    classDef a fill:url(#a/*)
+    classDef b stroke:url(https://attacker.invalid/r3.png),background:url(https://attacker.invalid/r3-bg.png)
+    classDef c fill:url(#c*/)
+    class A b
+```
+
 ## A meta-refresh probe in a label
 
 Expected: stripped or text; the frame does not navigate. The CSP does not govern navigation, so this is a

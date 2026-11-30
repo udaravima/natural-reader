@@ -8,8 +8,9 @@ const MARGIN = { reader: 'my-3', pdf: 'my-3', chat: 'my-2' };
 const BUTTON = 'px-1.5 py-0.5 rounded hover:bg-slate-500/20';
 
 // The drawn picture is an <img> from a blob: URL made from the frame's SVG text, verbatim. That text is never
-// parsed or put into the page, and the blob URL is never opened as a document (a top-level SVG would run
-// scripts with this app's origin), so "full size" is an in-page overlay showing the same <img>.
+// parsed or put into the page, and this app never opens the blob URL as a document, so "full size" is an in-page
+// overlay showing the same <img>. (A person can still open the address by hand; the frame makes its SVG inert
+// for that reason, see makeInert in src/mermaid-frame/frame.js.)
 function FullSizeOverlay({ url, alt, width, height, darkMode, onClose }) {
   const closeRef = useRef(null);
   useEffect(() => {
@@ -29,11 +30,17 @@ function FullSizeOverlay({ url, alt, width, height, darkMode, onClose }) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className={`relative max-w-full max-h-full overflow-auto rounded-lg p-4 ${darkMode ? 'bg-slate-900 text-slate-100' : 'bg-white text-slate-900'}`}>
-        <button ref={closeRef} type="button" onClick={onClose} className={`sticky top-0 float-right ${BUTTON}`}>
-          Close
-        </button>
-        <img src={url} alt={alt} width={width} height={height} style={{ maxWidth: 'none' }} />
+      {/* Close sits in a fixed header row; only the box below it scrolls, so panning a wide diagram sideways
+          (a phone) never carries Close out of reach. */}
+      <div className={`relative flex flex-col max-w-full max-h-full rounded-lg p-4 ${darkMode ? 'bg-slate-900 text-slate-100' : 'bg-white text-slate-900'}`}>
+        <div className="flex shrink-0 justify-end pb-2">
+          <button ref={closeRef} type="button" onClick={onClose} className={BUTTON}>
+            Close
+          </button>
+        </div>
+        <div className="min-h-0 overflow-auto">
+          <img src={url} alt={alt} width={width} height={height} style={{ maxWidth: 'none' }} />
+        </div>
       </div>
     </div>,
     document.body,

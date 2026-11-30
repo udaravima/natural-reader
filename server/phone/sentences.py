@@ -80,8 +80,23 @@ _INNER_UNDERSCORES = re.compile(r"(?<=[^\W_])_+(?=[^\W_])")
 _STRIKE = re.compile(rf"~~({_DOT}*?)~~")
 _HEADING = re.compile(rf"(?m)^\s{{0,3}}(#{{1,6}})\s+({_DOT}+)$")
 # Case-insensitive in ASCII only, spelled out: `(?i)` is Unicode-aware in Python (it would match [!TİP]), JS /i is not.
-_CALLOUT = re.compile(r"(?m)^(\s{0,3}>\s?)\[!([Nn][Oo][Tt][Ee]|[Tt][Ii][Pp]|[Ii][Mm][Pp][Oo][Rr][Tt][Aa][Nn][Tt]|[Ww][Aa][Rr][Nn][Ii][Nn][Gg]|[Cc][Aa][Uu][Tt][Ii][Oo][Nn])\][ \t]*$")
+_CALLOUT = re.compile(r"(?m)^(\s{0,3}>\s?)\[!([Nn][Oo][Tt][Ee]|[Tt][Ii][Pp]|[Ii][Mm][Pp][Oo][Rr][Tt][Aa][Nn][Tt]|[Ww][Aa][Rr][Nn][Ii][Nn][Gg]|[Cc][Aa][Uu][Tt][Ii][Oo][Nn])\][ \t]*(\r?\n|$)")
 _CALLOUT_TITLES = {"note": "Note", "tip": "Tip", "important": "Important", "warning": "Warning", "caution": "Caution"}
+_CALLOUT_LEAD = re.compile(r"\s{0,3}>?\s?")
+
+
+def _speak_callout_marker(m: re.Match) -> str:
+    """The marker line says its title, unless the line after it already opens with that title and a colon
+    ("Warning: ...", "**Note:** ..." once emphasis is gone): then the marker line is dropped. Case-insensitive;
+    "Tips are good." is not "Tip:". Twin of speakCalloutMarker in src/utils/markdownToSpeech.js."""
+    title = _CALLOUT_TITLES[m.group(2).lower()]
+    nxt = m.string[m.end():m.end() + 40]  # a short look-ahead, never the rest of the text
+    nxt = nxt[_CALLOUT_LEAD.match(nxt).end():]
+    if m.group(3) and nxt[:len(title) + 1].lower() == title.lower() + ":":
+        return ""
+    return m.group(1) + title + ":" + m.group(3)
+
+
 _QUOTE = re.compile(r"(?m)^\s{0,3}>\s?")
 # Line-start rules (markdownToSpeech's BULLET, NUMBERED, RULE): the tail is optional, so a match takes a whole run of
 # white space and gives it back when no tail follows (_drop_at_line_start). Written `^\s*tail`, they retried every
@@ -204,7 +219,7 @@ def plain(raw: str) -> str:
     s = _DOTTED.sub(_speak_dots, s)  # after emphasis, so __init__.py is "init dot py"
     s = _STRIKE.sub(r"\1", s)
     s = _HEADING.sub(r"\2:", s)
-    s = _CALLOUT.sub(lambda m: m.group(1) + _CALLOUT_TITLES[m.group(2).lower()] + ":", s)
+    s = _CALLOUT.sub(_speak_callout_marker, s)
     s = _QUOTE.sub("", s)
     s = _drop_at_line_start(s, _BULLET)
     s = _drop_at_line_start(s, _NUMBERED)
