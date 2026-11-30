@@ -6,6 +6,23 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`TTS_LANES`: several Kokoro renders at once, for machines with cores to
+  spare (default 1, unchanged).** Each lane is its own Kokoro session, about
+  370 MB of RAM, rendering one thing at a time. With more than one lane,
+  several readers, phone callers, extension pages and audiobook exports are
+  served together instead of one after another. A single render is no
+  faster.
+  - Measured on 24 cores / 32 threads at 6 threads a lane: 2 lanes give 1.37x
+    the throughput, 3 lanes 1.59x, 4 lanes 1.73x.
+  - Keep `TTS_LANES × TTS_CPU_THREADS` well under the CPU threads, since
+    Whisper and a local model share them; the server warns at start when it's
+    over. On 8 cores or fewer, keep 1.
+  - espeak-ng (the phonemizer) still runs one at a time, because it keeps
+    global state: unlocked, 12 threads mixed words between sentences.
+  - Checked with the real model: 3 lanes gave audio bit-identical to one at a
+    time (6 voices, 5 languages); 30 requests at once raised no errors.
+  - Lanes are handed out first come, first served, and a cancelled render
+    keeps its lane until Kokoro returns.
 - **Phone lines: ring a number and talk to an assistant that knows a
   project.** An admin makes a line in Admin → Phone lines (a name, who answers,
   the project it knows, a model, a voice, a welcome message and limits), pastes
@@ -65,6 +82,44 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **A batch of sentences no longer keeps everyone else waiting for Kokoro.**
+  `/v1/batch_synthesize`, used by the browser extension (30 sentences a
+  request) and the audiobook export, held Kokoro until its last sentence:
+  about a minute for 30 sentences on CPU. Meanwhile the reader's sentences
+  timed out (15 s) and a phone caller heard silence. It now takes Kokoro one
+  sentence at a time, so a request that arrives mid-batch is rendered after
+  the current sentence. The export still runs, and a batch takes longer
+  only while others are also reading.
+- **The browser extension starts speaking within seconds, and reads pages the
+  way a listener needs them.** Reading starts with a chunk of about 100
+  characters. Each next chunk holds up to twice the characters of the one
+  before it (at most 3,000), since Kokoro renders about 5x faster than speech
+  plays, at any speed. The first sound used to wait for 30 sentences.
+  Modelled from measured render speed on real pages (not timed with audio):
+  MDN about 37 s → 3 s, a GitHub README 108 s → 1.5 s, with no silence
+  between chunks. A long selection is now chunked too, not sent as one
+  request.
+  "Read whole page aloud" announces a highlighted code block ("A code block,
+  12 lines.") or a Mermaid diagram ("A diagram.") instead of reading its
+  source. A plain `<pre>` (a man page, an RFC) is still read as prose. It
+  reads a data table as its column names, then one row at a time (hidden rows
+  skipped), and reads list items and headings separately. It skips toolbar
+  buttons, hidden text, icons and scripts, but reads FAQ buttons in headings
+  and the page behind an open cookie dialog. A plain-text file is still read
+  as prose.
+- **Read-aloud no longer stalls on a Markdown table.** A whole table was read
+  as one "sentence" (1,288 characters in one document), which Kokoro can't
+  render within the reader's 15 s request timeout. Three retries of the same
+  text failed the same way, then the reader switched to the browser's voice.
+  A table is now read as its column names, then one row at a time. A code
+  block is announced ("A code block, 12 lines.") and a Mermaid or other diagram
+  ("A diagram.") instead of read, including inside lists, where code was
+  previously read aloud. List items are spoken apart instead of glued
+  together. Page breaks and the server's citation pages don't move. A reading
+  position saved before this change, on a page with a table, list or code
+  block, resumes on the right page but may start a few sentences off. "Ask
+  about this page" now gets tables row by row and list items apart. A code
+  block inside a list reaches it as its announcement, not its glued-in text.
 - **A phone line now looks up its documents for every question.** Before,
   after the first exchange of a call it often offered to look something up
   ("Would you like me to check?") instead of doing it, or answered from a
