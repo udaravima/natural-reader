@@ -18,6 +18,7 @@ export const LIMITS = Object.freeze({
 });
 
 const FRAME_URL = '/mermaid/frame.html';
+const TOOK_TOO_LONG = 'The diagram took too long to draw.';
 const FRAME_LOST = 'The diagram renderer stopped working. Try again.';
 
 let frame = null; // { el, ready, loads, readyTimer }
@@ -27,6 +28,10 @@ let nextId = 1;
 let listening = false;
 const cache = new Map(); // key -> { svg, width, height, bytes }; insertion order = oldest first
 let cacheTotal = 0;
+// Keys whose render timed out this session. A diagram that hung the renderer once would hang it on every remount
+// (a page flip, scrolling back), and where the frame shares the page's thread each run can freeze the page for up
+// to a full timeout. Only an explicit retry clears an entry.
+const timedOut = new Set();
 let labelMode = null;
 const labelListeners = new Set();
 
@@ -163,7 +168,8 @@ function pump() {
         queue.shift();
         const timer = setTimeout(() => {
             if (!current || current.req !== req) return;
-            breakFrame('timeout', 'The diagram took too long to draw.');
+            timedOut.add(req.key);
+            breakFrame('timeout', TOOK_TOO_LONG);
         }, LIMITS.timeoutMs);
         current = { req, timer };
         frame.el.contentWindow.postMessage(
@@ -171,12 +177,15 @@ function pump() {
     }
 }
 
-export function renderDiagram({ text, theme, htmlLabels } = {}) {
+// `retry` forgets a remembered timeout for this diagram and really tries again.
+export function renderDiagram({ text, theme, htmlLabels, retry = false } = {}) {
     const clean = String(text ?? '').replace(/\r\n/g, '\n').trim();
     if (!clean) return Promise.reject(fail('diagram', 'This diagram is empty.'));
     const key = `${theme}|${htmlLabels ? 1 : 0}|${clean}`;
     const hit = cacheGet(key);
     if (hit) return Promise.resolve({ svg: hit.svg, width: hit.width, height: hit.height });
+    if (retry) timedOut.delete(key);
+    else if (timedOut.has(key)) return Promise.reject(fail('timeout', TOOK_TOO_LONG));
     return new Promise((resolve, reject) => {
         queue.push({ id: `d${nextId++}`, key, text: clean, theme, htmlLabels: !!htmlLabels, resolve, reject, done: false });
         pump();
@@ -216,6 +225,7 @@ export function __resetForTests() {
     listening = false;
     cache.clear();
     cacheTotal = 0;
+    timedOut.clear();
     labelMode = null;
     labelListeners.clear();
     nextId = 1;

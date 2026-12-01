@@ -209,7 +209,7 @@ def plain(raw: str) -> str:
     (Architecture.md is "Architecture dot md"), emphasis loses its marks, each underscore inside a word is spoken
     ("room underscore number"), headings get a pause mark. Change it only together with markdownToSpeech, and add
     the shared case."""
-    s = _FENCE.sub(" ", raw)
+    s = _FENCE.sub(" ", raw.replace("\r\n", "\n"))  # as markdownToSpeech does, first
     s = _CODE.sub(r"\1", s)
     s = _keep_link_text(s, _IMAGE)
     s = _keep_link_text(s, _LINK)

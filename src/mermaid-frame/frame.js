@@ -1,7 +1,7 @@
 // The diagram renderer frame's script, for `<iframe sandbox="allow-scripts" src="/mermaid/frame.html">`. The page
 // sends diagram text; this draws it with Mermaid and sends the SVG back as a string, which the app shows only as an
 // <img> from a blob: URL. Two things bound what a Mermaid bug could reach from here:
-// - the CSP in frame.html: only our two script files load, nothing from the network;
+// - the CSP in frame.html: only scripts from this app's own origin load (CSP 'self'), nothing from the network;
 // - the opaque origin the sandbox gives the frame, which can't reach the app's cookies, storage or DOM. This script
 //   enforces that one itself: it starts only when its origin is opaque ('null'). Framed without the sandbox (any
 //   site can frame this URL; a meta tag can't set frame-ancestors) or with allow-same-origin, it would run in the
@@ -82,11 +82,12 @@
     //
     // The rules run on the parse the opened page makes (image/svg+xml) and match by namespace and local name. The HTML
     // parse can't be trusted for that: it keeps `<foo:script>` and `foo:href` as plain names, which the XML parse then
-    // binds to a namespace. What leaves is parsed once more and checked by separate code (`findActive`), and a drawing
+    // binds to a namespace. What leaves is parsed once more and checked again (`findActive`, on a second parse), and a drawing
     // that fails the check is refused, not posted.
     const SVG_NS = 'http://www.w3.org/2000/svg'
     const XLINK_NS = 'http://www.w3.org/1999/xlink'
     const XMLNS_NS = 'http://www.w3.org/2000/xmlns/'
+    const XML_NS = 'http://www.w3.org/XML/1998/namespace'
     const REFUSAL = 'This diagram could not be made safe to show.'
     const NODE = Object.freeze({ ELEMENT: 1, TEXT: 3, CDATA: 4, PROCESSING_INSTRUCTION: 7, COMMENT: 8 })
     // Elements that load or run something, in any namespace; and `template`, whose children the XML parser keeps in a
@@ -95,7 +96,7 @@
     // These set another attribute over time; one aimed at an address or a handler is dropped.
     const ANIMATION_ELEMENTS = new Set(['set', 'animate', 'animatecolor', 'animatemotion', 'animatetransform'])
     // Attributes that fetch on HTML labels' elements. `href` has its own rule, in every namespace.
-    const DROP_ATTRIBUTES = new Set(['src', 'srcset', 'srcdoc', 'poster', 'action', 'formaction', 'background', 'ping', 'imagesrcset'])
+    const DROP_ATTRIBUTES = new Set(['src', 'srcset', 'srcdoc', 'poster', 'action', 'formaction', 'background', 'ping', 'imagesrcset', 'attributionsrc'])
     // A url() naming a part of this same drawing, quoted or not: Mermaid's markers, gradients, clip paths. Anything
     // else inside, `/*` included, makes it an address. Whitespace is CSS's own, not JavaScript's wider \s.
     const FRAGMENT_URL_SOURCE = 'url\\([ \\t\\n\\r\\f]*(["\']?)#[\\w.:\\-\\u00a0-\\uffff]*\\1[ \\t\\n\\r\\f]*\\)'
@@ -155,10 +156,14 @@
         return el.namespaceURI === SVG_NS || (el.namespaceURI === XHTML_NS && inForeignObject)
     }
 
+    // `xml:space` is the one attribute kept from the XML namespace: Mermaid writes it on text that keeps its runs of
+    // spaces (a gitGraph branch name), and it addresses nothing. Every other one (`xml:base`) stays dropped.
+    const isXmlSpace = (attr) => attr.namespaceURI === XML_NS && attr.localName === 'space'
+
     function keepsAttribute(attr) {
         const ns = attr.namespaceURI
         const name = attr.localName.toLowerCase()
-        if (ns === XMLNS_NS) return true
+        if (ns === XMLNS_NS || isXmlSpace(attr)) return true
         if (ns !== null && ns !== XLINK_NS) return false // xml:base, and every other namespace
         if (name.startsWith('on') || DROP_ATTRIBUTES.has(name)) return false
         return name !== 'href' || isFragment(attr.value)
@@ -196,7 +201,9 @@
         return root
     }
 
-    // ---- The check, separate from makeInert -----------------------------------------------------------------------
+    // ---- The check, a second look at what makeInert left ----------------------------------------------------------
+    // It shares makeInert's name lists, its escape decoder and its fragment pattern. What is independent is the second
+    // parse of the text that leaves, and the second pass that must change nothing.
     // True when CSS text could still fetch: judged on its decoded text, with nothing skipped.
     const FRAGMENT_URL_AT = new RegExp(FRAGMENT_URL_SOURCE, 'iy')
     function cssFetches(text) {
@@ -214,7 +221,7 @@
             const ns = attr.namespaceURI
             const name = attr.localName.toLowerCase()
             const what = `${el.localName} ${attr.name}`
-            if (ns === XMLNS_NS) continue
+            if (ns === XMLNS_NS || isXmlSpace(attr)) continue
             if (ns !== null && ns !== XLINK_NS) found.push(`${what}: namespace ${ns}`)
             else if (name.startsWith('on') || DROP_ATTRIBUTES.has(name)) found.push(`${what}: loads or runs`)
             else if (name === 'href' && !/^[\t\n\r ]*#/.test(attr.value)) found.push(`${what}: not a #fragment`)
@@ -247,8 +254,8 @@
         return found
     }
 
-    // Everything the rules forbid that is still in a parsed drawing, one line each; [] means inert. Separate code from
-    // makeInert's, so that a gap in one is caught by the other.
+    // Everything the rules forbid that is still in a parsed drawing, one line each; [] means inert. It walks a fresh
+    // parse of the posted text, so what the sanitising walk missed or changed shows up here.
     function findActive(root) {
         const found = []
         if (root.namespaceURI !== SVG_NS || root.localName !== 'svg') found.push(`root <${root.localName}>`)

@@ -47,6 +47,16 @@ function FullSizeOverlay({ url, alt, width, height, darkMode, onClose }) {
   );
 }
 
+// The nearest ancestor that scrolls (overflow auto/scroll/overlay on either axis), or null for the viewport. Chat and
+// the reader scroll inside such boxes, which clip a margin measured from the viewport.
+function scrollParent(el) {
+  for (let up = el?.parentElement; up; up = up.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(up);
+    if (/(auto|scroll|overlay)/.test(`${overflowX} ${overflowY}`)) return up;
+  }
+  return null;
+}
+
 export default function MermaidDiagram({
   code, darkMode, complete = true, onFixDiagram = null, surface = 'reader', wrapperProps = {},
 }) {
@@ -57,7 +67,8 @@ export default function MermaidDiagram({
   const [labelMode, setLabelModeState] = useState(() => getLabelMode());
   const [result, setResult] = useState(null); // { svg, width, height }
   const [picture, setPicture] = useState(null); // { result, url }: the URL made for that result
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(null); // { message, kind }
+  const [attempt, setAttempt] = useState(0); // Try again bumps it
   const [showSource, setShowSource] = useState(false);
   const [full, setFull] = useState(false);
   const theme = darkMode ? 'dark' : 'default';
@@ -69,7 +80,7 @@ export default function MermaidDiagram({
     if (near || typeof IntersectionObserver === 'undefined' || !rootRef.current) return undefined;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) { setNear(true); observer.disconnect(); }
-    }, { rootMargin: '600px' });
+    }, { root: scrollParent(rootRef.current), rootMargin: '600px' });
     observer.observe(rootRef.current);
     return () => observer.disconnect();
   }, [near]);
@@ -82,18 +93,20 @@ export default function MermaidDiagram({
       try {
         const htmlLabels = labelMode ?? await whenLabelModeKnown();
         if (stale) return;
-        const drawn = await renderDiagram({ text: code, theme, htmlLabels });
+        const drawn = await renderDiagram({ text: code, theme, htmlLabels, ...(attempt > 0 && { retry: true }) });
         if (stale) return;
         setError(null);
         setResult(drawn);
       } catch (err) {
         if (stale) return;
         setResult(null);
-        setError(err?.message || 'The diagram could not be drawn.');
+        // 'diagram': Mermaid (or the frame's safety check) rejected this source. 'frame' and 'timeout': the renderer
+        // failed, which a model can't fix. A failure that names no kind is taken as the diagram's.
+        setError({ message: err?.message || 'The diagram could not be drawn.', kind: err?.kind || 'diagram' });
       }
     })();
     return () => { stale = true; };
-  }, [code, theme, labelMode, complete, near]);
+  }, [code, theme, labelMode, complete, near, attempt]);
 
   // Each mounted image owns its object URL and revokes it when the picture changes or the block unmounts.
   useEffect(() => {
@@ -127,15 +140,25 @@ export default function MermaidDiagram({
   } else if (error) {
     body = (
       <>
-        <p role="alert" className="text-sm px-1 mb-1 text-red-500">{error}</p>
+        <p role="alert" className="text-sm px-1 mb-1 text-red-500">{error.message}</p>
         {source}
-        {onFixDiagram && (
+        {error.kind === 'diagram' ? (
+          onFixDiagram && (
+            <button
+              type="button"
+              onClick={() => onFixDiagram({ source: code, error: error.message })}
+              className={`mt-1 text-xs ${BUTTON}`}
+            >
+              Fix diagram
+            </button>
+          )
+        ) : (
           <button
             type="button"
-            onClick={() => onFixDiagram({ source: code, error })}
+            onClick={() => { setError(null); setAttempt((n) => n + 1); }}
             className={`mt-1 text-xs ${BUTTON}`}
           >
-            Fix diagram
+            Try again
           </button>
         )}
       </>

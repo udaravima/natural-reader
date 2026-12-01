@@ -43,20 +43,23 @@ function HighlightedCode({ language, code, darkMode, surface, wrapperProps = {} 
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setState('idle'), 2000);
   };
-  const copyLabel = state === 'copied' ? 'Copied' : state === 'manual' ? 'Press Ctrl+C' : 'Copy';
+  // Platform-neutral: Mac users copy with Command, not Ctrl. A polite status announces the result to screen readers.
+  const copyStatus = state === 'copied' ? 'Copied' : state === 'manual' ? 'Selected. Copy it with your keyboard' : '';
 
   return (
     <div {...wrapperProps} className={`${s.margin} rounded-lg overflow-hidden code-block ${wrapperProps.className || ''}`} style={paletteVars(darkMode)}>
       <div className="flex items-center justify-between px-3 pt-1.5 text-xs opacity-80">
         {language ? <span data-code-label>{displayName(language)}</span> : <span />}
-        <button
-          type="button"
-          onClick={onCopy}
-          aria-label="Copy code"
-          className="px-1.5 py-0.5 rounded hover:bg-slate-500/20"
-        >
-          {copyLabel}
-        </button>
+        <div className="flex items-center gap-2">
+          <span role="status" aria-live="polite">{copyStatus}</span>
+          <button
+            type="button"
+            onClick={onCopy}
+            className="px-1.5 py-0.5 rounded hover:bg-slate-500/20"
+          >
+            Copy
+          </button>
+        </div>
       </div>
       <pre className={`p-3 overflow-x-auto font-mono ${s.text}`}>
         {isDiff ? (

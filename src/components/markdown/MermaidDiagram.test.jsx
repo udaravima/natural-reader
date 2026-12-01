@@ -62,6 +62,78 @@ describe('MermaidDiagram', () => {
     expect(onFix).toHaveBeenCalledWith({ source: CODE, error: 'Parse error on line 2' });
   });
 
+  describe('which failures offer what', () => {
+    const failure = (kind, message) => Object.assign(new Error(message), { kind });
+
+    it('offers Fix diagram, and no Try again, when the diagram itself is rejected', async () => {
+      renderDiagram.mockRejectedValue(failure('diagram', 'Parse error on line 2'));
+      render(show({ onFixDiagram: vi.fn() }));
+      await screen.findByText('Parse error on line 2');
+      expect(screen.getByRole('button', { name: 'Fix diagram' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
+
+    it.each([
+      ['frame', 'The diagram renderer did not start.'],
+      ['timeout', 'The diagram took too long to draw.'],
+    ])('offers Try again, never Fix diagram, for a %s failure, on every surface', async (kind, message) => {
+      for (const surface of ['reader', 'pdf', 'chat']) {
+        renderDiagram.mockReset();
+        renderDiagram.mockRejectedValue(failure(kind, message));
+        const { unmount } = render(show({ surface, onFixDiagram: surface === 'chat' ? vi.fn() : null }));
+        await screen.findByText(message);
+        expect(screen.queryByRole('button', { name: 'Fix diagram' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+        unmount();
+      }
+    });
+
+    it('Try again draws the diagram again, telling the renderer to really retry', async () => {
+      renderDiagram.mockRejectedValueOnce(failure('timeout', 'The diagram took too long to draw.'));
+      const { container } = render(show());
+      await screen.findByText('The diagram took too long to draw.');
+      expect(renderDiagram).toHaveBeenCalledTimes(1);
+      expect(renderDiagram.mock.calls[0][0].retry).toBeFalsy();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(container.querySelector('img')).not.toBeNull());
+      expect(renderDiagram).toHaveBeenCalledTimes(2);
+      expect(renderDiagram.mock.calls[1][0]).toMatchObject({ text: CODE, retry: true });
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
+  });
+
+  describe('pre-draw margin', () => {
+    let created;
+    beforeEach(() => {
+      created = [];
+      globalThis.IntersectionObserver = class {
+        constructor(cb, options) { this.cb = cb; this.options = options; created.push(this); }
+        observe() {}
+        disconnect() {}
+      };
+    });
+    afterEach(() => { delete globalThis.IntersectionObserver; });
+
+    it('watches relative to the nearest scrolling ancestor, so a scroll box does not clip the 600 px margin', () => {
+      const { container } = render(
+        <div data-testid="outer" style={{ overflowY: 'auto' }}>
+          <div data-testid="inner" style={{ overflowX: 'scroll' }}>
+            <div><div data-testid="plain">{show()}</div></div>
+          </div>
+        </div>,
+      );
+      expect(created).toHaveLength(1);
+      expect(created[0].options.rootMargin).toBe('600px');
+      expect(created[0].options.root).toBe(container.querySelector('[data-testid="inner"]'));
+      expect(renderDiagram).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the viewport when nothing scrolls', () => {
+      render(<div>{show()}</div>);
+      expect(created[0].options.root ?? null).toBeNull();
+    });
+  });
+
   it('has no Fix button without onFixDiagram', async () => {
     renderDiagram.mockRejectedValue(new Error('bad'));
     render(show());

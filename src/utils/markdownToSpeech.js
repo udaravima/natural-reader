@@ -149,7 +149,9 @@ const dropAtLineStart = (s, rule) => s.replace(rule, (_, space, tail) => (tail =
  */
 export function markdownToSpeech(md) {
     if (!md) return '';
-    let s = md;
+    // Windows line endings first: a line-start `^` also matches between \r and \n in JavaScript, and nowhere in the
+    // Python twin, so the two would read a quoted CRLF line (a callout) differently.
+    let s = md.replace(/\r\n/g, '\n');
     // Drop fenced code blocks entirely — code doesn't read aloud well
     s = s.replace(/```[\s\S]*?```/g, ' ');
     // Inline code → keep the inner text

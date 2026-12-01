@@ -239,8 +239,9 @@ closure. A test proves a code block and a diagram keep the same DOM node across 
        `meta`, `base`, …); `template`, whose content sits outside the tree the rules walk; any element outside
        SVG, and HTML outside a `<foreignObject>`; an animation aimed at an address; every `on*` attribute; every
        `href`, in any namespace, that isn't a `#fragment`; HTML address attributes (`src`, `srcset`, …);
-       `xml:base` and every other attribute in a namespace other than none, XLink and XMLNS (this includes
-       `xml:space`, which gitGraph branch labels carry; they draw the same).
+       `xml:base` and every other attribute in a namespace other than none, XLink and XMLNS, except exactly
+       `xml:space` (the XML namespace, local name `space`), which gitGraph branch names with repeated spaces
+       carry: it addresses nothing, so it stays.
      - CSS, in `<style>` text and in every attribute: escapes are decoded first, and every `url()` that isn't a
        plain `#fragment` is removed, as are `@import`, `image-set()`, `cross-fade()`, `image()`, `src()` and
        `expression()`. Comments and strings are not stripped first, because a pattern can't find their ends the
@@ -423,7 +424,7 @@ default.
 ## 8. Residual risks (stated, not hidden)
 
 - **Both walls must fail before anything leaks, and even then the reach is limited.** A Mermaid bug that runs
-  script inside the frame also needs a CSP bypass (no inline or eval, only our two files). If both happened, a
+  script inside the frame also needs a CSP bypass (no inline or eval, only scripts from this app's own origin). If both happened, a
   script in the shared frame could read other diagrams' text sent to it, and could try to leak it by
   navigating the frame itself or by WebRTC, neither of which CSP covers. The frame-navigation check (6.4)
   closes the first after the fact, not before. Accepted, because it needs two independent bugs.
@@ -451,9 +452,16 @@ default.
   XML parse of image/svg+xml (Chromium 159, Firefox 159, WebKit 27.2, and jsdom in the unit tests). A construct
   that some browser treats as a fetch and the rules don't name, or a parser that binds names differently, could
   still get through. What limits it: CSS names are removed wherever they appear, even inside comments and strings
-  (over-removal, never skipping); a fail-closed check, written separately, runs on a fresh parse of the exact text
-  that leaves, and a drawing it flags is refused, not posted. The gap is only the opened-as-page path: shown as an
+  (over-removal, never skipping); a fail-closed check runs on a fresh parse of the exact text that
+  leaves, and a drawing it flags is refused, not posted. That check shares `makeInert`'s name lists, escape
+  decoder and fragment pattern, so a mistake in those is in both. What is independent is the second parse and the
+  second pass, which must change nothing. The gap is only the opened-as-page path: shown as an
   `<img>`, a drawing still loads and runs nothing (wall 2), whatever `makeInert` misses.
+- **Memory on a phone.** Measured on WebKit (WPE) at 375 px, DPR 2: the frame's share is about 132 MB (range
+  88 to 185; over 100 MB in 3 of 4 runs). Removing the iframe returned only 7 to 17 MB after 120 s, so the memory
+  stays in the process. A long, diagram-heavy document may therefore make Safari on an iPhone reload the tab.
+  Remedies, if it happens: a slimmer Mermaid build, or fewer live diagrams at once. A check on a real iPhone is on
+  the owner's pre-merge list. (Source: the walk report, "Memory re-measure".)
 - **Browser bugs in SVG-as-image isolation** are outside our control. Wall 1 still holds.
 
 ## 9. Proof
@@ -541,7 +549,7 @@ the repo.
 | Drawing size | 33–73 KB per SVG | LRU cap by bytes (6.4). |
 | `<img>` of a `width="100%"` SVG | Stretched a small diagram to the full width in the screenshot | Confirms 6.3: set pixel `width`/`height` from `viewBox` before returning. |
 | Plain labels, `flowchart LR` edge label "node_modules (playwright + axe)" | Wrapped and overlapped the next label line | Builder investigates the Mermaid wrapping options for plain labels. Acceptance: no overlapping text in the fixture. If config can't fix it, record it as a Mermaid limitation and show the HTML-labels switch fixes it on desktop. |
-| Memory (JS heap, CDP, after garbage collection) | Blank page 0.6 MB; Mermaid loaded 3.4 MB; after the 4 sample diagrams 14.4 MB; after 80 more draws, alternating themes, 17.0 MB (about 33 KB per draw) | No meaningful leak in a session-long frame. The heap excludes compiled code and process overhead, so WebKit at phone width records the web-content process's memory with and without the frame. If the frame adds more than 100 MB, add idle teardown: drop the frame after 5 minutes with no diagram mounted. |
+| Memory (JS heap, CDP, after garbage collection) | Blank page 0.6 MB; Mermaid loaded 3.4 MB; after the 4 sample diagrams 14.4 MB; after 80 more draws, alternating themes, 17.0 MB (about 33 KB per draw) | No meaningful leak in a session-long frame. The heap excludes compiled code and process overhead, so WebKit at phone width records the web-content process's memory with and without the frame. Decision: no idle teardown. The frame's share measured about 132 MB (over 100 MB in 3 of 4 runs), but removing the iframe gave back only 7 to 17 MB after 120 s, so teardown would not recover it. See §8, "Memory on a phone". |
 | WebKit | Not measured: the cached WebKit build (2248) doesn't match the local Playwright (expects 2395) | Install the matching WebKit (`npx playwright install webkit`) when the frame is first built, and check it there. |
 
 Already efficient by design:
