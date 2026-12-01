@@ -10,6 +10,9 @@ last answer has ended it hangs up (0x00). Everything received is written to `pho
 
     python scripts/phone_fake_pbx.py <line id> question1.wav question2.wav [--address 192.0.2.10:9092] [--out DIR]
 
+For a members-only line it can also press keys first (--keys, --keys-as, --keys-at): the phone id, `#`, the PIN, `#`.
+The questions then start once the received audio (the "thank you" clip) has gone quiet after the keys.
+
 The line id is the one the console shows in its Asterisk snippet. Exit code: 0 when every question was answered,
 1 when one was not (or the app hung up first), 2 when the call could not be made. Needs numpy, scipy and
 soundfile (they are in requirements.txt); it imports nothing from the app."""
@@ -31,12 +34,64 @@ from scipy.signal import resample_poly
 RATE = 8000
 FRAME_S = 0.02
 FRAME_BYTES = 320                     # 20 ms of s16le mono at 8 kHz
-KIND_HANGUP, KIND_UUID, KIND_AUDIO, KIND_ERROR = 0x00, 0x01, 0x10, 0xFF
+KIND_HANGUP, KIND_UUID, KIND_DTMF, KIND_AUDIO, KIND_ERROR = 0x00, 0x01, 0x03, 0x10, 0xFF
+KEY_CHARS = "0123456789*#"
+KEY_STEP_MS = 300                     # one key every 0.3 s
+TONE_MS = 80                          # how long a key's tones sound when keys go in as audio
+PAUSE_MS = {",": 1000, ".": 300}      # extra wait before the next key
 DEFAULT_ADDRESS = "127.0.0.1:9092"
 
 
 def frame(kind: int, payload: bytes = b"") -> bytes:
     return bytes([kind]) + len(payload).to_bytes(2, "big") + payload
+
+
+def key_times(keys: str) -> list[tuple[str, float]]:
+    """(key, seconds from the start of the keys) for each key. One key every 0.3 s; `,` adds a 1 s wait before the
+    next key and `.` a 0.3 s one. The app drops keys typed while it checks a PIN (0.5 s or more), so a retry
+    needs a pause: "111111#2222#,,111111#2222#"."""
+    out: list[tuple[str, float]] = []
+    t = 0
+    for ch in keys:
+        if ch in PAUSE_MS:
+            t += PAUSE_MS[ch]
+        elif ch in KEY_CHARS:
+            out.append((ch, t / 1000))
+            t += KEY_STEP_MS
+        else:
+            raise ValueError(f"not a key or a pause (0-9 * # , .): {ch!r}")
+    return out
+
+
+def keys_frames(keys: str) -> list[bytes]:
+    """The AudioSocket key-press frames (0x03, one ASCII key each) for `keys`; pauses make no frame."""
+    return [frame(KIND_DTMF, k.encode()) for k, _ in key_times(keys)]
+
+
+# The two tones of each key (ITU Q.23). The reference is `tone_pcm` in server/phone/dtmf.py, which the tests check
+# this copy against; this script imports nothing from the app so that it runs against any backend.
+_ROWS = (697, 770, 852, 941)
+_COLS = (1209, 1336, 1477)
+_KEYPAD = ("123", "456", "789", "*0#")
+
+
+def tone_pcm(keys: str) -> bytes:
+    """`keys` as sound: each key is 80 ms of its two tones at -10 dBFS each, at the times `key_times` gives, with
+    silence between; whole 20 ms frames long (s16le mono, 8 kHz)."""
+    times = key_times(keys)
+    end_ms = 0
+    for ch in keys:
+        end_ms += PAUSE_MS.get(ch, KEY_STEP_MS if ch in KEY_CHARS else 0)
+    pcm = np.zeros(RATE * end_ms // 1000, dtype=np.float64)
+    amp = 32767.0 * 10 ** (-10.0 / 20)
+    t = np.arange(RATE * TONE_MS // 1000) / RATE
+    for key, at in times:
+        r = next(i for i, row in enumerate(_KEYPAD) if key in row)
+        low, high = _ROWS[r], _COLS[_KEYPAD[r].index(key)]
+        start = round(at * RATE)
+        pcm[start:start + t.size] = amp * np.sin(2 * np.pi * low * t) + amp * np.sin(2 * np.pi * high * t)
+    raw = np.clip(np.round(pcm), -32768, 32767).astype("<i2").tobytes()
+    return raw + bytes(-len(raw) % FRAME_BYTES)
 
 
 def load_8k(path: Path) -> bytes:
@@ -98,7 +153,13 @@ class Call:
         silence = bytes(FRAME_BYTES)
         playing = b""                    # what is left of the WAV being played
         queue = list(self.questions)
-        state = "greeting"               # greeting -> (playing -> waiting -> listening) per question
+        # greeting -> [keys -> after_keys] -> (playing -> waiting -> listening) per question
+        state = "greeting"
+        tones = tone_pcm(args.keys) if args.keys and args.keys_as == "tone" else b""
+        events = [(t, f) for (_, t), f in zip(key_times(args.keys), keys_frames(args.keys))]
+        keys_start = 0.0
+        tone_pos = 0
+        pending_frames: list[bytes] = []
         started = loop.time()
         mark = started                   # when the current state began
         question_end = 0.0
@@ -106,10 +167,22 @@ class Call:
         while not self.ended:
             now = loop.time()
             if state == "greeting":
-                if self.quiet_for(now, 0.0, args.quiet_s):
-                    state, mark = "next", now
+                if args.keys and args.keys_at is not None:
+                    if now - started >= args.keys_at:     # fixed time: keys go without waiting for the audio
+                        state, keys_start = "keys", now
+                elif self.quiet_for(now, 0.0, args.quiet_s):
+                    state, mark = ("keys" if args.keys else "next"), now
+                    keys_start = now
                 elif now - started > args.greeting_timeout:
                     print(f"No greeting came within {args.greeting_timeout:g} s.")
+                    return 1
+                if state == "keys":
+                    print(f"Keys: pressing {len(events)} as {args.keys_as}")
+            if state == "after_keys":
+                if self.quiet_for(now, keys_start, args.quiet_s):
+                    state, mark = "next", now
+                elif now - keys_start > args.greeting_timeout:
+                    print(f"No sound came back within {args.greeting_timeout:g} s of the keys.")
                     return 1
             if state == "next":
                 if not queue:
@@ -118,6 +191,18 @@ class Call:
                 print(f"Question {len(self.results) + 1} ({name}): speaking")
                 state = "playing"
             chunk = silence
+            if state == "keys":
+                if args.keys_as == "event":
+                    sent = now - keys_start
+                    while events and events[0][0] <= sent:
+                        pending_frames.append(events.pop(0)[1])
+                    if not events:
+                        state = "after_keys"
+                else:
+                    chunk = tones[tone_pos:tone_pos + FRAME_BYTES]
+                    tone_pos += FRAME_BYTES
+                    if tone_pos >= len(tones):
+                        state = "after_keys"
             if state == "playing":
                 chunk, playing = playing[:FRAME_BYTES], playing[FRAME_BYTES:]
                 if not playing:
@@ -137,6 +222,9 @@ class Call:
                 print(f"Question {len(self.results)}: the answer held {sound:.1f} s of sound")
                 state = "next"
             try:
+                for f in pending_frames:
+                    writer.write(f)
+                pending_frames.clear()
                 writer.write(frame(KIND_AUDIO, chunk))
                 await writer.drain()
             except (ConnectionError, OSError):
@@ -169,6 +257,7 @@ async def main(args: argparse.Namespace) -> int:
     host = host.removeprefix("[").removesuffix("]")
     try:
         line = uuid.UUID(args.line_id)
+        key_times(args.keys)                      # refuses a bad key before any call is made
         questions = [(Path(p).name, load_8k(Path(p))) for p in args.wavs]
         reader, writer = await asyncio.open_connection(host, int(port))
     except (ValueError, OSError) as exc:
@@ -210,6 +299,18 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--greeting-timeout", type=float, default=30.0, help="seconds to wait for the greeting")
     p.add_argument("--answer-timeout", type=float, default=120.0,
                    help="seconds to wait for the first sound of an answer (default 120)")
+    p.add_argument("--keys", default="", metavar="KEYS",
+                   help="key presses to make before the questions, for a members-only line: digits, * and #, "
+                        "one every 0.3 s, for example 123456#1357#. ',' waits 1 s and '.' waits 0.3 s before the "
+                        "next key. The app drops keys typed while it checks a PIN (0.5 s or more), so spread "
+                        "retries out: 111111#2222#,,111111#2222#")
+    p.add_argument("--keys-as", choices=("event", "tone"), default="event",
+                   help="event: AudioSocket key frames (0x03), as a softphone through Asterisk sends them; "
+                        "tone: the key's two tones inside the audio, as an analog handset's keys arrive "
+                        "(default event)")
+    p.add_argument("--keys-at", type=float, default=None, metavar="SECONDS",
+                   help="start the keys this many seconds after the call begins. Without it they start once the "
+                        "received audio (greeting, then the keypad prompt) has been quiet for --quiet-s")
     return p
 
 

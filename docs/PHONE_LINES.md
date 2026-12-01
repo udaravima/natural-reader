@@ -1,11 +1,13 @@
 # Phone lines
 
 A **phone line** lets someone ring a number and talk to an assistant that answers
-from one project's documents. The caller needs nothing but a phone. It is the same
+from one project's documents. The caller needs nothing but a phone (and, on a
+members-only line, a phone id and PIN they set up in the app). It is the same
 conversation as **Talk** in the chat (listen, think, speak, and a caller who talks
 over the answer cuts it off), run on the server and fed by your phone system.
 
 - [What a line is](#what-a-line-is)
+- [Who may call, and the keypad](#who-may-call-and-the-keypad)
 - [What works today](#what-works-today)
 - [Setting one up](#setting-one-up)
 - [The Asterisk side](#the-asterisk-side)
@@ -14,6 +16,7 @@ over the answer cuts it off), run on the server and fed by your phone system.
 - [How a line finds its answers](#how-a-line-finds-its-answers)
 - [A call's first answer](#a-calls-first-answer)
 - [Limits](#limits)
+- [Upgrading from the first version](#upgrading-from-the-first-version)
 - [Privacy and security](#privacy-and-security)
 - [Trying it without a phone system](#trying-it-without-a-phone-system)
 - [Troubleshooting](#troubleshooting)
@@ -23,15 +26,24 @@ People's guide to the console section:
 
 ## What a line is
 
-A line is a record an admin makes in **Admin → Phone lines**. It names:
+A line is a record an admin makes in **Admin → Phone lines**, and several people take
+part in setting it up. What each one decides:
 
-- **who answers**: an assistant profile (or the default one);
-- **what it knows**: one project, whose documents the assistant reads and searches
-  for each caller's question;
-- **the model** that writes the answers, and **the voice** that speaks them;
-- **a welcome message**, played first (the default says the caller is talking to an
-  automated assistant; keep that in anything you replace it with);
-- **limits**: the longest call, calls at once and tokens a day.
+| Who | What they decide | Where |
+|---|---|---|
+| **Admin** | the line's name, its **extension** (the number callers ring on your PBX, kept here so the console can show it and refuse a duplicate), its **model**, its daily tokens, and who its **managers** are. Admins also do everything a manager can, on every line | Admin → Phone lines → **New line** / **Edit** |
+| **Line manager** (named by the admin) | the **welcome message**, the **voice**, **longest call**, **calls at once**, switching the line on or off, hearing the welcome, and reading its calls | the profile menu → **Phone lines**, which appears only for someone who manages a line |
+| **Project maintainer or owner** | for their project: **who may call** ("anyone" or "verified users only"), **which assistant profile answers**, and taking the project off its line. **Putting the project on a line** needs one thing more: the person must also manage that line, and it must be free. A line's manager may also take its project off | the project's **Phone** tab |
+| **Each caller** | their own **phone id** and **PIN** | Settings → **Phone** |
+
+So a new line has **no project** at first, and **can't be switched on until a project is
+put on it**. The admin makes the line and names its managers, and a manager who
+maintains or owns a project puts that project on it. Only a line the person manages that is *free* (no
+project yet) is offered when putting a project on a line. An admin who maintains a project
+sees every free line there. The model, extension and daily tokens stay with the admin on
+purpose: they are the deployment's cost and plumbing. A manager may change the voice and
+accent only **within the engine the admin set**, because the engine decides the cost
+(Kokoro is local, Google's voices are billed per reply).
 
 Behind the scenes each line has a **service account** of its own (it never signs in
 and never appears in **People**). That account is a *reader* of the line's project,
@@ -40,32 +52,113 @@ project maintainer or owner removes that account ("Phone line: <name>") from the
 line's next call hears that it is closed. A line has an **id** (a UUID). The phone
 system sends it with every call, and that is how a call finds its line.
 
-A call is a chat. Each call writes one chat, owned by the line's service account,
-holding the welcome, what the caller said and what the assistant answered. The
-console shows it as the call's transcript.
+A call is a chat. On an **anyone** line the chat belongs to the line's service account,
+holds the welcome, what the caller said and what the assistant answered, and the console
+shows it as the call's transcript. On a **verified** line the chat belongs to the
+caller, who finds it in their own chat list (see below), and the console shows only the
+call's row.
+
+## Who may call, and the keypad
+
+Each time a project is put on a line, whoever does it picks **Who may call**:
+
+- **Verified users only** (preselected). The caller proves who they are on the keypad.
+  The assistant then answers as that person: only what that person may read in the
+  project, and the call counts against *their* token budget, not the line's.
+- **Anyone**. No keypad. Anyone who can reach the number hears answers drawn from the
+  project; this is how every line worked in the first version. The project's Phone tab
+  and the console say so in words ("Anyone who calls this line hears answers drawn from
+  this project.").
+
+**What a person does first.** In **Settings → Phone** they see their **phone id** (six
+digits, assigned the first time they open the page, never sequential, shown as text so a
+leading zero stays) and set, change or remove their **PIN** there (4 to 8 digits; not one
+digit repeated and not a straight run such as `1234` or `9876`). They need a signed-in
+session in the browser to do it. With no PIN set, verified lines don't let them in.
+
+**What a caller does on a verified line.** After the welcome the line says "Please key in
+your phone id, then hash." The caller keys the six digits and `#`; the line says "Now your
+PIN, then hash."; they key the PIN and `#`. `*` clears what has been keyed so far. On a
+match the line says "Thank you. What would you like to know?" and the call goes on as a
+conversation, with every search and answer made as that person. Nothing the caller keys is
+ever spoken back, shown, logged or sent to the model.
+
+**What the caller hears when it fails.** One message for everything: "That didn't match.
+Please try again." An unknown id, a wrong PIN, a locked id, a person who is no longer a
+member of the project, and a person who has used up their budget all sound identical, and
+cost the same time, so a stranger who guesses a right PIN learns nothing from the reply.
+If the PIN was right but something stopped the call (the account is switched off, can't
+use chat, isn't a member of the line's project, or its daily limit is spent), the **real
+reason goes to that person's notifications** (the bell in the header), once per call: "A
+call to <line name> couldn't start: <why>". It uses one of the call's three tries.
+
+**The limits that protect a PIN** (a four-digit PIN is guessable, so these matter):
+
+| Limit | What happens |
+|---|---|
+| 3 tries per call | the third failure plays the goodbye and hangs up (the call is recorded as "refused") |
+| 5 wrong PINs on one id within 15 minutes | that id is **locked for 15 minutes**: a stranger can only delay a person, never lock them out for good. The person gets one notification: "Someone keyed your phone id with a wrong PIN; phone sign-in is paused for 15 minutes" |
+| 20 failures on one line within 10 minutes | verification on **that line** pauses for 10 minutes (callers hear the same "didn't match") and the admins get one notification. This stops someone trying one common PIN against many ids |
+| 10 s with no key | the prompt repeats once, and what was half keyed is cleared, so the caller starts that entry over; after another 10 s with no key the call ends (recorded as "no one spoke") |
+| 60 s for the whole keypad phase | the call ends. The keypad time also counts toward the line's longest call, so a stranger pressing a key every few seconds can't hold a call slot |
+| 12 keys in one entry | further digits are ignored until `#` or `*` |
+
+Keys pressed while the app is checking a PIN (the check takes half a second or more) are
+dropped, so a caller who types the next try ahead of the "didn't match" may need to key it again.
+
+**Two ways keys reach the app.** Both end in the same digits, and the app works out
+which one your PBX uses.
+
+- **AudioSocket key events (kind `0x03`).** Softphones send their keys this way.
+  Real calls showed these arriving both through Asterisk's `AudioSocket()` application
+  and through `Dial(AudioSocket/...)`. Once a call has delivered one `0x03` key, the
+  app trusts only the key events for the rest of that call.
+- **Tones in the audio.** Analog handsets send keys as the two-tone beeps in the sound
+  itself, and the PBX passes them on as audio. The app listens for them **only during
+  the keypad phase** (never during the conversation, so a voice, music or a television
+  can't be mistaken for keys). Pressing one key can arrive both ways at once; it counts
+  as one digit.
+
+**After the call**, a verified caller finds it in their chat list in the app, with a
+phone icon and the title "Phone call · <line name>", and can open it and keep typing in it.
+Deleting a call from the console never deletes that chat: only the caller does.
+
+**Asterisk's own logs can hold keys.** Asterisk can log key presses at its higher
+verbosity levels. The app can't control that. **Keep the PBX's DTMF logging off, or treat
+its logs as holding PINs.**
 
 ## What works today
 
-- **English only.** Phase 1 hears and speaks English. Other languages, and keypad
-  menus, are later phases.
+- **English only.** The line hears and speaks English. Other languages and menus of
+  choices are later work.
 - **One way in: Asterisk's AudioSocket.** The app listens on a TCP port and your phone
   system connects to it for each call. Nothing else (SIP accounts, a browser test
   call) is built yet.
 - **The app sends nothing to Asterisk.** The console shows three dialplan lines for
   each line; an admin pastes them into the phone system's configuration. Nothing in
-  the app changes the phone system.
-- **Everything about a line is made in the console**: create, edit, switch on and off,
-  hear the welcome, read and delete a call and its transcript, delete the line. No
-  command line is needed once the listener is on. Admin → **Calls** lists every line's
-  calls in one place, and shows a call in progress as it happens ([below](#reading-calls)).
+  the app changes the phone system, and the extension you type into the line's editor
+  is only a record of the one you set up there.
+- **Anyone lines and members-only lines.** Which one a line is, is set per project
+  on its Phone tab ([above](#who-may-call-and-the-keypad)). A verified caller keys a
+  phone id and PIN, and the line answers as that person.
+- **Everything about a line is done in the app**, by the right person: an admin creates
+  the line, sets its extension and managers (Admin → Phone lines); a manager edits the
+  welcome, voice and limits and switches it on (profile menu → Phone lines); a maintainer
+  puts a project on it (the project's Phone tab); a caller sets a PIN (Settings → Phone).
+  No command line is needed once the listener is on. Admin → **Calls** lists every
+  line's calls in one place, and shows a call in progress as it happens
+  ([below](#reading-calls)).
+- **What isn't there yet.** The console doesn't test your Asterisk side: if keys don't
+  arrive you work it out from the log ([Troubleshooting](#troubleshooting)). A caller's
+  phone number is never sent by the PBX in this version, so it is not used.
 - **Tried on real calls** through Asterisk's AudioSocket, from a phone on a LAN PBX,
   with the backend on a CPU-only machine. The greeting's first sound came 0.08 s after
   the PBX answered, and Whisper heard the 8 kHz line well enough to write the greeting
   down word for word. The first call waited 29.5 s for its first answer, mostly the
   model reading its prompt for the first time; that is now done while the welcome
-  plays ([A call's first answer](#a-calls-first-answer)). Measure the first sound on
-  yours: the transcript shows each turn's timings beside its words. Key presses are
-  not used yet.
+  plays ([A call's first answer](#a-calls-first-answer)). Keys were seen both as
+  `0x03` events from a softphone and as tones from an analog handset. Measure the
+  first sound on yours: the transcript shows each turn's timings beside its words.
 
 ## Setting one up
 
@@ -76,21 +169,27 @@ console shows it as the call's transcript.
    system's), plus a firewall rule that allows only that address to the port. Then restart the backend (with the container: `./startup.sh rebuild`, because the
    container reads `.env` only when it is created). The console says
    "Listening for your phone system at …" when it worked.
-2. **Make sure a project exists** that you are a maintainer or owner of, with the
-   documents in it that callers should hear about. A line can only be pointed at a
-   project you maintain or own, and every caller of the line hears answers drawn from
-   it, so choose one that is meant for callers.
-3. **Admin → Phone lines → New line.** Fill in the name, who answers, what it knows,
-   the model and the voice; leave the other fields to their defaults. **Save line.**
-   The first save renders the line's recorded phrases in its voice (the welcome, "busy",
-   "closed", "goodbye" and a few more), so a caller never waits for a voice.
-4. **Hear the welcome**, and change it if you like (save again to hear the new one).
-5. **Copy the dialplan lines** the console shows under *Connect your phone system* and
-   put them in your Asterisk configuration (below).
-6. **Tick *Line is on*** and save. A new line starts off, and a line with no project
+2. **Admin → Phone lines → New line.** Fill in the name, **Extension** (the number you
+   will ring, for example 810), **Managers** (the people who will run it day to day), the
+   model, the voice and the welcome; leave the other fields to their defaults. **Save
+   line.** The first save renders the line's recorded phrases in its voice (the welcome,
+   the keypad prompts, "busy", "closed", "goodbye" and a few more), so a caller never
+   waits for a voice. There is no project yet, on purpose.
+3. **Hear the welcome**, and change it if you like (save again to hear the new one).
+4. **Copy the dialplan lines** the console shows under *Connect your phone system* and
+   put them in your Asterisk configuration ([below](#the-asterisk-side)).
+5. **Put a project on the line.** Someone who manages the line **and** maintains or owns
+   a project opens that project's **Phone** tab, picks the line, who answers (the
+   profile) and **Who may call** ("Verified users only" is preselected; "Anyone" shows
+   the warning), and chooses **Put on the line**. The project should hold documents meant
+   for callers. An admin who maintains the project sees every free line.
+6. **Switch the line on:** the line's **Line is on** box, in Admin → Phone lines or in
+   the manager's **Phone lines** page. A new line starts off, and a line with no project
    can't be switched on.
-7. **Ring it.** The call appears under **Calls** in the line's editor, and in Admin →
-   **Calls**, with its transcript ([Reading calls](#reading-calls)).
+7. **Verified lines only: each caller sets a PIN** in Settings → **Phone**, and sees
+   their phone id there.
+8. **Ring it.** The call appears under **Calls** in the line's editor, and in Admin →
+   **Calls** ([Reading calls](#reading-calls)).
 
 ## Reading calls
 
@@ -100,6 +199,10 @@ Two places show calls, and both read the same way.
   loads the next 25, up to the newest 200 calls, where it stops and the section says "Showing the newest 200 calls."). A row shows the line's name, when the call began, how long it was, why
   it ended, its turns and its slowest first sound. **Transcript** opens it.
 - **A line's editor → Calls** lists that one line's calls, with **Delete call**.
+
+A **verified** call shows its row (who called, when, how long, why it ended) and no
+words: its words are in the caller's own chat, which only the caller reads, and the page
+says so. An **anyone** call's transcript is shown to an admin, to a maintainer or owner of the call's project, and to a line manager who is also a member of that project. A manager who isn't a member sees the call's row only.
 
 A transcript shows what was said, with each turn's timing beside its own messages: the
 caller's line says when the caller stopped speaking (minutes and seconds since the call
@@ -121,7 +224,8 @@ now: it reads "Refreshing…" while it works, then "Updated hh:mm:ss" in the con
 ## The Asterisk side
 
 The console builds these for the line (with the real id and your backend's address;
-the extension 810 is an example, so pick any free one):
+the extension 810 is an example, so pick any free one, and type the one you chose into
+the line's **Extension** field):
 
 ```
 exten => 810,1,Answer()
@@ -134,6 +238,18 @@ Put them in the dialplan context your callers reach (for example in
 and send the number you want to that extension. Asterisk needs the `res_audiosocket`
 and `app_audiosocket` modules (`module show like audiosocket`).
 
+**If you use the `Dial(AudioSocket/...)` form instead of the `AudioSocket()`
+application, end it with `/c(slin)`:**
+
+```
+ same => n,Dial(AudioSocket/192.0.2.10:9092/6f1c2a4e-0b7d-4c1e-9a52-3d8e7b6f9a10/c(slin))
+```
+
+Without `/c(slin)`, the caller's own codec bytes (G.722 from a softphone, for example) reach
+the app labelled as linear audio, and the line hears noise. The `AudioSocket()`
+application converts the audio itself, so it needs nothing. Don't use `c(slin16)`: the
+app skips 16 kHz frames.
+
 The address in the snippet is the one Asterisk *dials*, so it must be reachable from
 the PBX. It is `PHONE_PBX_ADDRESS` when you set that (used exactly as written: the app doesn't check
 that it is reachable or is this machine), and otherwise the listen address (a wildcard such as
@@ -144,8 +260,9 @@ instead of showing a broken snippet).
 byte of kind, two bytes of length (big endian), then the payload. Asterisk's first
 frame is kind `0x01` with the 16-byte line id. After that audio is kind `0x10`, signed
 16-bit little-endian mono at 8 kHz, 320 bytes for every 20 ms, both ways. Kind `0x00`
-means hang up and `0xFF` an error. `0x03` is a key press (Asterisk sends it; phase 1
-ignores it, and the app never sends one).
+means hang up and `0xFF` an error. `0x03` is a key press (one ASCII key, `0`-`9`, `*` or
+`#`; Asterisk sends it, and the app never does). The app uses it on verified lines
+([the keypad](#who-may-call-and-the-keypad)); a key's tones in the 8 kHz audio are heard too.
 
 **Asterisk drops a call after 2 seconds with no audio from the app.** The app therefore
 sends a frame every 20 ms for the whole call, silence included, from the moment the call
@@ -399,12 +516,32 @@ answer then reads the prompt itself.
 | Calls at once, all lines | `PHONE_MAX_CALLS` | 2 | the next caller hears "busy" |
 | Tokens a day | the line, **Tokens a day**. Empty: the server's default (`INFERENCE_DAILY_TOKEN_BUDGET`). 0: no limit | the server's (none when that is unset or 0) | the line is closed until the next day (recorded "line's token budget was used up") |
 
+The keypad's own limits (tries, locks, timers) are in [the keypad section](#who-may-call-and-the-keypad).
+
 The counters live in the backend process. With `WORKERS` above 1, **each worker counts
 its own calls**, so the real ceiling is the cap times the number of workers. The
 listener binds with `reuse_port`, so the workers share one port; that also means a
 *second* backend process started under the same user, on the same address, shares the
 calls quietly instead of failing with "address in use". If a port seems to be
 answering by two programs, look for a leftover process.
+
+## Upgrading from the first version
+
+The first version's lines are not changed in how they answer. The upgrade (database
+migration 034, which runs when the backend starts) turns every existing line into one
+that has:
+
+- its **project and profile kept**, now recorded as the line's attachment;
+- **Who may call** set to **Anyone**, so calls behave exactly as before and the
+  deployed line keeps answering without a keypad;
+- **no extension** and **no managers**.
+
+What you then do, all in the app: open **Admin → Phone lines → Edit**, type the line's
+**Extension**, and add its **Managers** in the picker; save. From then on the managers (and
+a maintainer's project Phone tab) take over the day-to-day settings. To turn the line
+into a members-only one, change **Who may call** on the project's Phone tab to **Verified
+users only**: the line's keypad phrases are rendered if they are missing, and a line still
+missing them stays closed instead of answering without the keypad.
 
 ## Privacy and security
 
@@ -416,18 +553,34 @@ answering by two programs, look for a leftover process.
   dial the number). Keep the port off the internet: listen on the LAN address that
   faces the phone system (or publish a bridged container's port on it), and add a host
   firewall rule that allows only the phone system.
-- **Publishing a project is an explicit act.** Only a project's maintainer or owner can
-  point a line at it; the console says in words that *anyone who calls this line hears
-  answers drawn from this project*; the project's member list shows the line's account, named "Phone line: <name>"; and
-  removing that member closes the line from its next call.
-- **What is kept:** each call's transcript (the chat), for as long as the line exists,
-  and deletable one call at a time (**Delete call**) or all at once (**Delete line**).
-  No audio is stored, and no caller number: the phone system does not send it in phase 1.
-- **The logs** hold ids, durations and end reasons, never what anyone said or any
-  document text.
-- **Spend is bounded** by the two call caps and the longest call, and by the tokens a day when a token budget
-  applies. A line's **Tokens a day** of 0 means no limit, and so does an empty one on a server with no daily
-  budget.
+- **Publishing a project is an explicit act.** Only a project's maintainer or owner who
+  also manages the line can put it there; the page says in words that *anyone who calls
+  this line hears answers drawn from this project* when "Anyone" is chosen; the
+  project's member list shows the line's account, named "Phone line: <name>"; and removing
+  that member closes the line from its next call.
+- **A verified call is the caller's own.** The answers, the document search and the
+  token budget are the caller's: they see only what they may read in the project, and
+  the line's managers and admins can read neither the words nor the chat (they see the
+  call's row). Nothing about the caller enters the model's instructions before the
+  call is verified.
+- **Keys, phone ids and PINs are never kept.** Not in a log, a transcript, a stored
+  message, a call's statistics, a notification or a request to a model. The log says
+  "verified as <user id>" or "verification failed". A PIN is stored only as a scrypt
+  hash, and a wrong try takes the same time as a right one. The one place the app can't
+  protect is **the PBX's own logs**: Asterisk can log key presses, so keep its DTMF
+  logging off or treat those logs as holding PINs.
+- **What is kept:** on an anyone line, each call's transcript (the chat), for as long as
+  the line exists, deletable one call at a time (**Delete call**) or all at once
+  (**Delete line**). On a verified line, the call's row is kept, and the chat is the
+  caller's, to read and delete in their own chat list; deleting the call or the line
+  never touches it. No audio is stored, and no caller number: the phone system does not
+  send it.
+- **The logs** hold ids, durations, byte counts and end reasons, never what anyone said,
+  any document text or any key.
+- **Spend is bounded** by the two call caps and the longest call, and by the tokens a
+  day when a token budget applies. A line's **Tokens a day** of 0 means no limit, and so
+  does an empty one on a server with no daily budget. On a verified call the caller's own
+  daily budget applies instead of the line's.
 - **The line's account** can't sign in, is never listed under **People**, and can't be
   edited there: its limits are the line's.
 
@@ -463,6 +616,18 @@ listing it admits everyone who reaches the published port.
   `--quiet-s` (default 1.5 s of quiet) and `--sound-rms` (default 100 of 32768). On a slow
   machine a voice pauses between sentences, and a short `--quiet-s` mistakes a pause for
   the end; raise it. `--greeting-timeout` (30 s) and `--answer-timeout` (120 s) are the waits.
+- `--keys "482913#7351#"` presses keys before the questions, for a verified line: the phone
+  id, `#`, the PIN, `#`. One key goes every 0.3 s. `,` waits 1 s and `.` waits 0.3 s before
+  the next key, for example `--keys "482913#,7351#"` to let the PIN prompt play first.
+  The app drops keys typed while it checks a PIN (0.5 s or more), so space a retry out:
+  `"111111#2222#,,111111#2222#"`.
+- `--keys-as event` (the default) sends them as AudioSocket key frames (`0x03`), as a softphone
+  does. `--keys-as tone` sends each as 80 ms of its two tones inside the audio, as an
+  analog handset does. Walk a line both ways.
+- `--keys-at SECONDS` starts the keys at a fixed time after the call begins. Without it they
+  start once what comes back (the welcome, then the phone-id prompt) has been quiet for
+  `--quiet-s`. The questions then start after what comes back next goes quiet (the "Thank
+  you" clip).
 - It hangs up (`0x00`) after the last answer, and handles the app hanging up or sending
   an error first. Exit code 0: every question was answered; 1: one wasn't; 2: no call
   could be made.
@@ -473,6 +638,27 @@ the call's record. It is skipped unless `PHONE_E2E_MODEL` names a model (for exa
 `PHONE_E2E_MODEL=ollama:gemma4:e4b`); see [TESTING.md](TESTING.md).
 
 ## Troubleshooting
+
+**A line's log has one audio-statistics line per call.** It reads like `audiosocket <peer>
+line <id>: inbound frames <counts by kind> bytes=… audio_bytes_per_s=… sizes=… peak=… seconds=…`:
+how many frames of each kind arrived, the audio's bytes a second (16,000 is right for 8 kHz
+16-bit mono), the sizes seen and the loudest sample. Read it first for any audio problem.
+It carries no words and no keys. A **warning once per call** says `inbound audio runs at
+about N B/s, not 16000: the phone's codec ...`: audio is arriving at about half rate. That
+is the signature of a missing `/c(slin)` on a `Dial(AudioSocket/...)` line
+([The Asterisk side](#the-asterisk-side)). A warning for an unknown frame kind is logged once per
+kind, per call. With a peak near 0 the PBX is sending silence.
+
+**On a verified line, the keys don't seem to arrive.** The log's frame counts tell you
+which source your PBX uses: kind `0x03` frames appear among the counts for a softphone's
+events; an analog handset's keys appear only as tones in the audio, and the app listens for
+those during the keypad phase. If neither shows, check the PBX path (and the
+`/c(slin)` point above, since noise hides tones). `scripts/phone_fake_pbx.py --keys ... --keys-as
+tone` and `--keys-as event` show whether the app side works
+([Trying it without a phone system](#trying-it-without-a-phone-system)). If keys work but
+the caller always hears "didn't match", the id may be locked (15 minutes after 5 wrong PINs),
+the line paused (10 minutes after 20 failures), the person has no PIN set, or a right PIN
+failed a check: the person's notifications say which.
 
 **The call connects and drops about 2 seconds later, with nothing heard.** Asterisk hangs
 up a call that gets no audio from the app for 2 seconds. Either the app never answered

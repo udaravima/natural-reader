@@ -1914,10 +1914,12 @@ role, or an API that's off, named with its project.
 
 **Optional, and off until you set `PHONE_AUDIOSOCKET_LISTEN`.** A phone line lets people
 ring an extension on your Asterisk and talk to an assistant that answers from one
-project's documents. The app listens on a TCP port for Asterisk's AudioSocket; the
-console (**Admin → Phone lines**) makes the lines and shows the dialplan lines to paste
-into Asterisk. What it is, the setup and troubleshooting:
-[PHONE_LINES.md](PHONE_LINES.md). English only in phase 1.
+project's documents, either anyone who rings or, on a members-only line, only people
+who key their phone id and PIN (set in Settings → Phone). The app listens on a TCP port for Asterisk's AudioSocket; the
+console (**Admin → Phone lines**) makes the lines, names their managers and shows the
+dialplan lines to paste into Asterisk; a manager then puts a project on a line from the
+project's **Phone** tab. What it is, the setup and troubleshooting:
+[PHONE_LINES.md](PHONE_LINES.md). English only.
 
 | Variable | Default | Meaning |
 |---|---|---|

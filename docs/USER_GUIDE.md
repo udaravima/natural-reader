@@ -263,7 +263,7 @@ jump to the first and last.
 | **Documents** | Limits on Docling conversion ([below](#documents-what-a-conversion-may-use)) |
 | **Chat** | The assistant's profile, the web search mode and whether the microphone is on ([below](#speaking-a-message)) |
 | **Defaults for users** | What read-aloud, voice, speed, thinking and speech language show for someone who hasn't chosen them |
-| **Phone lines** | Numbers people can ring to talk to an assistant that knows one project ([below](#phone-lines-calls-answered-from-a-project)) |
+| **Phone lines** | Numbers people can ring to talk to an assistant that knows one project: the line's extension, model and managers ([below](#phone-lines-calls-answered-from-a-project)) |
 | **Usage** | Token use by model, by person and by day ([below](#usage-who-spent-tokens-on-which-model)) |
 | **Deployment** | The deployment timezone, and the server's own values read-only |
 
@@ -758,44 +758,56 @@ query.
 
 ### Phone lines: calls answered from a project
 
-A **phone line** lets anyone who rings a number talk to an assistant that answers from
+A **phone line** lets someone ring a number and talk to an assistant that answers from
 one project's documents. Setup, the settings and troubleshooting for whoever runs the
-server are in [PHONE_LINES.md](PHONE_LINES.md). What an admin does here:
+server are in [PHONE_LINES.md](PHONE_LINES.md). Four people each do a part, each in a
+different place:
+
+| Who | What they do | Where |
+|---|---|---|
+| Admin | Makes the line: name, extension, model, daily tokens, managers | **Admin → Phone lines** (below) |
+| Line manager | Welcome, voice, limits, on/off, reads the line's calls | the profile menu → **Phone lines** ([below](#as-a-line-manager-the-phone-lines-page)) |
+| Project maintainer or owner (to put a project on a line, also a manager of that free line) | Puts the project on a line; changes who may call and which profile answers; takes the project off | the project's **Phone** tab ([below](#on-a-project-the-phone-tab)) |
+| Anyone who will call a members-only line | Sees their phone id, sets a PIN | **Settings → Phone** ([below](#setting-your-phone-pin-settings-phone)) |
+
+**The admin's part: Admin → Phone lines.**
 
 **What you need first.** The server's listener has to be on (the section says
 "The phone listener is off. Set PHONE_AUDIOSOCKET_LISTEN and PHONE_AUDIOSOCKET_ALLOW, then
-restart." until it is), and you must be a maintainer or owner of the project the line
-will know: the **Knows** list shows only those. Phase 1 speaks English only, and the
-app doesn't change your phone system: you paste three lines into it yourself.
+restart." until it is). The app doesn't change your phone system: you paste three lines into
+it yourself. The app only speaks English. A new line has **no project**: someone who manages
+it puts one on from the project's page ([below](#on-a-project-the-phone-tab)), and until
+then the line can't be switched on.
 
 **The list.** Above it a line reads "Listening for your phone system at … · N calls now".
 Each line shows its name and what a caller would get now: **On**, **Off**, or, in amber,
 why a line that is switched on turns callers away: **Closed: no project**, **Closed: no
-access**, **Closed: token budget used up** or **Closed: model withdrawn**. While the
+access**, **Closed: token budget used up**, **Closed: model withdrawn** or, for a members-only line
+whose keypad phrases haven't been recorded yet, **Closed: sign-in prompts not recorded** (save the line to record them). While the
 server's listener is off, a line that would answer reads **On · the listener is off**. (One
 cause the list can't see is a model its provider no longer has: that line reads **On** and
-callers hear "closed"; [why](PHONE_LINES.md#troubleshooting).) Below that: who answers and
-which project, and how many calls it has had today. **Edit** opens it. **New line** makes
-one.
+callers hear "closed"; [why](PHONE_LINES.md#troubleshooting).) Below that: the line's project and
+who may call it (**Anyone may call** or **Verified users only**), and how many calls it has had today. **Edit** opens it. **New line** makes one.
 
 **Making or editing a line.**
 
 | Control | What it does |
 |---|---|
 | **Name** | What you call the line (up to 60 characters). |
-| **Answers as** | The assistant profile that sets its manner; **Default profile** if none. A profile switched off in the profile library stays the line's but reads "<name> (switched off: answers as the default profile)", here and in the list, because that is what callers then get. |
-| **Knows** | The project callers hear answers from. **No project yet** until you pick one. Picking one shows "Anyone who calls this line hears answers drawn from this project." and the line needs a project before it can be switched on. A line on a project you don't maintain or own (another admin's) shows it as "<project> (you don't maintain it)"; you can still edit the rest of the line. |
+| **Extension** | The number callers ring on your phone system, digits only. It is a record and a duplicate check: the console doesn't change your PBX. Empty ("none yet") until you choose one. |
+| **Managers** | The people who run the line day to day. **Find a manager** searches everyone; each manager shows as a chip with a remove button. Managers edit the welcome, voice and limits, and read the line's calls (the words of an anyone call only when they are also a member of its project); you keep the model, extension and daily tokens. Admins can always do everything a manager can. |
+| **Project** | Read-only here. Shows the project and who may call, or "No project yet". A project is put on, changed or taken off from the project's **Phone** tab, not from here. |
 | **Model** | The chat model that writes the answers. |
 | **Voice** | The voice engine, the voice and (for Google's voices) the English accent. |
 | **Welcome message** | The first thing a caller hears. Keep it saying that the caller is talking to an automated assistant. |
 | **Hear the welcome** | Plays the saved welcome as callers hear it. Save first to hear a change. |
 | **Longest call (minutes)** | 1 to 60 (a fraction such as 1.5 is fine). The call ends at the limit. Default 10. |
 | **Calls at once** | 1 to 20 callers on this line together; the next hears "busy". Default 2. |
-| **Tokens a day** | The most model tokens the line may spend a day. As the hint beside it says, "Empty: the server's default. 0: no limit." (the server's default is its daily budget, or none). A spent budget closes the line until the next day. |
+| **Tokens a day** | The most model tokens the line may spend a day. As the hint beside it says, "Empty: the server's default. 0: no limit." (the server's default is its daily budget, or none). A spent budget closes the line until the next day. On a members-only line each caller's own budget applies instead. |
 | **Line is on** | Switches the line on. It starts off, and can't be on without a project. |
 | **Save line** | Saves, and renders the line's recorded phrases in its voice (this takes a few seconds). |
 | **Cancel** / **Back to the lines** | Leaves the editor. With unsaved changes you are asked first. |
-| **Delete line** | Deletes the line, its calls and their transcripts, after you confirm. |
+| **Delete line** | Deletes the line and its call records, after you confirm. A members-only caller's chat survives it (it is theirs); a line with a call in progress can't be deleted. |
 
 If the project's maintainers remove the line from its members the editor says "No access
 to <project>", and callers hear that the line is closed. **Give it access again** puts the
@@ -810,7 +822,9 @@ system could dial, this area says what to set instead of showing lines that woul
 **Calls.** Under the lines, **Calls** lists the line's calls, newest first: the time,
 how long, why it ended (caller hung up, reached the time limit, no one spoke, token budget
 used up, line was busy or closed, something went wrong, app was restarted), the number of
-turns and the slowest first sound. **Transcript** opens what was said ("Caller" and "Line").
+turns and the slowest first sound. **Transcript** opens what was said ("Caller" and "Line") for a call on an **anyone** line, to an admin, a maintainer or owner of its project, or a manager who is a member of that project (a manager who isn't sees the row only). A call on a
+**verified** line has no Transcript button: the row says who called (their name, "verified"), and that the
+words are in the caller's own chat, which only they can read.
 Each turn's timing sits beside its own messages: the caller's line says when they stopped
 speaking (minutes and seconds since the call began), and the line's reply says "first sound
 X.X s · heard after Y.Y s", both counted in seconds from when the caller stopped speaking, plus
@@ -827,6 +841,42 @@ no caller's number.
 in progress updates itself about every 2 seconds while the tab is open and visible (new calls
 appear by themselves, within about 10 seconds), and its transcript grows as the line writes its reply (within a few seconds); its
 turn count and timings appear when the call ends.
+
+**As a line manager: the Phone lines page.** If an admin named you a manager of a line, **Phone
+lines** appears in the profile menu (your name at the top right). It lists the lines you manage;
+each shows **Welcome message**, **Voice** (and **English accent** for Google's voices), **Longest call
+(minutes)**, **Calls at once** and **Line is on**, with **Hear the welcome**, **Save line** and the line's **Calls**.
+You can't change the model, the extension, the daily tokens or the managers: those stay with an admin.
+If you manage no line the page says "You manage no phone line."
+
+**On a project: the Phone tab.** Any maintainer or owner of a project sees a **Phone** tab on its page (beside Documents, Members and Activity).
+To **put the project on a line** they must also manage a line that has no project yet (an admin who maintains
+the project sees every free line); someone who doesn't gets "You don't manage a free line. An admin can make you a
+line's manager." **Put this project on a line** asks for:
+
+- **Line**: one of the free lines you manage (an admin who maintains the project sees every free line);
+- **Answers as**: the assistant profile, or **Default profile**;
+- **Who may call**: **Verified users only** (preselected) or **Anyone**, which shows "Anyone who calls this
+  line hears answers drawn from this project.";
+- **Put on the line**.
+
+Once on, the tab shows the line, **Who may call** and **Answers as**, with **Save** to change them, and **Take off the
+line** (after a confirmation), which closes the line to callers until a project is put back. A project on
+several lines lists each. Taking a project off is refused while a call is in progress on that line. **Give access again** appears if the line's account was removed from the project's members.
+
+**Setting your phone PIN: Settings → Phone.** Open Settings (the gear) and choose **Phone**. It shows **Your
+phone id** (six digits, kept as text so a leading zero stays) and lets you set, **Change PIN** or **Remove PIN**.
+A PIN is 4 to 8 digits, not one digit repeated and not a straight run like 1234; you type it twice. It
+needs your browser sign-in. On a members-only line you key the id and `#`, then the PIN and `#`; with no PIN set
+you can't get in. You also need chat access, to be a member of the line's project and to have budget left: if the
+PIN is right but one of these stops the call, the caller hears only "That didn't match", and the real reason
+appears under the bell (notifications): "A call to <line> couldn't start: …". Five wrong PINs on your id pause phone
+sign-in for 15 minutes, and the bell tells you.
+
+**After a members-only call.** It appears in your chat list with a phone icon, titled "Phone call · <line name>".
+Open it to read it or to keep typing as in any chat; delete it like any chat. Removing a line or its call record
+never deletes it.
+
 
 ### Projects: every project on the server
 

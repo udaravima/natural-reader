@@ -24,23 +24,60 @@ All notable changes to this project will be documented in this file.
   - Lanes are handed out first come, first served, and a cancelled render
     keeps its lane until Kokoro returns.
 - **Phone lines: ring a number and talk to an assistant that knows a
-  project.** An admin makes a line in Admin → Phone lines (a name, who answers,
-  the project it knows, a model, a voice, a welcome message and limits), pastes
-  the three dialplan lines the console shows into Asterisk, and switches the
-  line on. A call is the same conversation as Talk (listen, think, speak, and a
-  caller who talks over the answer cuts it in), run on the server over
-  Asterisk's AudioSocket; each call is a chat the console shows as a transcript,
-  with how long it lasted and how long the first sound took. The listener is off
-  until `PHONE_AUDIOSOCKET_LISTEN` is set, only the peers in
-  `PHONE_AUDIOSOCKET_ALLOW` may connect, and the knobs are `PHONE_PBX_ADDRESS`,
-  `PHONE_MAX_CALLS`, `PHONE_IDLE_S`,
-  `PHONE_MAX_UTTERANCE_S` and `PHONE_MODEL_KEEP_ALIVE`. Each line has a longest
-  call, a calls-at-once cap and
-  a daily token budget; a project is attached only by a maintainer or owner, and
-  removing the line from its members closes the line. Phase 1 is English only,
-  and the app sends nothing to Asterisk: the admin pastes the lines in.
-  `scripts/phone_fake_pbx.py` calls a line the way Asterisk does, for trying a
-  setup without a phone system. Tried on real calls through Asterisk. See
+  project, open to anyone or to members only.** A call is the same conversation
+  as Talk (listen, think, speak, and a caller who talks over the answer cuts it
+  in), run on the server over Asterisk's AudioSocket. Who does what, and where:
+  - **Admin → Phone lines → New line:** an admin sets a line's name,
+    **Extension**, **Managers**, model, voice, welcome message, limits and daily
+    tokens, pastes the three dialplan lines the console shows into Asterisk, and
+    watches every line's calls under Admin → Calls. A new line has no project
+    and can't be switched on yet.
+  - **Profile menu → Phone lines:** a line's managers edit its welcome, voice,
+    longest call and calls at once, hear the welcome, switch the line on or
+    off, and read its calls.
+  - **A project's Phone tab:** any maintainer or owner of the project sees it
+    and can change the assistant profile and **Who may call**, or take the
+    project off its line. Putting a project on a line also needs the person to
+    manage that line while it is free; they pick the profile and **Who may
+    call** (**Verified users only**, preselected, or **Anyone**, which shows a
+    warning).
+  - **Settings → Phone:** each person sees their six-digit **phone id** and
+    sets, changes or removes a 4 to 8 digit **PIN**.
+  - **On the phone:** a caller on a members-only line keys their phone id and
+    `#`, then their PIN and `#`. The assistant then answers as that person:
+    only what they may read in the project, counted against their own token
+    budget. The call is saved in their own chat list as "Phone call · <line
+    name>", where they can open it and keep typing. A wrong id, wrong PIN,
+    locked id, non-member or spent budget all hear the same "That didn't
+    match". Notifications (the bell) go out in three cases only: to the
+    person when their id locks; to the admins when a line's keypad pauses;
+    and to the person when their PIN was right but the call couldn't start
+    (account off, no chat access, not a member, budget spent), once per call,
+    naming the reason. A plain wrong PIN or unknown id notifies nobody.
+    Three tries a call; five wrong PINs lock an id for 15 minutes; twenty on one
+    line pause its keypad for 10 minutes.
+  - **Keys** arrive as AudioSocket key events (softphones) or as tones in the
+    audio (analog handsets), whichever the PBX sends. Keep the PBX's DTMF
+    logging off: its logs can hold PINs. With the `Dial(AudioSocket/...)` form,
+    end it with `/c(slin)`.
+  - **Calls:** an anyone call's transcript shows to an admin, a maintainer or
+    owner of its project, or a line manager who is a member of that project (a
+    manager who isn't sees the row only); a members-only call shows its row
+    only, because its words are the caller's own chat.
+  - **Upgrading:** every existing line becomes "Anyone" and keeps answering as
+    before, with no extension and no managers: an admin fills those in under
+    Admin → Phone lines. Setting up members-only lines and PINs is done in the
+    app; what is not done in the app is the Asterisk
+    configuration (the console shows it but never changes it) and the
+    `PHONE_*` settings in the server's environment.
+  English only; the listener is off until `PHONE_AUDIOSOCKET_LISTEN` is set, only
+  the peers in `PHONE_AUDIOSOCKET_ALLOW` may connect, and the knobs are
+  `PHONE_PBX_ADDRESS`, `PHONE_MAX_CALLS`, `PHONE_IDLE_S`, `PHONE_MAX_UTTERANCE_S`
+  and `PHONE_MODEL_KEEP_ALIVE`. The backend's log has one audio-statistics line per
+  call, and a warning when audio arrives at half rate (a missing `/c(slin)`).
+  `scripts/phone_fake_pbx.py` calls a line the way Asterisk does, and with
+  `--keys` presses the keys as events or as tones, for trying a setup without a
+  phone system. Tried on real calls through Asterisk. See
   [`docs/PHONE_LINES.md`](docs/PHONE_LINES.md).
 - **Google's Chirp 3 HD voices can read the chat and Talk.** A third choice
   under Admin → Chat options → Voice for the chat and Talk, beside Kokoro and
