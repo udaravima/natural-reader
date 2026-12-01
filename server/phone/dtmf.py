@@ -42,8 +42,9 @@ def tone_pcm(key: str, ms: int = 80, dbfs: float = -10.0, *, twist_db: float = 0
 
     `dbfs` is the peak level of the row tone; the column tone is `twist_db` quieter (negative = louder), so a
     positive twist is a row-heavy press.
-    `drift` is (row, column) frequency error in percent, as a worn handset has (Q.24 allows 1.5). A-D are accepted so a test can build them. Tests and the fake PBX build their
-    keys with this, so the detector is only ever tried against one definition of a key."""
+    `drift` is (row, column) frequency error in percent, as a worn handset has (Q.24 allows 1.5). A-D are accepted so a test can build them. Tests build their
+    keys with this, so the detector is only ever tried against one definition of a key. The fake PBX script imports
+    nothing from the app and keeps its own copy, which a test checks against this one."""
     for r, row in enumerate(KEYPAD):
         if key in row:
             low, high = ROWS[r], COLS[row.index(key)]
