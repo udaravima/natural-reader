@@ -1,6 +1,6 @@
 // Copies text. Resolves 'copied' when the Clipboard API took it. Without one
 // (plain http, old browsers) or when it refuses, it selects the visible
-// `element`'s contents so the person sees the highlight and can press Ctrl+C,
+// `element`'s contents so the person sees the highlight and can copy it with the keyboard,
 // and resolves 'manual'. No helper element is created, so nothing is left in
 // the page.
 export async function copyText(text, element) {

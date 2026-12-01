@@ -668,6 +668,14 @@ async def test_a_bad_diagram_fix_is_refused(db_conn, app, fix):
     assert r.status_code == 422
 
 
+@pytest.mark.parametrize("fix", [{**FIX, "source": "x" * 20000}, {**FIX, "error": "e" * 1000}])
+async def test_a_diagram_fix_at_exactly_the_limits_is_accepted(db_conn, app, fix):
+    # ChatView mirrors these two limits (20000 source characters, 1000 error characters): a drift on either side is a
+    # 422 that kills the turn, so the edge itself is pinned beside the refusals above.
+    r = await _post(app, await member(db_conn, "alice"), body={**BODY, "context": {"timezone": "UTC", "diagram_fix": fix}})
+    assert r.status_code == 200
+
+
 async def test_diagram_fix_reaches_the_model_but_not_the_stored_message(db_conn, app):
     _, fake, _ = app
     msg = "Fix the diagram that didn't draw in your last reply."

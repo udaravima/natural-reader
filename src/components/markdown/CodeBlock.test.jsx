@@ -20,11 +20,22 @@ describe('CodeBlock', () => {
     fireEvent.click(screen.getByRole('button', { name: /copy/i }));
     await waitFor(() => expect(screen.getByText('Copied')).toBeTruthy());
     expect(writeText).toHaveBeenCalledWith('a\nb');
+    // The result is announced by a polite status, not by renaming the button.
+    expect(screen.getByRole('status').textContent).toBe('Copied');
+    expect(screen.getByRole('status').getAttribute('aria-live')).toBe('polite');
+  });
+  it('names the button by its visible text, with no fixed aria-label that would hide the result', () => {
+    render(<CodeBlock language="js" code="a" darkMode={false} surface="chat" />);
+    const button = screen.getByRole('button', { name: 'Copy' });
+    expect(button.hasAttribute('aria-label')).toBe(false);
+    expect(screen.getByRole('status').textContent).toBe('');
   });
   it('asks for a manual copy without a clipboard', async () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
     render(<CodeBlock language="js" code="a" darkMode={false} surface="pdf" />);
     fireEvent.click(screen.getByRole('button', { name: /copy/i }));
-    await waitFor(() => expect(screen.getByText('Press Ctrl+C')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Selected. Copy it with your keyboard')).toBeTruthy());
+    expect(screen.getByRole('status').textContent).toBe('Selected. Copy it with your keyboard');
+    expect(screen.queryByText(/Ctrl/)).toBeNull(); // Mac users press Command, not Ctrl
   });
 });

@@ -172,5 +172,8 @@
    "expect": [{"text": "Tip:\nTips are good.", "end": 25}]},
   {"name": "a different title word in the callout text does not count",
    "input": {"first_clause_chars": 0, "deltas": ["> [!WARNING]\n> Note: x\n"], "flush": true},
-   "expect": [{"text": "Warning:\nNote: x", "end": 22}]}
+   "expect": [{"text": "Warning:\nNote: x", "end": 22}]},
+  {"name": "a callout with Windows line endings is titled the same",
+   "input": {"first_clause_chars": 0, "deltas": ["> [!WARNING]\r\n> Back up first.\r\n"], "flush": true},
+   "expect": [{"text": "Warning:\nBack up first.", "end": 30}]}
 ]

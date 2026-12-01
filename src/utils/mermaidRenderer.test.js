@@ -156,6 +156,28 @@ describe('mermaidRenderer', () => {
         expect(iframes()).toHaveLength(1);
     });
 
+    it('remembers a timed-out diagram: the next request fails at once without posting, and retry really tries', async () => {
+        const { p, el } = start({ text: 'slow', ...base });
+        const caught = p.catch((e) => e);
+        vi.advanceTimersByTime(LIMITS.timeoutMs);
+        expect((await caught).kind).toBe('timeout');
+        const frames = iframes().length;
+        await expect(renderDiagram({ text: 'slow', ...base })).rejects.toMatchObject({ kind: 'timeout' });
+        expect(iframes()).toHaveLength(frames); // no new frame, nothing posted
+        expect(posts(el)).toHaveLength(1);
+        // Another diagram is unaffected, and retry posts again.
+        const retry = renderDiagram({ text: 'slow', ...base, retry: true });
+        const el2 = lastFrame();
+        spyOf(el2);
+        say(el2, { type: 'ready' });
+        expect(posts(el2)).toHaveLength(1);
+        expect(posts(el2)[0].text).toBe('slow');
+        ok(el2, 0);
+        await expect(retry).resolves.toMatchObject({ svg: SVG });
+        // The memory was cleared and the result cached.
+        await expect(renderDiagram({ text: 'slow', ...base })).resolves.toMatchObject({ svg: SVG });
+    });
+
     it('keeps queued requests after a timeout and sends them to the new frame', async () => {
         const { p, el } = start({ text: 'slow', ...base });
         const caught = p.catch((e) => e);

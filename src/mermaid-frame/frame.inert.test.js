@@ -202,6 +202,56 @@ describe('xml:base', () => {
     })
 })
 
+describe('xml:space', () => {
+    // Mermaid writes `xml:space="preserve"` on text that keeps its runs of spaces, such as a gitGraph branch name.
+    // It addresses nothing, so it stays; every other attribute in the XML namespace (xml:base, xml:lang) is dropped.
+    const GIT = 'gitGraph\n    commit\n    branch "two  spaces   here"\n    checkout "two  spaces   here"\n    commit\n'
+
+    it('is kept on a real gitGraph with a branch name that has repeated spaces', async () => {
+        const { msg, raw } = await drawReal(GIT)
+        expect(raw).toContain('xml:space')
+        const doc = expectXmlSpaceOnly(msg)
+        const kept = [...doc.getElementsByTagNameNS('*', '*')].filter((el) => el.getAttributeNS(XML_NS, 'space') === 'preserve')
+        expect(kept.length).toBeGreaterThan(0)
+        expect(msg.svg).toBe(plainXml(raw))
+    }, 30000)
+
+    it('keeps exactly xml:space: xml:base and xml:lang beside it are still dropped', async () => {
+        const msg = await drawSvg(SVG('<text xml:space="preserve" xml:base="https://attacker.invalid/b/" xml:lang="en">a  b</text>'))
+        const doc = expectXmlSpaceOnly(msg)
+        const text = doc.getElementsByTagNameNS(SVG_NS, 'text')[0]
+        expect(text.getAttributeNS(XML_NS, 'space')).toBe('preserve')
+        expect(text.getAttributeNS(XML_NS, 'base')).toBeNull()
+        expect(text.getAttributeNS(XML_NS, 'lang')).toBeNull()
+    })
+
+    // Like expectInert, but lets the one XML-namespace attribute through.
+    function expectXmlSpaceOnly(msg) {
+        expect(msg).toMatchObject({ type: 'result' })
+        expect(msg.svg).not.toContain(ATTACKER)
+        const doc = opened(msg.svg)
+        for (const el of doc.getElementsByTagNameNS('*', '*')) {
+            for (const attr of el.attributes) {
+                if (attr.namespaceURI === XML_NS) expect(attr.localName).toBe('space')
+                else if (attr.namespaceURI) expect([XLINK_NS, XMLNS_NS]).toContain(attr.namespaceURI)
+            }
+        }
+        return doc
+    }
+})
+
+describe('attributionsrc', () => {
+    it('is dropped from an <img> in a foreignObject, and the check refuses it if it were left', async () => {
+        const html = '<foreignObject width="20" height="20"><div xmlns="http://www.w3.org/1999/xhtml">' +
+            '<img attributionsrc="https://attacker.invalid/a" alt="x"/></div></foreignObject>'
+        const doc = expectInert(await drawSvg(SVG(html)))
+        const img = doc.getElementsByTagNameNS(XHTML_NS, 'img')[0]
+        expect(img.hasAttribute('attributionsrc')).toBe(false)
+        const root = new DOMParser().parseFromString(SVG(html), 'image/svg+xml').documentElement
+        expect(frame.findActive(root).join('\n')).toContain('attributionsrc')
+    })
+})
+
 describe('fragments survive', () => {
     it('keeps url(#id) in <style> text and attributes, and #-links on <use>, <a> and <image>', async () => {
         const inner = '<style>.m{marker-end:url(#arrow)}.n{fill:url( "#g" )}.o{clip-path:URL(\'#c\')}</style>' +
