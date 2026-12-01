@@ -1528,3 +1528,24 @@ async def test_a_bare_reader_name_is_charged_under_its_canonical_id(conn, monkey
     await orchestrator._charge_reader(alice.user_id, BatchCall(cfg.model, SENT, "z", Usage(7, 2), True))
     rows = await _usage_rows(conn, alice.user_id)       # the turn that made the config left its own chat row
     assert [r for r in rows if r[1] == "reader"] == [("ollama:m2", "reader", 7, 2, 1, 0)]
+
+
+async def test_aborted_turn_logs_the_time_since_it_began(conn, monkeypatch, caplog):
+    """Task 24 item 3: the phone's 7.4 s turn that the caller hung up on logged its real length (the report's
+    `duration_ms=74` was `7415` cut short). Pins that an aborted turn reports the time from its start."""
+    now = [1000.0]
+    monkeypatch.setattr(orchestrator, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    router = FakeRouter(steps=[[TextDelta("Part"), TextDelta("ial"), Usage(1, 1), Finish("stop")]])
+    alice = await member(conn, "alice")
+    claim, req = await _start(alice)
+    caplog.set_level("INFO", logger="server.chat.orchestrator")
+    agen = run_turn(req, claim, router=router, cfg=ChatConfig(), deployment_budget=None)
+    async for e in agen:
+        if e["type"] == "start":
+            now[0] += 2.0               # time passes before the first word: only a start-of-turn anchor sees it
+        if e["type"] == "text-delta":
+            break
+    now[0] += 5.5
+    await agen.aclose()
+    (end,) = [r.getMessage() for r in caplog.records if "chat turn end" in r.getMessage()]
+    assert "status=aborted" in end and "duration_ms=7500" in end
