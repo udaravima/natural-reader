@@ -24,6 +24,7 @@ if "server.model" not in sys.modules:
     _stub = types.ModuleType("server.model")
     _stub.kokoro = MagicMock()
     _stub.kokoro.tokenizer.phonemize.return_value = "x"
+    _stub.engines = [_stub.kokoro]        # the Kokoro lanes (endpoints builds its pool from these)
     sys.modules["server.model"] = _stub
 
 import httpx  # noqa: E402

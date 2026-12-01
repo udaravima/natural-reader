@@ -581,7 +581,7 @@ The full list (rename/tags, shares, convert, converted Markdown) and who may cal
 
 ## 10. Performance — audiobook export & multi-worker
 
-The audiobook export (header **Library** icon, v1.7.0+) synthesises one page per `/v1/batch_synthesize` call and stitches the WAVs client-side. The frontend loop pipelines up to **3 page-synths in parallel** by default. With the default single-worker server those three requests still queue at the worker, so the parallelism is mostly a small startup-overlap win.
+The audiobook export (header **Library** icon, v1.7.0+) synthesises one page per `/v1/batch_synthesize` call and stitches the WAVs client-side. The frontend loop pipelines up to **3 page-synths in parallel** by default. With the default single-worker server those three requests take turns at the one Kokoro, one sentence at a time, so they finish at about the same time rather than one after another; the total time is the same, so the parallelism is mostly a small startup-overlap win.
 
 To actually fan synthesis across CPU cores, run the server with multiple uvicorn workers — each one loads its own Kokoro ONNX session, so an audiobook job with N workers truly runs N pages at a time:
 
