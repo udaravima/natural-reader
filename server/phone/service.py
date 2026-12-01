@@ -5,8 +5,10 @@ A call that connects is let through only if:
 1. its line exists (an unknown line is hung up on at once, and nothing is recorded);
 2. the line is on, has a project, and its service user is still a reader of that project (else `closed`): a
    maintainer revokes a line by removing that member, and a deleted project leaves the line on with no project;
-3. the line's user has budget left today, by the check a chat turn makes before it starts (else `closed`, recorded
-   `budget`);
+3. on a "verified users only" line, every clip of its keypad phase is recorded (else `closed`, logged `clips`: a
+   line switched by hand never runs a silent keypad phase). On an "anyone" line, the line's user has budget left
+   today, by the check a chat turn makes before it starts (else `closed`, recorded `budget`); a verified line skips
+   that, since each caller's own budget applies (spec 5.2);
 4. the line's model may still answer, by the chat turn's own rules (`model_settings`, R10.10): the environment
    allows it and the console's chat list offers it, and its provider still has it (else `closed`). A model withdrawn
    after the line was switched on closes the line at its next call, as a removed membership does. The provider's
@@ -14,17 +16,22 @@ A call that connects is let through only if:
    lets the call through, as the router does for a provider it can't reach (R10.11);
 5. the line and the whole service are under their call caps (else `busy`). The counters live in this process: with
    WORKERS > 1 each worker counts its own calls.
-Then it is `open_call`, `CallSession.run()`, `close_call`. A refused caller hears its clip, then the hang-up, and the
-refusal is recorded. If the line can't be checked at connect (the database can't be reached, or the model router
-hasn't started), a caller hears the line's `busy` clip when this process holds it, else just the hang-up, and only
-the log knows.
+Then, on an "anyone" line, it is `open_call`, `CallSession.run()`, `close_call`. On a verified line (spec 5.2) it is
+`start_call` (the row alone), the keypad phase (`KeypadPhase`, with one `told` set for the call), and then either the
+hang-up and `close_call` with the phase's outcome (a refused row names no caller), or, on a match, `open_call` with
+the caller's own chat, the conversation run as them, and `close_call`. Until a match nothing answers: no chat, no
+turn. A refused caller hears its clip, then the hang-up, and the refusal is recorded. If the line can't be checked
+at connect (the database can't be reached, or the model router hasn't started), a caller hears the line's `busy`
+clip when this process holds it, else just the hang-up, and only the log knows.
 
 No pool connection is held across a call (R10.4): each step takes its own short connection, which commits as it
 ends, so `begin_turn`, on a connection of its own, finds the chat `open_call` wrote. A connection is waited for at
 most DB_WAIT_S, and the whole gate, then `open_call`, are each bounded at GATE_S (a stalled query is the database-down
 path). Asterisk drops a call that gets no audio from the app for 2 s, so silence goes down the line from connect (a
-keep-alive pacer with nothing queued) until a clip or the call session's own pacer takes over; it stops before either
-starts, and before any hang-up, so two pacers never run at once and nothing follows the 0x00.
+keep-alive pacer with nothing queued) until a clip, the keypad phase or the call session takes over; it stops before
+any of them starts, and before any hang-up, so two pacers never run at once and nothing follows the 0x00. The keypad
+phase's pacer keeps sending while a matched caller's chat is written, and stops before the conversation's starts
+(or `busy`'s, when the chat can't be written); a hang-up from stop() stops it too.
 
 A call is ended from outside only through its media's `hang_up()`, which leads to the session's own end (R10.7): its
 `run()` task is never cancelled.
@@ -68,11 +75,12 @@ from ..llm.router import get_router
 from ..llm.types import CallSettings, ProviderError, ProviderTimeout, ProviderUnavailable
 from ..services import chat_options, inference_budget, inference_limits, model_router, model_settings
 from ..speech import service as speech_service, window
-from . import audiosocket, store, vad, voice
+from . import audiosocket, store, vad, verify, voice
 from .call import CallDeps, CallOutcome, CallSession, Hearing, model_keep_alive, phone_settings, turn_request
-from .clips import ClipCache
+from .clips import DEFAULT_CLIP_TEXTS, VERIFIED_KINDS, ClipCache
 from .config import PhoneConfig, load_phone_config, split_listen
-from .media import CallMedia
+from .keypad import KeypadPhase
+from .media import CallMedia, SharedMedia
 from .pacer import Pacer
 from .store import Line
 
@@ -95,6 +103,8 @@ PS_WAIT_S = 5.0            # longest a tick waits to learn what the server holds
 # would reload the model, so calls alone load it.
 MIN_KEEP_S = int(2 * REFRESH_S)
 _ID_CHARS = string.digits + string.ascii_lowercase
+# What a verified caller hears once let in: the keypad phase played the greeting (spec 5.2 step 6).
+VERIFIED_OPENING = ("verified", DEFAULT_CLIP_TEXTS["verified"][0])
 
 
 class RouterNotStarted(RuntimeError):
@@ -154,6 +164,10 @@ class _Live:
     done: asyncio.Event = field(default_factory=asyncio.Event)
     shutdown: bool = False     # stop() hung it up
     keep_alive: asyncio.Task | None = None   # silence while the call is checked and opened
+    # When the call connected, on the loop's clock: a verified call's keypad phase and conversation count from it.
+    connected_at: float = field(default_factory=lambda: asyncio.get_running_loop().time())
+    # Stops another sender of the call's (the keypad phase's pacer, while it runs): a hang-up runs it first.
+    stop_senders: Callable[[], Awaitable[None]] | None = None
 
     def start_keep_alive(self) -> None:
         """Send silence frames from connect, at the phone's pace (a pacer with nothing queued). Asterisk drops a call
@@ -239,6 +253,11 @@ class PhoneService:
         except Exception:
             logger.exception("The phone listener is off: the voice activity model couldn't load")
             return
+        try:
+            await verify.warm()            # R43: the dummy PIN hash, built now, so no caller's check pays for it
+        except Exception as exc:
+            logger.warning("The PIN check wasn't warmed at start (%s); the first check builds its dummy hash",
+                           type(exc).__name__)
         try:
             async with db.get_pool().connection(timeout=DB_WAIT_S) as conn:
                 await store.close_stale_calls(conn, STALE_S)
@@ -670,7 +689,13 @@ class PhoneService:
                     or await project_role(conn, line.service_user_id, line.project_id) is None:
                 return _Gate(line, "closed", clips)
             budget = model_router.get_config().daily_token_budget
-            if await inference_budget.over_budget(conn, line.service_user_id, budget):
+            if line.access == "verified":
+                # Each caller's budget applies there, checked with their PIN; the line's own is not the gate's.
+                if not all(clips.get(kind) for kind in VERIFIED_KINDS):
+                    logger.info("phone line %s: verified users only, but its keypad clips aren't all recorded; "
+                                "closed (clips)", line.id)
+                    return _Gate(line, "closed", clips)
+            elif await inference_budget.over_budget(conn, line.service_user_id, budget):
                 return _Gate(line, "budget", clips)
             models = await model_settings.settings_or_env(conn)
             options = await chat_options.load_chat_options(conn)
@@ -737,6 +762,9 @@ class PhoneService:
         if self._stopping:
             await self._hang_up(live)
             return
+        if line.access == "verified":
+            await self._verified_call(media, live, gate, session_id)
+            return
         try:
             # Bounded like the gate: the keep-alive holds the caller on the line, so a stalled INSERT (a lock wait, a
             # stuck server) would otherwise be silence until they hang up. Past GATE_S (TimeoutError) it is the
@@ -752,19 +780,100 @@ class PhoneService:
         except Exception:
             logger.exception("phone call %s: the call session failed", call_id)
             outcome = CallOutcome("error", 0, [])
-        reason = "shutdown" if live.shutdown else outcome.end_reason
+        await self._close(call_id, "shutdown" if live.shutdown else outcome.end_reason, outcome.turns, outcome.stats)
+
+    async def _verified_call(self, media: CallMedia, live: _Live, gate: _Gate, session_id: str) -> None:
+        """Spec 5.2 steps 2 to 6, on a "verified users only" line. The row is written first (bounded like the gate;
+        a failure is `busy`, with nothing to close), then the keypad phase runs on the call's shared media. Any
+        outcome but a match hangs up and closes the row with that outcome, or `shutdown` when stop() hung up. A match
+        writes the caller's own chat onto the row while the keypad's pacer still sends, then that pacer stops and the
+        conversation runs as the caller, counted from the call's connect; a chat that can't be written is `busy` and
+        an `error` row. Never two pacers at once (R35), and nothing after the 0x00: stop()'s hang-up stops the
+        keypad's pacer as it stops the keep-alive."""
+        line = gate.line
+        try:
+            call_id = await asyncio.wait_for(self._start_call(line), GATE_S)
+        except Exception as exc:
+            logger.warning("phone line %s: the call couldn't be started (%s)", line.id, type(exc).__name__)
+            await self._say_and_hang_up(live, self._first(gate.clips, "busy"))
+            return
+        loop = asyncio.get_running_loop()
+        shared = SharedMedia(media)        # the keypad phase reads the call, then the conversation reads on
+        told: set[str] = set()             # who had this call's refusal notice: once per call (spec 5.2 step 5)
+
+        def check(phone_id: str, pin: str):
+            return verify.check_caller(self._connection, line, phone_id, pin, deployment_budget=gate.budget,
+                                       told=told)
+
+        pad = KeypadPhase(shared, gate.clips, check, clock=loop.time, sleep=asyncio.sleep,
+                          started_at=live.connected_at, max_call_s=line.max_call_s)
+        live.stop_senders = pad.quiet
+        try:
+            await live.quiet()             # the keypad's pacer takes over from the keep-alive
+            if live.shutdown:
+                await self._close(call_id, "shutdown")      # stop() hung up while the row was written
+                return
+            result = await pad.run()
+            if result.outcome != "verified" or live.shutdown:
+                await self._hang_up(live)
+                await self._close(call_id, "shutdown" if live.shutdown else result.outcome)
+                return
+            try:
+                await asyncio.wait_for(self._open_call(line, session_id, call_id=call_id,
+                                                       caller_user_id=result.user_id), GATE_S)
+            except Exception as exc:
+                logger.warning("phone call %s: the caller's chat couldn't be opened (%s)", call_id,
+                               type(exc).__name__)
+                await pad.quiet()          # before `busy`'s own pacer starts (R35)
+                await self._say_and_hang_up(live, self._first(gate.clips, "busy"))
+                await self._close(call_id, "error")
+                return
+            await pad.quiet()              # the conversation's own pacer takes over
+            live.stop_senders = None
+            if live.shutdown:
+                await self._close(call_id, "shutdown")      # stop() hung up while the chat was written
+                return
+            try:
+                outcome = await CallSession(shared, line, gate.clips, session_id, self._deps(line, gate),
+                                            user_id=result.user_id, opening=VERIFIED_OPENING,
+                                            started_at=live.connected_at).run()
+            except Exception:
+                logger.exception("phone call %s: the call session failed", call_id)
+                outcome = CallOutcome("error", 0, [])
+            await self._close(call_id, "shutdown" if live.shutdown else outcome.end_reason, outcome.turns,
+                              outcome.stats)
+        finally:
+            live.stop_senders = None
+            await pad.quiet()              # handle() itself was cancelled: nothing may keep sending
+
+    @staticmethod
+    def _connection():
+        """A short connection for a PIN check, waited for at most DB_WAIT_S like every other step of a call."""
+        return db.get_pool().connection(timeout=DB_WAIT_S)
+
+    @staticmethod
+    async def _start_call(line: Line) -> str:
+        """A verified call's row, on a short connection of its own (R10.4)."""
+        async with db.get_pool().connection(timeout=DB_WAIT_S) as conn:
+            return await store.start_call(conn, line)
+
+    @staticmethod
+    async def _open_call(line: Line, session_id: str, **caller) -> str:
+        """The call's chat, and an "anyone" call's row (`caller`: a verified call's `call_id` and `caller_user_id`),
+        on a short connection of their own (R10.4)."""
+        async with db.get_pool().connection(timeout=DB_WAIT_S) as conn:
+            return await store.open_call(conn, line, session_id=session_id, now_ms=chat_store.now_ms(), **caller)
+
+    @staticmethod
+    async def _close(call_id: str, reason: str, turns: int = 0, stats: list[dict] | None = None) -> None:
+        """The call's end, on a short connection of its own. A failure leaves the row open until the listener next
+        starts (close_stale_calls)."""
         try:
             async with db.get_pool().connection(timeout=DB_WAIT_S) as conn:
-                await store.close_call(conn, call_id, end_reason=reason, turns=outcome.turns, stats=outcome.stats)
+                await store.close_call(conn, call_id, end_reason=reason, turns=turns, stats=stats or [])
         except Exception as exc:
             logger.warning("phone call %s: its end wasn't recorded (%s); it stays open until the listener next "
                            "starts", call_id, type(exc).__name__)
-
-    @staticmethod
-    async def _open_call(line: Line, session_id: str) -> str:
-        """The call's row and its chat, on a short connection of their own (R10.4)."""
-        async with db.get_pool().connection(timeout=DB_WAIT_S) as conn:
-            return await store.open_call(conn, line, session_id=session_id, now_ms=chat_store.now_ms())
 
     def _deps(self, line: Line, gate: _Gate) -> CallDeps:
         """R10.9: the recognizer, the chat engine and the voice a call uses, as Talk and post_turn use them."""
@@ -831,8 +940,11 @@ class PhoneService:
 
     @staticmethod
     async def _hang_up(live: _Live) -> None:
-        """The keep-alive stops first, so nothing follows the 0x00."""
+        """Every sender stops first (the keep-alive, and the keypad phase's pacer while it runs), so nothing follows
+        the 0x00."""
         await live.quiet()
+        if live.stop_senders is not None:
+            await live.stop_senders()
         try:
             await live.media.hang_up()
         except Exception as exc:

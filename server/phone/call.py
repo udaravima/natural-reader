@@ -128,12 +128,15 @@ def phone_settings(cfg: PhoneConfig) -> CallSettings:
     return CallSettings(think="off", keep_alive=model_keep_alive(cfg))
 
 
-def turn_request(line: Line, session_id: str, cfg: PhoneConfig, text: str) -> TurnRequest:
-    """What a call asks the chat engine for each turn: the caller's `text`, answered by the line's model, user, project
-    and profile, spoken and on the phone channel. The read of the line's prompt as a call connects (R19.2) is built
-    from the same request, so its prompt is the first turn's up to the caller's message."""
-    return TurnRequest(user_id=line.service_user_id, session_id=session_id, model_id=line.model_id, text=text,
-                       attachments=(), settings=phone_settings(cfg), doc_id=None, timezone=None,
+def turn_request(line: Line, session_id: str, cfg: PhoneConfig, text: str, *,
+                 user_id: str | None = None) -> TurnRequest:
+    """What a call asks the chat engine for each turn: the caller's `text`, answered by the line's model, project and
+    profile, spoken and on the phone channel, as `user_id` (a verified caller), or the line's own user when None. The
+    read of the line's prompt as a call connects (R19.2) is built from the same request as the line's user: nothing
+    about the person enters the prompt's opening part, so its prompt is still the first turn's up to the caller's
+    message."""
+    return TurnRequest(user_id=user_id or line.service_user_id, session_id=session_id, model_id=line.model_id,
+                       text=text, attachments=(), settings=phone_settings(cfg), doc_id=None, timezone=None,
                        project_id=line.project_id, spoken=True, channel="phone", profile_id=line.profile_id)
 
 
@@ -252,12 +255,21 @@ class _Deaf:
 
 class CallSession:
     def __init__(self, media: CallMedia, line: Line, clips: dict[str, list[bytes]], session_id: str,
-                 deps: CallDeps) -> None:
+                 deps: CallDeps, *, user_id: str | None = None, opening: tuple[str, str] | None = None,
+                 started_at: float | None = None) -> None:
+        """`user_id`: whom every claim and turn runs as, and whose budget they spend (a verified caller); the line's
+        own user when None. `opening`: the clip the call starts with and its words, which are also what the line
+        has just said for the echo check; the greeting when None (a verified call heard the greeting before its
+        keypad phase). `started_at`: the call's start on `deps.clock`, from which the call limit and every timing
+        count; the session's own start when None (the keypad phase counts toward the line's longest call)."""
         self._media = media
         self._line = line
         self._clips = clips
         self._session_id = session_id
         self._deps = deps
+        self._user_id = user_id or line.service_user_id
+        self._opening = opening or ("greeting", line.greeting)
+        self._started_at = started_at
         self._key = f"phone:{session_id}"     # the recognizer's one-at-a-time guard: per call, never per line
         self._pacer = Pacer(self._send, deps.clock, deps.sleep)
         self._inbox: asyncio.Queue = asyncio.Queue()
@@ -287,14 +299,15 @@ class CallSession:
         self._stopped = False                 # the caller is gone, or the call is closing: start nothing
 
     async def run(self) -> CallOutcome:
-        self._t0 = self._deps.clock()
+        self._t0 = self._deps.clock() if self._started_at is None else self._started_at
         self._pacer.on_drained(lambda: self._post(_Drained()))
-        self._said = _Said([self._line.greeting])
-        self._play_clip("greeting")
+        kind, words = self._opening
+        self._said = _Said([words])
+        self._play_clip(kind)
         pacer = self._spawn(self._pacer.run(), self._pacer_stopped)
         self._spawn(self._receive(), self._receiver_stopped)
         self._spawn(self._limit())
-        self._idle_if_quiet()                 # without a greeting clip, the idle clock starts now
+        self._idle_if_quiet()                 # without an opening clip, the idle clock starts now
         reason = "error"
         try:
             reason = await self._converse()
@@ -581,7 +594,7 @@ class CallSession:
 
     async def _produce(self, turn: _Turn) -> None:
         """Claim, read the model's events, voice the sentences; returns when the last sentence is in the pacer."""
-        req = turn_request(self._line, self._session_id, self._deps.cfg, turn.text)
+        req = turn_request(self._line, self._session_id, self._deps.cfg, turn.text, user_id=self._user_id)
         pieces: asyncio.Queue[Piece | None] = asyncio.Queue()
         voice = asyncio.create_task(self._voice(turn, pieces))
         try:
@@ -596,7 +609,7 @@ class CallSession:
 
     async def _claim(self, turn: _Turn, req: TurnRequest) -> TurnClaim | None:
         begin = asyncio.ensure_future(self._deps.begin(
-            session_id=self._session_id, user_id=self._line.service_user_id, model_id=self._line.model_id,
+            session_id=self._session_id, user_id=self._user_id, model_id=self._line.model_id,
             text=turn.text, attachments=[], new_session_pins=None, scope_project_id=self._line.project_id,
             heard=turn.heard))
         try:

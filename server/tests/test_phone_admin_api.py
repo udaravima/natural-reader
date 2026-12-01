@@ -10,6 +10,7 @@ import logging
 import secrets
 import wave
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -23,8 +24,8 @@ from server.auth import deps
 from server.auth.authz import project_role
 from server.chat_voice import GoogleVoiceError
 from server.phone import service, store, voice
-from server.phone.clips import DEFAULT_CLIP_TEXTS
-from server.phone.store import LineVoice
+from server.phone.clips import DEFAULT_CLIP_TEXTS, VERIFIED_KINDS
+from server.phone.store import Clip, LineVoice
 from server.routers import phone_admin
 from server.services import console_settings, inference_budget, model_settings, profile_library
 from server.tests import seed
@@ -402,6 +403,36 @@ async def test_closed_reason_is_the_gates_own_offline_answer(admin_client, db_co
     await console_settings.save(db_conn, model_settings.SECTION, {"chat_models": ["ollama:other"]},
                                 updated_by=world["admin"].user_id)
     assert (await reasons())[answers.id] == "model"
+
+
+async def test_closed_reason_on_a_verified_line_is_its_keypad_clips_not_the_lines_budget(admin_client, db_conn,
+                                                                                         world, router):
+    # Task 10, R47: on a "verified users only" line the gate closes a line missing a keypad clip (`clips`, after the
+    # membership and before the model), and skips the line's own budget: each caller's budget applies instead.
+    async def on(*, kinds=(), **kw):
+        made = await _store_line(db_conn, world, **kw)
+        at = datetime.now(timezone.utc)
+        await store.save_clips(db_conn, made.id, [Clip(kind, 0, kind, "kokoro:af_heart:", b"\x10\x00" * 80, at)
+                                                  for kind in kinds])
+        return await store.update_line(db_conn, world["admin"], made.id, enabled=True)
+    keypad = ("greeting", "busy", "closed", "goodbye", *VERIFIED_KINDS)
+    ready = await on(access="verified", kinds=keypad)
+    phase1 = await on(access="verified", kinds=("greeting", "busy", "closed", "goodbye"))
+    one_short = await on(access="verified", kinds=[k for k in keypad if k != "not_matched"])
+    spent = await on(access="verified", kinds=keypad, daily_tokens=10)
+    spent_no_clips = await on(access="verified", daily_tokens=10)
+    spent_anyone = await on(daily_tokens=10)
+    for line in (spent, spent_no_clips, spent_anyone):
+        await inference_budget.record_usage(db_conn, line.service_user_id, 6, 4, model=line.model_id, kind="chat",
+                                            estimated=False)
+    off = await _store_line(db_conn, world, access="verified")
+    reasons = {ln["id"]: ln["closedReason"] for ln in (await admin_client.get("/v1/admin/phone/lines")).json()}
+    assert reasons == {ready.id: None, phase1.id: "clips", one_short.id: "clips", spent.id: None,
+                       spent_no_clips.id: "clips", spent_anyone.id: "budget", off.id: "off"}
+    # The model's rule still comes last, as at the gate.
+    router.allowed = False
+    assert (await admin_client.get(f"/v1/admin/phone/lines/{ready.id}")).json()["closedReason"] == "model"
+    assert (await admin_client.get(f"/v1/admin/phone/lines/{phase1.id}")).json()["closedReason"] == "clips"
 
 
 # --- the model (R11.5, R11.6) ---

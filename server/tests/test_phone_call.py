@@ -19,7 +19,8 @@ from scipy.signal import resample_poly
 
 from server.chat.store import Heard, TurnClaim
 from server.llm.types import CallSettings
-from server.phone.call import CallDeps, CallSession, Hearing, Upsampler, model_keep_alive, phone_settings
+from server.phone.call import (CallDeps, CallSession, Hearing, Upsampler, model_keep_alive, phone_settings,
+                               turn_request)
 from server.phone.config import PhoneConfig
 from server.phone.media import Audio, Digit, HungUp
 from server.phone.segmenter import Misfire, Segmenter, SpeechEnded, SpeechStarted
@@ -77,7 +78,7 @@ LINE = Line(id="0b6f7a1c-3c55-4a39-9d7e-2f1a4c8e9b10", name="Front desk", enable
             max_calls=2, service_user_id="line-user-1", daily_tokens=None)
 
 CLIP_TONES = {"greeting": 1, "busy": 2, "closed": 3, "goodbye": 4, "still": 5, "sorry": 6, "filler0": 7,
-              "filler1": 8, "checking": 9}
+              "filler1": 8, "checking": 9, "verified": 24}
 
 
 def tone(value: int, seconds: float) -> bytes:
@@ -87,7 +88,7 @@ def tone(value: int, seconds: float) -> bytes:
 
 CLIPS = {"greeting": [tone(1, 0.4)], "busy": [tone(2, 0.4)], "closed": [tone(3, 0.4)], "goodbye": [tone(4, 1.0)],
          "still": [tone(5, 0.4)], "sorry": [tone(6, 0.4)], "filler": [tone(7, 0.4), tone(8, 0.4)],
-         "checking": [tone(9, 0.4)]}
+         "checking": [tone(9, 0.4)], "verified": [tone(24, 0.4)]}
 
 START, END, MISFIRE = Audio(b"<start>"), Audio(b"<end>"), Audio(b"<misfire>")
 
@@ -315,7 +316,9 @@ class Call:
 
 
 def call(script, *, turns=(), heard=(), voice=None, hearing=ScriptedHearing, max_call_s=600, idle_s=30.0,
-         max_utterance_s=30.0, begin_s=0.0, finalize_s=0.05, hear_s=0.3) -> Call:
+         max_utterance_s=30.0, begin_s=0.0, finalize_s=0.05, hear_s=0.3, **session) -> Call:
+    """One call from virtual time 0 to its end. `session`: CallSession's own keywords (`user_id`, `opening`,
+    `started_at`), for a verified caller's call."""
     async def main() -> Call:
         loop = asyncio.get_running_loop()
         media = FakeLine(script)
@@ -328,7 +331,7 @@ def call(script, *, turns=(), heard=(), voice=None, hearing=ScriptedHearing, max
         deps = CallDeps(transcribe=ears, begin=chat.begin, run=chat.run, render=tts, clock=loop.time,
                         sleep=asyncio.sleep, settings=SETTINGS, cfg=cfg, **extra)
         line = dataclasses.replace(LINE, max_call_s=max_call_s)
-        outcome = await CallSession(media, line, CLIPS, "chat-1", deps).run()
+        outcome = await CallSession(media, line, CLIPS, "chat-1", deps, **session).run()
         leftover = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
         assert not leftover, f"the call left tasks running: {leftover}"
         assert media.hung_up_at is not None and media.late_sends == 0   # R9.6: the pacer stopped, then the hang-up
@@ -834,6 +837,66 @@ def test_budget_error_closes_the_call():
     assert c.outcome.end_reason == "budget"
     assert c.played() == ["greeting", "closed"]
     assert c.media.hung_up_at == pytest.approx(c.ends("closed"), abs=0.021)
+
+
+# --- a verified caller's call (members-only lines, Task 10) ---
+
+CALLER = "5b0a8c1e-0000-4000-8000-00000000c0de"
+THANKS = "Thank you. What would you like to know?"          # the `verified` clip's words
+
+
+def test_turns_run_as_the_given_user():
+    """On a verified line every turn is the caller's: the claim, and the request the chat engine runs (and charges).
+    The rest of the request is still the line's."""
+    c = call([*speech(1.0, 2.0), *speech(5.0, 6.0), (9.0, HungUp("caller"))],
+             heard=[words("What are your hours?"), words("And on Sunday?")],
+             turns=[[*says("We open at nine."), FINISH], [*says("We are closed on Sunday."), FINISH]],
+             user_id=CALLER)
+    assert [b["user_id"] for b in c.chat.begins] == [CALLER, CALLER]
+    assert [req.user_id for req in c.chat.requests] == [CALLER, CALLER]
+    assert c.chat.begins[0]["scope_project_id"] == "project-1"
+    req = c.chat.requests[0]
+    assert (req.project_id, req.profile_id, req.model_id, req.channel, req.spoken) == (
+        "project-1", "profile-1", "ollama:test-model", "phone", True)
+    cfg = PhoneConfig(listen=None, allow=(), pbx_address=None)
+    assert turn_request(LINE, "chat-1", cfg, "", user_id=CALLER).user_id == CALLER
+    assert turn_request(LINE, "chat-1", cfg, "").user_id == "line-user-1"      # no one given: the line's own user
+
+
+def test_an_opening_clip_replaces_the_greeting():
+    """The keypad phase already played the greeting: the conversation opens with `verified` instead. Its words are
+    what the line just said, so hearing them back while they play is the line's echo, not a question."""
+    c = call([*speech(0.1, 0.9), *speech(3.0, 4.0), (8.0, HungUp("caller"))],
+             heard=[words("What would you like to know"), words("What are your hours?")],
+             turns=[[*says("We open at nine."), FINISH]], user_id=CALLER, opening=("verified", THANKS))
+    at, first = c.media.frames[0]
+    assert at == 0.0 and first == tone(24, 0.02)
+    assert c.played() == ["verified", "We open at nine."]
+    assert [b["text"] for b in c.chat.begins] == ["What are your hours?"]
+
+
+def test_the_limit_counts_from_the_calls_start():
+    """The keypad phase counts toward the line's longest call: a session that starts 50 s into a 60 s call says
+    goodbye 10 s later, and its timings count from the call's start too."""
+    c = call([*speech(1.0, 2.0), (30.0, HungUp("caller"))], max_call_s=60, idle_s=120,
+             heard=[words("What are your hours?")], turns=[[*says("We open at nine."), FINISH]],
+             user_id=CALLER, opening=("verified", THANKS), started_at=-50.0)
+    assert c.outcome.end_reason == "limit"
+    assert c.played() == ["verified", "We open at nine.", "goodbye"]
+    assert c.frames_of("goodbye")[0] == pytest.approx(10.0, abs=0.021)
+    assert c.outcome.stats[0]["stopped_at"] == pytest.approx(51.3)        # 1.3 s into the session, 51.3 s into the call
+    assert c.outcome.stats[0]["first_audio_at"] == pytest.approx(52.41, abs=0.011)
+
+
+def test_a_verified_callers_budget_ends_the_call_as_in_phase_1():
+    """The caller's own budget runs out mid-call: `closed`, and the call ends `budget`. It is the caller's budget that
+    the turn checks and charges, since the turn runs as them."""
+    c = call([*speech(1.0, 2.0), (20.0, HungUp("caller"))], heard=[words("When do you open?")],
+             turns=[[fails("budget_exhausted")]], user_id=CALLER, opening=("verified", THANKS))
+    assert c.outcome.end_reason == "budget"
+    assert c.played() == ["verified", "closed"]
+    assert c.media.hung_up_at == pytest.approx(c.ends("closed"), abs=0.021)
+    assert c.chat.begins[0]["user_id"] == CALLER and c.chat.requests[0].user_id == CALLER
 
 
 def test_digits_are_ignored():
