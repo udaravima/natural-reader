@@ -1,0 +1,20 @@
+.code-block { background: var(--code-background); color: var(--code-text); }
+.code-block .hljs-keyword, .code-block .hljs-selector-tag, .code-block .hljs-literal,
+.code-block .hljs-doctag, .code-block .hljs-name { color: var(--code-keyword); }
+.code-block .hljs-string, .code-block .hljs-regexp, .code-block .hljs-addition,
+.code-block .hljs-selector-attr, .code-block .hljs-selector-pseudo { color: var(--code-string); }
+.code-block .hljs-comment, .code-block .hljs-quote { color: var(--code-comment); font-style: italic; }
+.code-block .hljs-number, .code-block .hljs-symbol, .code-block .hljs-bullet { color: var(--code-number); }
+.code-block .hljs-title, .code-block .hljs-section, .code-block .hljs-selector-id,
+.code-block .hljs-selector-class { color: var(--code-title); }
+.code-block .hljs-type, .code-block .hljs-built_in { color: var(--code-type); }
+.code-block .hljs-variable, .code-block .hljs-attr, .code-block .hljs-attribute,
+.code-block .hljs-params, .code-block .hljs-template-variable { color: var(--code-variable); }
+.code-block .hljs-meta, .code-block .hljs-link, .code-block .hljs-deletion { color: var(--code-meta); }
+.code-block .hljs-emphasis { font-style: italic; }
+.code-block .hljs-strong { font-weight: 700; }
+.code-diff-row { display: block; min-width: max-content; min-height: 1lh; }
+.code-diff-row[data-diff="add"] { background: var(--code-addBg); }
+.code-diff-row[data-diff="del"] { background: var(--code-delBg); }
+.code-diff-row[data-diff="hunk"] { color: var(--code-hunk); }
+.code-diff-row[data-diff="meta"] { color: var(--code-meta); }

@@ -1,0 +1,12 @@
+[
+  { "id": "flow-signup", "text": "Draw the steps of signing up for a web service as a flowchart: enter details, check the email address, send a confirmation code, confirm, create the account. Show what happens when the code is wrong." },
+  { "id": "sequence-signin", "text": "Draw the sign-in flow between a person, a web app and an identity provider as a sequence diagram." },
+  { "id": "arch-three-tier", "text": "Show the architecture of a small web shop as a diagram: browser, load balancer, two app servers, a cache, a database and a payment service." },
+  { "id": "state-order", "text": "Draw the states an online order goes through, from placed to delivered or cancelled, as a state diagram." },
+  { "id": "er-library", "text": "Draw an entity-relationship diagram for a library: members, books, loans and authors." },
+  { "id": "class-shapes", "text": "Draw a class diagram for a drawing program with a Shape base class and Circle, Rectangle and Group subclasses." },
+  { "id": "gantt-launch", "text": "Draw a Gantt chart for a three-month product launch with design, build, test and release phases." },
+  { "id": "flow-decision", "text": "Make a decision flowchart for choosing between a SQL database, a document store and a key-value store." },
+  { "id": "flow-subgraphs", "text": "Draw a CI/CD pipeline as a flowchart with groups for build, test and deploy, and a database labelled with its name in the deploy group." },
+  { "id": "sequence-checkout", "text": "Draw a checkout sequence diagram with a customer, a shop, a payment provider and a warehouse, including an alternative path when the payment fails and a note over the shop and payment provider." }
+]

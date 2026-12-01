@@ -16,17 +16,18 @@ export function SourceLine({ source, envName }) {
   return <>{(SOURCE_LINE[source] ?? (() => source))(envName)}</>;
 }
 
+// `warn`: the help turns amber (the setting is on and has a catch the help names).
 // `group`: the row's control is several (radios, a set of checkboxes), so there is no one control to label.
 // The label becomes the group's name instead: the caller wraps its controls in an element with
 // aria-labelledby={`${id}-label`}.
-export function SettingRow({ theme, id, label, help, source, envName, canUseServer, onUseServer, group, children }) {
+export function SettingRow({ theme, id, label, help, warn, source, envName, canUseServer, onUseServer, group, children }) {
   const labelClass = `text-xs font-bold ${theme.text}`;
   return (
     <div className="flex flex-col gap-1">
       {group
         ? <span id={`${id}-label`} className={labelClass}>{label}</span>
         : <label htmlFor={id} className={labelClass}>{label}</label>}
-      {help && <p id={`${id}-help`} className={`text-[10px] ${theme.textSecondary}`}>{help}</p>}
+      {help && <p id={`${id}-help`} className={`text-[10px] ${warn ? 'text-amber-600' : theme.textSecondary}`}>{help}</p>}
       {children}
       <div className="flex flex-wrap items-center gap-3 text-[10px]">
         <span id={`${id}-source`} className={theme.textSecondary}>
