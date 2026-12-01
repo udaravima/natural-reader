@@ -173,6 +173,21 @@ def test_reset_forgets_a_half_heard_press_and_a_held_key():
     assert det.push(pcm[1640:2460]) == ["3"]  # ...until a reset, which forgets the key was already given
 
 
+def test_sounding_is_the_key_given_until_its_tones_stop():
+    """`sounding` tells a caller when a press ends (Asterisk sends its 0x03 then), not only when it was heard."""
+    det = DtmfDetector()
+    assert det.sounding is None
+    assert det.push(bytes(2 * 205)) == [] and det.sounding is None   # one quiet block, so blocks stay aligned
+    pcm = dtmf_pcm("6", ms=600)
+    assert det.push(pcm[:410]) == [] and det.sounding is None    # one block: heard, not yet given
+    assert det.push(pcm[410:820]) == ["6"] and det.sounding == "6"
+    assert det.push(pcm[820:]) == [] and det.sounding == "6"     # held: still sounding, no second digit
+    det.push(silence(60))
+    assert det.sounding is None                                  # let go
+    det.push(dtmf_pcm("6", ms=40) + silence(60))                 # too short to be a key: never sounding
+    assert det.sounding is None
+
+
 def test_push_is_cheap_enough_for_every_frame_of_a_call():
     import time
     det = DtmfDetector()

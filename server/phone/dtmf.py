@@ -78,6 +78,12 @@ class DtmfDetector:
         self._run = 0                        # how many blocks in a row it was seen
         self._reported = False               # whether this press already gave its digit
 
+    @property
+    def sounding(self) -> str | None:
+        """The key already given whose press is still heard (not yet let go), or None. A PBX that sends key events
+        too sends one when the key is released, so this is what tells that event's press from a new one."""
+        return self._candidate if self._reported else None
+
     def push(self, pcm: bytes) -> list[str]:
         data = self._tail + pcm
         usable = len(data) // (2 * BLOCK) * (2 * BLOCK)
