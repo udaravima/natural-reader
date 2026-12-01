@@ -2,8 +2,9 @@
 
 A line acts through its own service user (users.kind = 'line'), a reader member of the line's project, so access,
 budgets and the chat engine work unchanged. A call is a phone_calls row plus one chat (the transcript) owned by that
-user. Each writing function runs in its own `conn.transaction()`, which nests as a savepoint when the caller already
-has one (the admin API wraps create/update + save_clips in a single transaction so they are all-or-nothing).
+user, or, on a members-only line, by the caller who keyed in. Each writing function runs in its own
+`conn.transaction()`, which nests as a savepoint when the caller already has one (the admin API wraps create/update
++ save_clips in a single transaction so they are all-or-nothing).
 
 Logs carry ids only, never transcripts or the greeting text."""
 from __future__ import annotations
@@ -387,25 +388,57 @@ async def clips_stamp(conn, line_id: str) -> datetime | None:
     return (await cur.fetchone())[0]
 
 
-async def open_call(conn, line: Line, *, session_id: str, now_ms: int) -> str:
-    """Start a call: its chat (owned by the line's user, titled with the local time, scoped to the line's project),
-    the greeting as the first assistant message, and the phone_calls row. Returns the call id. The chat is written
-    as chat.store.begin_turn writes one, so the first turn can claim it."""
+async def start_call(conn, line: Line) -> str:
+    """A call to a members-only line, as its keypad phase starts: the row alone, on the line's project, with no chat
+    and no caller yet. It is in progress from now (the console's view, the delete-line guard), and a refused call
+    gets its real length. `open_call(call_id=...)` attaches the chat after a match. Returns the call id."""
     async with conn.transaction():
-        zone = await deployment_zone(conn, os.environ)
-        title = "Call " + datetime.fromtimestamp(now_ms / 1000, zone).strftime("%Y-%m-%d %H:%M")
+        cur = await conn.execute("INSERT INTO phone_calls (line_id, project_id) VALUES (%s, %s) RETURNING id",
+                                 (line.id, line.project_id))
+        call_id = str((await cur.fetchone())[0])
+    logger.info("phone call %s started on line %s", call_id, line.id)
+    return call_id
+
+
+async def open_call(conn, line: Line, *, session_id: str, now_ms: int, call_id: str | None = None,
+                    caller_user_id: str | None = None) -> str:
+    """Start a call's chat: the greeting as its first assistant message, scoped to the line's project, marked as a
+    phone call. Returns the call id. The chat is written as chat.store.begin_turn writes one, so the first turn can
+    claim it.
+
+    With no `caller_user_id` (an "anyone" line) the chat is the line's user's, titled with the local time, and the
+    row is written here. With one (a verified caller) the chat is the caller's own, titled `Phone call · <line>`,
+    which stays readable after the line is gone (spec 5.8). `call_id` is the row `start_call` wrote: it gets the
+    chat and the caller, and keeps the project it was started on (written once). LookupError when that row is gone,
+    and nothing is written."""
+    async with conn.transaction():
+        if caller_user_id is None:
+            zone = await deployment_zone(conn, os.environ)
+            title = "Call " + datetime.fromtimestamp(now_ms / 1000, zone).strftime("%Y-%m-%d %H:%M")
+        else:
+            title = f"Phone call · {line.name}"
+        owner = caller_user_id or line.service_user_id
         # title_source 'person': the helper only renames 'default' and 'cut' titles, and this one should stay.
         await conn.execute(
             "INSERT INTO chat_sessions (id, title, title_source, model, pins, user_id, scope_project_id, channel) "
             "VALUES (%s, %s, 'person', %s, %s, %s, %s, 'phone')",
-            (session_id, title, line.model_id, Jsonb([]), line.service_user_id, line.project_id))
+            (session_id, title, line.model_id, Jsonb([]), owner, line.project_id))
         await conn.execute(
             "INSERT INTO chat_messages (id, session_id, role, content, timestamp, status, model) "
             "VALUES (%s, %s, 'assistant', %s, %s, 'complete', %s)",
             (new_message_id("a"), session_id, line.greeting, now_ms, line.model_id))
-        cur = await conn.execute("INSERT INTO phone_calls (line_id, session_id, project_id) VALUES (%s, %s, %s) RETURNING id",
-            (line.id, session_id, line.project_id))
-        call_id = str((await cur.fetchone())[0])
+        if call_id is None:
+            cur = await conn.execute(
+                "INSERT INTO phone_calls (line_id, session_id, project_id, caller_user_id) VALUES (%s, %s, %s, %s) "
+                "RETURNING id", (line.id, session_id, line.project_id, caller_user_id))
+        else:
+            cur = await conn.execute(
+                "UPDATE phone_calls SET session_id = %s, caller_user_id = %s WHERE id = %s RETURNING id",
+                (session_id, caller_user_id, call_id))
+        row = await cur.fetchone()
+        if row is None:
+            raise LookupError(f"no phone call {call_id}")    # rolls the chat back with it
+        call_id = str(row[0])
     logger.info("phone call %s opened on line %s", call_id, line.id)
     return call_id
 

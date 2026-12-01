@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
     Trash2, RefreshCw, MessageSquare, Bot,
-    Plus, Pencil, ChevronDown, ChevronRight, ScrollText, Check, X, Folder, Sparkles,
+    Plus, Pencil, ChevronDown, ChevronRight, ScrollText, Check, X, Folder, Sparkles, Phone,
 } from 'lucide-react';
 import { modelOptions } from '../lib/modelIds';
 import { SearchableSelect } from './SearchableList';
@@ -197,6 +197,11 @@ export default function ChatSidebar({
                                                         title={`${s.messageCount} message${s.messageCount === 1 ? '' : 's'} · ${new Date(s.updatedAt).toLocaleString()}`}
                                                     >
                                                         <p className={`font-medium truncate ${ROW_TITLE} ${isActive ? theme.text : theme.textSecondary}`}>
+                                                            {s.channel === 'phone' && (
+                                                                // A phone call (a verified caller's own chat).
+                                                                <Phone size={10} role="img" aria-label="Phone call"
+                                                                    className="inline-block mr-1 align-[-1px]" />
+                                                            )}
                                                             {s.title || 'Untitled'}
                                                         </p>
                                                         <p className={`text-[9px] ${theme.textMuted}`}>

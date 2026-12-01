@@ -27,7 +27,7 @@ from server.auth.users import SEED_ADMIN_ID
 from server.chat import context as chat_context
 from server.llm import router as llm_router
 from server.llm.types import Finish, TextDelta, Usage
-from server.phone import audiosocket, service, store, vad, voice
+from server.phone import audiosocket, service, store, vad, verify, voice
 from server.phone.call import CallDeps, CallOutcome
 from server.phone.config import PhoneConfig
 from server.phone.media import Audio, HungUp
@@ -63,21 +63,33 @@ def clip_rows() -> list[Clip]:
     return rows + [Clip("filler", n, "filler", voice.voice_key(VOICE), tone(7 + n), at) for n in (0, 1)]
 
 
+# The keypad phase's clips (a members-only line), with tones of their own, as test_phone_keypad.py has them.
+KEYPAD_TONES = {"ask_id": 21, "ask_pin": 22, "not_matched": 23, "verified": 24}
+
+
+def keypad_rows() -> list[Clip]:
+    at = datetime(2026, 11, 21, 9, 0, tzinfo=timezone.utc)
+    return [Clip(kind, 0, kind, voice.voice_key(VOICE), tone(value), at) for kind, value in KEYPAD_TONES.items()]
+
+
 # --- the database: a scratch one for this module (server/tests/phone_fixtures.py), reached through a real pool ---
 
 
-async def make_line(pool, *, enabled=True, max_calls=2, daily_tokens=None, clips=True):
-    """A line on a project of its own, owned by a person of its own (the module shares one database)."""
+async def make_line(pool, *, enabled=True, max_calls=2, daily_tokens=None, clips=True, access="anyone",
+                    keypad=False):
+    """A line on a project of its own, owned by a person of its own (the module shares one database). `access`:
+    who may call it, 'anyone' or 'verified'. `keypad`: the keypad phase's clips are recorded too (a line switched to
+    "verified users only" through the API has them)."""
     async with pool.connection() as conn:
         owner = await _user(conn, f"owner-{secrets.token_hex(4)}")
         project = await seed.make_project(conn, owner)
         line = await store.create_line(conn, _p(owner), name="Front desk", profile_id=None, project_id=project,
                                        model_id="ollama:test-model", voice=VOICE, greeting=GREETING,
-                                       max_calls=max_calls, daily_tokens=daily_tokens)
+                                       max_calls=max_calls, daily_tokens=daily_tokens, access=access)
         if enabled:
             line = await store.update_line(conn, _p(owner), line.id, enabled=True)
         if clips:
-            await store.save_clips(conn, line.id, clip_rows())
+            await store.save_clips(conn, line.id, clip_rows() + (keypad_rows() if keypad else []))
     return line
 
 
@@ -1174,6 +1186,35 @@ async def test_a_failed_warm_is_logged_and_the_listener_stays_on(pool, monkeypat
         await until(lambda: any("warm" in r.getMessage() and r.levelno == logging.WARNING for r in caplog.records),
                     timeout=5)
         assert svc.status()["listening"] is True
+    finally:
+        await svc.stop()
+
+
+async def test_start_warms_the_pin_check_and_a_failed_warm_keeps_the_listener_on(pool, monkeypatch, caplog):
+    # Task 10 (R43): the dummy PIN hash is built before the first call, so no caller's check pays for it. A warm-up
+    # that fails is logged, and the listener stays on: every check builds the dummy anyway.
+    monkeypatch.setattr(vad, "_session", lambda: None)
+    warmed = []
+
+    async def warm():
+        warmed.append(True)
+    monkeypatch.setattr(verify, "warm", warm)
+    svc = service.PhoneService(LISTENING)
+    await svc.start()
+    try:
+        assert warmed == [True] and svc.status()["listening"] is True
+    finally:
+        await svc.stop()
+
+    async def broken():
+        raise RuntimeError("no memory for scrypt")
+    monkeypatch.setattr(verify, "warm", broken)
+    svc = service.PhoneService(LISTENING)
+    await svc.start()
+    try:
+        assert svc.status()["listening"] is True
+        [logged] = [r for r in caplog.records if "PIN" in r.getMessage() and r.levelno == logging.WARNING]
+        assert "RuntimeError" in logged.getMessage()
     finally:
         await svc.stop()
 

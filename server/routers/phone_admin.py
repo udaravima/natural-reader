@@ -270,20 +270,24 @@ def _snippet(line_id: str, listener: dict, extension: str | None) -> str | None:
 
 # ---------- a line as the console sees it ----------
 
-async def _closed_reason(conn, ln: Line, has_access: bool, models: model_settings.ModelsSettings, router,
-                         deployment_budget: int | None) -> str | None:
+async def _closed_reason(conn, ln: Line, has_access: bool, clip_kinds: set[str],
+                         models: model_settings.ModelsSettings, router, deployment_budget: int | None) -> str | None:
     """Why the gate turns this line's callers away, or None when it answers (final fix F19): the gate's own offline
     checks in its own order (service.py steps 2 to 4), so the list and a call agree. `off`, `no_project`,
-    `no_access`, `budget` or `model`. The provider's own model list is never asked here (it needs the network): a
-    model the provider dropped shows only at the next call. `router` None: it hasn't started, so the model isn't
-    judged."""
+    `no_access`, `clips` (a "verified users only" line missing a keypad clip), `budget` (an "anyone" line's own; on a
+    verified line each caller's applies) or `model`. The provider's own model list is never asked here (it needs the
+    network): a model the provider dropped shows only at the next call. `router` None: it hasn't started, so the
+    model isn't judged."""
     if not ln.enabled:
         return "off"
     if ln.project_id is None:
         return "no_project"
     if not has_access:
         return "no_access"
-    if await inference_budget.over_budget(conn, ln.service_user_id, deployment_budget):
+    if ln.access == "verified":
+        if not set(clips.VERIFIED_KINDS) <= clip_kinds:
+            return "clips"
+    elif await inference_budget.over_budget(conn, ln.service_user_id, deployment_budget):
         return "budget"
     if router is not None and not model_settings.model_offered(models, ln.model_id, router):
         return "model"
@@ -291,8 +295,8 @@ async def _closed_reason(conn, ln: Line, has_access: bool, models: model_setting
 
 
 async def line_views(conn, lines: list[Line]) -> list[dict]:
-    """The line JSON for each line, from eight reads whatever their number, plus the budget reads of the lines that are
-    on and can reach their project."""
+    """The line JSON for each line, from nine reads whatever their number, plus the budget reads of the "anyone" lines
+    that are on and can reach their project."""
     if not lines:
         return []
     ids = [ln.id for ln in lines]
@@ -318,6 +322,10 @@ async def line_views(conn, lines: list[Line]) -> list[dict]:
         "SELECT l.id::text FROM phone_lines l JOIN project_members m "
         "ON m.project_id = l.project_id AND m.user_id = l.service_user_id WHERE l.id = ANY(%s::uuid[])", (ids,))
     access = {row[0] for row in await cur.fetchall()}
+    # the clips each line has recorded: a verified line missing a keypad clip is closed at the gate
+    cur = await conn.execute("SELECT line_id::text, array_agg(DISTINCT kind) FROM phone_line_clips "
+                             "WHERE line_id = ANY(%s::uuid[]) GROUP BY line_id", (ids,))
+    clip_kinds = {lid: set(kinds) for lid, kinds in await cur.fetchall()}
     attacher_ids = [ln.attached_by for ln in lines if ln.attached_by]
     cur = await conn.execute(f"SELECT {people.person_cols('u')} FROM users u WHERE u.id = ANY(%s::uuid[])",
                              (attacher_ids,))
@@ -347,7 +355,8 @@ async def line_views(conn, lines: list[Line]) -> list[dict]:
             "projectAccess": (ln.id in access) if ln.project_id else None,  # is the line's user still a member
             "attachedBy": attachers.get(ln.attached_by), "attachedAt": ln.attached_at,
             "managers": managers[ln.id],
-            "closedReason": await _closed_reason(conn, ln, ln.id in access, models, llm, deployment_budget),
+            "closedReason": await _closed_reason(conn, ln, ln.id in access, clip_kinds.get(ln.id, set()), models,
+                                                 llm, deployment_budget),
             "snippet": _snippet(ln.id, listener, ln.extension),
         })
     return out

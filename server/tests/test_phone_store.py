@@ -486,6 +486,49 @@ async def test_deleting_a_line_keeps_a_verified_callers_chat(db_conn, world):
     assert await _count(db_conn, "SELECT count(*) FROM phone_calls") == 0
 
 
+# --- a verified call's row and chat (Task 10) ---
+
+async def test_start_call_writes_the_row_only(db_conn, world):
+    # At keypad start: the row, on the line's project, in progress, with no chat and no caller yet.
+    line = await _line(db_conn, world, access="verified")
+    call_id = await store.start_call(db_conn, line)
+    call = await store.get_call(db_conn, call_id)
+    assert (call["session_id"], call["caller_user_id"], call["ended_at"], call["end_reason"], call["turns"]) == (
+        None, None, None, None, 0)
+    assert call["project_id"] == world["project"] and call["in_progress"] is True
+    assert await store.live_call_exists(db_conn, line_id=line.id)        # the delete-line guard sees it
+    assert await _count(db_conn, "SELECT count(*) FROM chat_sessions") == 0
+
+
+async def test_open_call_for_a_verified_caller_makes_the_chat_theirs(db_conn, world):
+    line = await _line(db_conn, world, access="verified")
+    caller = await _user(db_conn, "caller")
+    call_id = await store.start_call(db_conn, line)
+    assert await store.open_call(db_conn, line, session_id="vc", now_ms=1_700_000_000_000, call_id=call_id,
+                                 caller_user_id=caller) == call_id
+    cur = await db_conn.execute("SELECT user_id::text, title, title_source, channel, scope_project_id::text, model, "
+                                "active_turn_id FROM chat_sessions WHERE id = 'vc'")
+    assert await cur.fetchone() == (caller, "Phone call · Front desk", "person", "phone", world["project"], "m1",
+                                    None)
+    cur = await db_conn.execute("SELECT role, content, status FROM chat_messages WHERE session_id = 'vc'")
+    assert await cur.fetchall() == [("assistant", GREETING, "complete")]          # the greeting is its first message
+    call = await store.get_call(db_conn, call_id)
+    assert (call["session_id"], call["caller_user_id"], call["project_id"]) == ("vc", caller, world["project"])
+    assert call["messages"] == []                                   # the words are the caller's (spec 5.6)
+    assert await _count(db_conn, "SELECT count(*) FROM phone_calls") == 1        # the same row, not a second one
+
+
+async def test_open_call_on_a_row_that_is_gone_leaves_no_chat(db_conn, world):
+    # The row went (its line was deleted) while the caller keyed in: nothing is written, so no chat is left behind.
+    line = await _line(db_conn, world, access="verified")
+    caller = await _user(db_conn, "caller")
+    with pytest.raises(LookupError):
+        async with db_conn.transaction():
+            await store.open_call(db_conn, line, session_id="lost", now_ms=1,
+                                  call_id="00000000-0000-4000-8000-000000000000", caller_user_id=caller)
+    assert await _count(db_conn, "SELECT count(*) FROM chat_sessions WHERE id = 'lost'") == 0
+
+
 async def test_restore_access_on_a_detached_line_refuses_and_stays_detached(db_conn, world):
     line = await _line(db_conn, world)
     await store.detach(db_conn, world["owner"], line.id)
