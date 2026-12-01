@@ -1,0 +1,32 @@
+[
+ {
+  "ord": 0,
+  "page": 1,
+  "chunk_type": "block",
+  "text": "Deploys run nightly and finish before the morning shift starts."
+ },
+ {
+  "ord": 1,
+  "page": 1,
+  "chunk_type": "block",
+  "text": "The schedule is fixed. Changes need a ticket."
+ },
+ {
+  "ord": 2,
+  "page": 1,
+  "chunk_type": "block",
+  "text": "[!WARNING] Back up the database first. A failed migration cannot be undone."
+ },
+ {
+  "ord": 3,
+  "page": 1,
+  "chunk_type": "block",
+  "text": "[!NOTE] Staging is rebuilt every Friday."
+ },
+ {
+  "ord": 4,
+  "page": 1,
+  "chunk_type": "block",
+  "text": "A plain quote stays a plain quote. It has no title."
+ }
+]

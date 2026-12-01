@@ -3,6 +3,7 @@ import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { toString as mdastToString } from 'mdast-util-to-string';
 import { SENTENCES_PER_TEXT_PAGE } from '../constants';
+import { detectCallout } from './callouts';
 
 // Shared sentence segmentation: same rule for PDF and .txt so the TTS engine
 // receives a consistent textItems shape regardless of source.
@@ -95,7 +96,19 @@ export const segmentMarkdown = (rawText) => {
         const isCode = node.type === 'code';
         const plain = isCode ? '' : mdastToString(node);
         const layoutSize = isCode ? 0 : splitSentences(plain).length;
-        blocks.push({ raw, plain, sentences: spokenSentences(node), layoutSize, type: node.type });
+        const sentences = spokenSentences(node);
+        // A callout is read with its title ("Warning: ..."), in place of the marker. Only the spoken sentence
+        // changes: `plain` (what chunks are built from) keeps the marker, and pages pack by `layoutSize`, so
+        // pages and chunks do not move.
+        const callout = node.type === 'blockquote' ? detectCallout(node) : null;
+        if (callout && sentences.length > 0) {
+            // Not twice: text that already opens with its title and a colon ("Warning: ...", "**Note:** ...")
+            // says it itself. Same rule in markdownToSpeech and server/phone/sentences.py.
+            const rest = sentences[0].replace(/^\[![a-z]+\]\s*/i, '');
+            const said = rest.slice(0, callout.title.length + 1).toLowerCase() === `${callout.title.toLowerCase()}:`;
+            sentences[0] = said ? rest : `${callout.title}: ${rest}`;
+        }
+        blocks.push({ raw, plain, sentences, layoutSize, type: node.type });
     }
     return blocks;
 };

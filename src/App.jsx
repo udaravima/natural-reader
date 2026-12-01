@@ -19,6 +19,7 @@ import { migrateModelId } from './lib/modelIds';
 // Constants
 import { INFERENCE_DEFAULTS, resolveForModel, patchForModel, migrateLegacyThinking, forgetKnob } from './hooks/inference';
 import { useDeploymentDefaults } from './hooks/useDeploymentDefaults';
+import { useDiagramSettings } from './hooks/useDiagramSettings';
 
 // Utils
 import { apiFetch } from './utils/apiFetch';
@@ -119,6 +120,8 @@ export default function App() {
     active: auth.state === 'active', apiHost, apiPort,
     onResetThink: () => setInferenceByModel((m) => forgetKnob(m, 'think')),
   });
+  // How diagrams draw their labels (Admin -> Deployment); the diagrams read it from the renderer.
+  useDiagramSettings(apiHost, apiPort, auth.state === 'active');
   const [playbackSpeed, setPlaybackSpeed] = usePersistedState('playbackSpeed', deploymentDefaults.playbackSpeed);
   const [selectedVoice, setSelectedVoice] = usePersistedState('selectedVoice', deploymentDefaults.selectedVoice);
   const [requestTimeout, setRequestTimeout] = usePersistedState('requestTimeout', 15);

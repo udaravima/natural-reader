@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import MarkdownReader from './MarkdownReader';
 import { apiFetch } from '../utils/apiFetch';
 
@@ -25,6 +25,8 @@ describe('MarkdownReader page sync', () => {
     render(<MarkdownReader theme={theme} darkMode={false} apiHost="" apiPort="" docId="abc" currentPage={1}
       setCurrentPage={setCurrentPage} scale={1} />);
     const two = (await screen.findByText('Two')).closest('[data-md-page]');
+    // findByText resolves when the text is on screen, which can be before React runs the effect that builds the observer.
+    await waitFor(() => expect(observers.length).toBeGreaterThan(0));
     const observer = observers.at(-1);
     // The band is a tenth of the window high, so a page taller than ten bands never has a tenth of itself in
     // it: any overlap must count, or scrolling a long page never turns the page.
