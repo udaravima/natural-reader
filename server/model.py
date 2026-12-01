@@ -5,6 +5,7 @@ import os
 import onnxruntime as ort
 from kokoro_onnx import Kokoro
 
+from .tts_lanes import tts_lanes
 from .tts_threads import tts_threads
 
 # --- KOKORO SETUP ---
@@ -136,3 +137,12 @@ kokoro = Kokoro.from_session(session, VOICES_PATH)
 # Log which provider is actually being used
 actual_provider = session.get_providers()[0] if session.get_providers() else "Unknown"
 print(f"\n🎙️ Kokoro loaded successfully using: {actual_provider}\n")
+
+# Lanes (TTS_LANES, default 1): each extra lane is its own session (about 370 MB), so that many renders run at once.
+# `kokoro` stays lane 1, for what only reads it (the voice list, the health check); renders go through the lanes.
+LANES = tts_lanes(threads=tts_threads())
+engines = [kokoro] + [Kokoro.from_session(create_session_with_fallback(MODEL_PATH, providers), VOICES_PATH)
+                      for _ in range(LANES - 1)]
+# Each lane's provider: a later lane can fall back to another provider (a GPU out of memory), leaving a mixed pool.
+_lane_providers = [(e.sess.get_providers() or ["Unknown"])[0] for e in engines]
+print(f"Kokoro lanes: {LANES} x {tts_threads()} threads ({os.cpu_count()} CPUs here), providers {_lane_providers}")

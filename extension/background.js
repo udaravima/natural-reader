@@ -1,6 +1,6 @@
 import { synthesizeBase64 } from './shared/api.js';
 import { getSettings, getToken } from './shared/settings.js';
-import { splitSentences, chunkSentences, extractSelectionOrPage } from './shared/text.js';
+import { splitSentences, chunkForReading, extractSelectionOrPage } from './shared/text.js';
 
 const MENU_SELECTION = 'read-aloud-selection';
 const MENU_PAGE = 'read-aloud-page';
@@ -25,7 +25,9 @@ async function startRead(tabId, mode) {
         await chrome.tabs.sendMessage(tabId, { type: 'read-aloud:notice', text: 'Read Aloud: nothing to read' });
         return;
     }
-    const chunks = mode === 'selection' ? [sentences] : chunkSentences(sentences, 30);
+    // A selection is chunked like a page: one request for a long selection kept the reader and phone calls
+    // waiting for all of it, and the first sound waited for the last sentence.
+    const chunks = chunkForReading(sentences);
     const sid = crypto.randomUUID();
     await chrome.storage.session.set({ [SESSION_PREFIX + sid]: { chunks } });
     await chrome.tabs.sendMessage(tabId, { type: 'read-aloud:open', sid });
