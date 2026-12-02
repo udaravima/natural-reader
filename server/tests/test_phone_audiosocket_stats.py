@@ -2,6 +2,7 @@
 unknown kind, and one warning when the audio runs at half the expected rate. Ids, counts, sizes and levels only."""
 import asyncio
 import logging
+import re
 import struct
 from types import SimpleNamespace
 
@@ -65,12 +66,33 @@ async def test_end_of_call_stats_line(caplog, clock):
     (rec,) = lines(caplog, "inbound")
     msg = rec.getMessage()
     assert rec.levelno == logging.INFO
-    assert "0x03=2" in msg and "0x10=3" in msg
-    assert "bytes=802" in msg                           # 320 + 320 + 160 audio, 1 + 1 for the digits
+    assert "0x10=3" in msg and "0x03" not in msg        # keys are never counted: a count is a PIN's length
+    assert "keys=yes" in msg                            # only whether any came
+    assert "bytes=800" in msg                           # 320 + 320 + 160: audio only, so bytes mod 320 says nothing
     assert "audio_bytes_per_s=160" in msg               # 800 audio bytes over 5 s
     assert "sizes=160,320" in msg
     assert "peak=3000" in msg
     assert "seconds=5.0" in msg
+
+
+def inbound(caplog) -> str:
+    """The call's statistics line without the two fields the test's clock moves with each frame."""
+    (rec,) = lines(caplog, "inbound frames")
+    return re.sub(r" (seconds|audio_bytes_per_s)=\S+", "", rec.getMessage())
+
+
+async def test_the_stats_line_is_the_same_however_many_keys_were_pressed(caplog, clock):
+    # A verified try is 6 + 1 + the PIN's length + 1 keys: no field may move with how many keys came. Only the clock
+    # fields differ, because run_call moves the clock once per frame.
+    caplog.set_level(logging.INFO, logger="server.phone.audiosocket")
+    audio = [encode(0x10, pcm(1200)), encode(0x10, pcm(-3000)), encode(0x10, pcm(50, n=80))]
+    seen = []
+    for keys in ("56", "123456789"):
+        caplog.clear()
+        await run_call(audio + [encode(0x03, k.encode()) for k in keys], clock, tick=1.0)
+        seen.append(inbound(caplog))
+    assert seen[0] == seen[1]
+    assert "keys=yes" in seen[0] and "bytes=800" in seen[0]
 
 
 async def test_unknown_kind_is_logged_once_per_kind(caplog):
@@ -125,7 +147,8 @@ async def test_app_hang_up_without_reading_logs_stats_once(caplog, clock):
 async def test_caller_hang_up_logs_stats_once(caplog, clock):
     caplog.set_level(logging.INFO, logger="server.phone.audiosocket")
     await run_call([encode(0x10, b"\x01" * 320)], clock, tick=0.02)
-    assert len(stats(caplog)) == 1
+    (rec,) = stats(caplog)
+    assert "keys=no" in rec.getMessage()
 
 
 HALF = encode(0x10, b"\x01" * 160)      # 8,000 B/s at 20 ms

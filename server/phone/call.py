@@ -272,6 +272,7 @@ class CallSession:
         self._started_at = started_at
         self._key = f"phone:{session_id}"     # the recognizer's one-at-a-time guard: per call, never per line
         self._pacer = Pacer(self._send, deps.clock, deps.sleep)
+        self._pacer_task: asyncio.Task | None = None   # the pacer's run, once run() has started it
         self._inbox: asyncio.Queue = asyncio.Queue()
         self._tasks: set[asyncio.Task] = set()
         self._t0 = 0.0
@@ -304,7 +305,7 @@ class CallSession:
         kind, words = self._opening
         self._said = _Said([words])
         self._play_clip(kind)
-        pacer = self._spawn(self._pacer.run(), self._pacer_stopped)
+        pacer = self._pacer_task = self._spawn(self._pacer.run(), self._pacer_stopped)
         self._spawn(self._receive(), self._receiver_stopped)
         self._spawn(self._limit())
         self._idle_if_quiet()                 # without an opening clip, the idle clock starts now
@@ -318,6 +319,16 @@ class CallSession:
         logger.info("phone call line=%s session=%s ended reason=%s turns=%d seconds=%.1f", self._line.id,
                     self._session_id, reason, self._turns, self._deps.clock() - self._t0)
         return CallOutcome(reason, self._turns, self._stats)
+
+    async def quiet(self) -> None:
+        """Stop the call's pacer and wait until it has stopped. stop()'s hang-up runs it before the 0x00, which the
+        adapter then drains, so no frame of this call follows it (R9.6). The call itself ends with the hang-up.
+        Safe before run() and twice."""
+        task = self._pacer_task
+        if task is None or task.done():
+            return
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)    # `_pacer_stopped` ignores a cancel
 
     # --- the conversation ---
 

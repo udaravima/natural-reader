@@ -111,6 +111,18 @@ describe('PhoneTab', () => {
     expect(state.sent[0]).toMatchObject({ method: 'PUT', body: { projectId: PROJECT.id, profileId: P_OFF, access: 'anyone' } });
   });
 
+  it('gives the line its access back with its stored values, never the unsaved form', async () => {
+    const { state } = mount([onThis({ access: 'verified', projectAccess: false, profile: { id: P_ON, name: 'The Librarian', enabled: true },
+      can: can({ changeAttachment: true }) })]);
+    expect(await screen.findByText("Front desk can't read this project any more.")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Anyone'));
+    fireEvent.change(screen.getByLabelText('Answers as'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Give access again' }));
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+    expect(state.sent[0]).toMatchObject({ method: 'PUT', path: `/v1/phone/lines/${L1}/attachment` });
+    expect(state.sent[0].body).toEqual({ projectId: PROJECT.id, profileId: P_ON, access: 'verified' });
+  });
+
   it('says how to get a line when none is free', async () => {
     mount([line({ can: can({ manage: true }) })]);
     expect(await screen.findByText("You don't manage a free line. An admin can make you a line's manager.")).toBeTruthy();

@@ -50,7 +50,8 @@ function AttachedLine({ theme, line, project, profiles, busy, run, api }) {
         <p className="flex flex-wrap items-center gap-2 text-[11px] text-amber-500">
           {`${line.name} can't read this project any more.`}
           {can.changeAttachment && (
-            <button onClick={() => run(() => api.attach(line.id, body(value)), 'Gave the line its access again.')} disabled={busy}
+            // The stored values, never the form's: an unsaved "Anyone" must not go out with an access restore.
+            <button onClick={() => run(() => api.attach(line.id, body({ access: line.access, profileId: line.profile?.id ?? '' })), 'Gave the line its access again.')} disabled={busy}
               className="underline">Give access again</button>
           )}
         </p>
