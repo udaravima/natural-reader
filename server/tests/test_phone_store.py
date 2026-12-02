@@ -529,6 +529,19 @@ async def test_open_call_on_a_row_that_is_gone_leaves_no_chat(db_conn, world):
     assert await _count(db_conn, "SELECT count(*) FROM chat_sessions WHERE id = 'lost'") == 0
 
 
+async def test_open_call_on_a_verified_row_with_no_caller_writes_nothing(db_conn, world):
+    # A verified call's chat is its caller's. With no caller it is refused before any write: never the line's own
+    # user's chat, which the call would then run (and be charged) as.
+    line = await _line(db_conn, world, access="verified")
+    call_id = await store.start_call(db_conn, line)
+    with pytest.raises(ValueError):
+        async with db_conn.transaction():
+            await store.open_call(db_conn, line, session_id="no-one", now_ms=1, call_id=call_id, caller_user_id=None)
+    assert await _count(db_conn, "SELECT count(*) FROM chat_sessions") == 0
+    call = await store.get_call(db_conn, call_id)
+    assert (call["session_id"], call["caller_user_id"]) == (None, None)
+
+
 async def test_restore_access_on_a_detached_line_refuses_and_stays_detached(db_conn, world):
     line = await _line(db_conn, world)
     await store.detach(db_conn, world["owner"], line.id)

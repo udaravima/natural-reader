@@ -243,6 +243,9 @@ def sessions(monkeypatch):
             await self.media.hang_up()
             return CallOutcome("caller", 0, [])
 
+        async def quiet(self) -> None:
+            """CallSession's: stop() runs it before its hang-up. This one sends nothing: no pacer to stop."""
+
     monkeypatch.setattr(service, "CallSession", FakeSession)
     return made
 
@@ -1108,6 +1111,9 @@ async def test_a_call_still_at_the_gate_when_the_app_stops_is_hung_up_not_refuse
             await asyncio.sleep(0.5)                # the last turn's save
             ended.set()
             return CallOutcome("caller", 0, [])
+
+        async def quiet(self) -> None:
+            """CallSession's: stop() runs it before its hang-up. This one sends nothing."""
     monkeypatch.setattr(service, "CallSession", SlowToEnd)
     real_get_line, at_gate, release = store.get_line, asyncio.Event(), asyncio.Event()
     reads = 0

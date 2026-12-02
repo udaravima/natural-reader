@@ -166,7 +166,8 @@ class _Live:
     keep_alive: asyncio.Task | None = None   # silence while the call is checked and opened
     # When the call connected, on the loop's clock: a verified call's keypad phase and conversation count from it.
     connected_at: float = field(default_factory=lambda: asyncio.get_running_loop().time())
-    # Stops another sender of the call's (the keypad phase's pacer, while it runs): a hang-up runs it first.
+    # Stops another sender of the call's (the keypad phase's pacer or the conversation's, while it runs): a hang-up
+    # runs it first.
     stop_senders: Callable[[], Awaitable[None]] | None = None
 
     def start_keep_alive(self) -> None:
@@ -772,14 +773,25 @@ class PhoneService:
             call_id = await asyncio.wait_for(self._open_call(line, session_id), GATE_S)
         except Exception as exc:
             logger.warning("phone line %s: the call couldn't be opened (%s)", line.id, type(exc).__name__)
+            if live.shutdown:
+                return                           # stop() hung up meanwhile; there is no row to close
             await self._say_and_hang_up(live, self._first(gate.clips, "busy"))
             return
+        await live.quiet()                       # the session's own pacer takes over from the keep-alive
+        if live.shutdown:
+            await self._close(call_id, "shutdown")          # stop() hung up while the chat was written
+            return
+        # No await from the check above until run() has started its pacer: stop() either found the shutdown there,
+        # or its hang-up stops that pacer first (stop_senders).
         try:
-            await live.quiet()                   # the session's own pacer takes over from the keep-alive
-            outcome = await CallSession(media, line, gate.clips, session_id, self._deps(line, gate)).run()
+            session = CallSession(media, line, gate.clips, session_id, self._deps(line, gate))
+            live.stop_senders = session.quiet
+            outcome = await session.run()
         except Exception:
             logger.exception("phone call %s: the call session failed", call_id)
             outcome = CallOutcome("error", 0, [])
+        finally:
+            live.stop_senders = None
         await self._close(call_id, "shutdown" if live.shutdown else outcome.end_reason, outcome.turns, outcome.stats)
 
     async def _verified_call(self, media: CallMedia, live: _Live, gate: _Gate, session_id: str) -> None:
@@ -789,7 +801,7 @@ class PhoneService:
         writes the caller's own chat onto the row while the keypad's pacer still sends, then that pacer stops and the
         conversation runs as the caller, counted from the call's connect; a chat that can't be written is `busy` and
         an `error` row. Never two pacers at once (R35), and nothing after the 0x00: stop()'s hang-up stops the
-        keypad's pacer as it stops the keep-alive."""
+        keypad's pacer, or the conversation's, as it stops the keep-alive."""
         line = gate.line
         try:
             call_id = await asyncio.wait_for(self._start_call(line), GATE_S)
@@ -818,25 +830,37 @@ class PhoneService:
                 await self._hang_up(live)
                 await self._close(call_id, "shutdown" if live.shutdown else result.outcome)
                 return
+            if not result.user_id:
+                # Fails closed (R45): never a chat, a turn or a budget of the line's own user on a verified line.
+                logger.error("phone call %s: a verified result named no one; refused", call_id)
+                await pad.quiet()          # before `busy`'s own pacer starts (R35)
+                await self._say_and_hang_up(live, self._first(gate.clips, "busy"))
+                await self._close(call_id, "error")
+                return
             try:
                 await asyncio.wait_for(self._open_call(line, session_id, call_id=call_id,
                                                        caller_user_id=result.user_id), GATE_S)
             except Exception as exc:
                 logger.warning("phone call %s: the caller's chat couldn't be opened (%s)", call_id,
                                type(exc).__name__)
+                if live.shutdown:
+                    await self._close(call_id, "shutdown")  # stop() hung up while the chat was written
+                    return
                 await pad.quiet()          # before `busy`'s own pacer starts (R35)
                 await self._say_and_hang_up(live, self._first(gate.clips, "busy"))
                 await self._close(call_id, "error")
                 return
             await pad.quiet()              # the conversation's own pacer takes over
-            live.stop_senders = None
             if live.shutdown:
                 await self._close(call_id, "shutdown")      # stop() hung up while the chat was written
                 return
+            # No await from the check above until run() has started its pacer: stop() either found the shutdown
+            # there, or its hang-up stops that pacer first (stop_senders).
             try:
-                outcome = await CallSession(shared, line, gate.clips, session_id, self._deps(line, gate),
-                                            user_id=result.user_id, opening=VERIFIED_OPENING,
-                                            started_at=live.connected_at).run()
+                session = CallSession(shared, line, gate.clips, session_id, self._deps(line, gate),
+                                      user_id=result.user_id, opening=VERIFIED_OPENING, started_at=live.connected_at)
+                live.stop_senders = session.quiet
+                outcome = await session.run()
             except Exception:
                 logger.exception("phone call %s: the call session failed", call_id)
                 outcome = CallOutcome("error", 0, [])

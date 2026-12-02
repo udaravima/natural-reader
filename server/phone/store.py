@@ -410,14 +410,18 @@ async def open_call(conn, line: Line, *, session_id: str, now_ms: int, call_id: 
     row is written here. With one (a verified caller) the chat is the caller's own, titled `Phone call · <line>`,
     which stays readable after the line is gone (spec 5.8). `call_id` is the row `start_call` wrote: it gets the
     chat and the caller, and keeps the project it was started on (written once). LookupError when that row is gone,
-    and nothing is written."""
+    and nothing is written. ValueError, before any write, for a `call_id` with no `caller_user_id`: a verified call
+    is never given to the line's own user."""
+    if call_id is not None and caller_user_id is None:
+        raise ValueError("a verified call's chat needs its caller")
     async with conn.transaction():
         if caller_user_id is None:
             zone = await deployment_zone(conn, os.environ)
             title = "Call " + datetime.fromtimestamp(now_ms / 1000, zone).strftime("%Y-%m-%d %H:%M")
+            owner = line.service_user_id
         else:
             title = f"Phone call · {line.name}"
-        owner = caller_user_id or line.service_user_id
+            owner = caller_user_id
         # title_source 'person': the helper only renames 'default' and 'cut' titles, and this one should stay.
         await conn.execute(
             "INSERT INTO chat_sessions (id, title, title_source, model, pins, user_id, scope_project_id, channel) "

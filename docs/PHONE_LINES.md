@@ -156,9 +156,13 @@ its logs as holding PINs.**
   the PBX answered, and Whisper heard the 8 kHz line well enough to write the greeting
   down word for word. The first call waited 29.5 s for its first answer, mostly the
   model reading its prompt for the first time; that is now done while the welcome
-  plays ([A call's first answer](#a-calls-first-answer)). Keys were seen both as
-  `0x03` events from a softphone and as tones from an analog handset. Measure the
-  first sound on yours: the transcript shows each turn's timings beside its words.
+  plays ([A call's first answer](#a-calls-first-answer)). A softphone's keys arrived
+  as key events (`0x03`) on real calls, through both the `AudioSocket()` application
+  and `Dial(AudioSocket/...)`. An analog handset's keys reach the app only as tones in
+  the audio, and the app's tone detector hasn't heard a real handset yet. No
+  members-only sign-in has been tried on a real line yet; that is to be done before
+  release. Measure the first sound on yours: the transcript shows each turn's timings
+  beside its words.
 
 ## Setting one up
 
@@ -640,19 +644,22 @@ the call's record. It is skipped unless `PHONE_E2E_MODEL` names a model (for exa
 ## Troubleshooting
 
 **A line's log has one audio-statistics line per call.** It reads like `audiosocket <peer>
-line <id>: inbound frames <counts by kind> bytes=… audio_bytes_per_s=… sizes=… peak=… seconds=…`:
-how many frames of each kind arrived, the audio's bytes a second (16,000 is right for 8 kHz
-16-bit mono), the sizes seen and the loudest sample. Read it first for any audio problem.
-It carries no words and no keys. A **warning once per call** says `inbound audio runs at
+line <id>: inbound frames <counts by kind> keys=yes|no bytes=… audio_bytes_per_s=… sizes=… peak=… seconds=…`:
+how many frames of each kind arrived, whether any key events came, the bytes that arrived
+and the audio's bytes a second (16,000 is right for 8 kHz 16-bit mono), the sizes seen and
+the loudest sample. Read it first for any audio problem. It carries no words and no keys:
+key events are left out of the counts and the bytes, and `keys=` says only whether any
+came, since their number would give away a PIN's length. A **warning once per call** says `inbound audio runs at
 about N B/s, not 16000: the phone's codec ...`: audio is arriving at about half rate. That
 is the signature of a missing `/c(slin)` on a `Dial(AudioSocket/...)` line
 ([The Asterisk side](#the-asterisk-side)). A warning for an unknown frame kind is logged once per
 kind, per call. With a peak near 0 the PBX is sending silence.
 
-**On a verified line, the keys don't seem to arrive.** The log's frame counts tell you
-which source your PBX uses: kind `0x03` frames appear among the counts for a softphone's
-events; an analog handset's keys appear only as tones in the audio, and the app listens for
-those during the keypad phase. If neither shows, check the PBX path (and the
+**On a verified line, the keys don't seem to arrive.** The statistics line's `keys=` field
+tells you which source your PBX uses. `keys=yes`: the PBX sends key events (`0x03`, as a
+softphone's keys arrive). `keys=no` on a call where keys were pressed: it sends them as
+tones in the audio (an analog handset's keys), or sends nothing; the app listens for tones
+during the keypad phase. If the keys still don't register, check the PBX path (and the
 `/c(slin)` point above, since noise hides tones). `scripts/phone_fake_pbx.py --keys ... --keys-as
 tone` and `--keys-as event` show whether the app side works
 ([Trying it without a phone system](#trying-it-without-a-phone-system)). If keys work but

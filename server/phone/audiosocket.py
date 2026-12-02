@@ -63,10 +63,11 @@ class AudioSocketCall(CallMedia):
         self._peer = peer
         self._gone = False          # the peer ended the call, or we closed it
         self._hung_up = False       # hang_up() has run
-        # What came in, for the end-of-call line: counts, sizes and a level, never audio or key digits.
+        # What came in, for the end-of-call line: counts, sizes and a level, never audio, key digits or a key count.
         self._began = time.monotonic()
         self._kinds: dict[int, int] = {}
         self._bytes = 0
+        self._keyed = False         # any key event came: never how many, which would be a PIN's length
         self._audio_bytes = 0
         self._sizes: set[int] = set()
         self._peak = 0
@@ -111,6 +112,11 @@ class AudioSocketCall(CallMedia):
         yield HungUp(reason)
 
     def _count(self, kind: int, payload: bytes) -> None:
+        if kind == KIND_DIGIT:
+            # Only that keys came. A count (or their bytes, beside 320-byte audio frames) would give away a PIN's
+            # length: a verified try is 6 + 1 + the PIN + 1 keys.
+            self._keyed = True
+            return
         self._kinds[kind] = self._kinds.get(kind, 0) + 1
         self._bytes += len(payload)
         if kind != KIND_AUDIO:
@@ -149,8 +155,9 @@ class AudioSocketCall(CallMedia):
         kinds = ",".join(f"0x{k:02x}={n}" for k, n in sorted(self._kinds.items())) or "none"
         sizes = ",".join(str(n) for n in sorted(self._sizes)) or "none"
         rate = round(self._audio_bytes / seconds) if seconds > 0 else 0
-        logger.info("audiosocket %s line %s: inbound frames %s bytes=%d audio_bytes_per_s=%d sizes=%s peak=%d "
-                    "seconds=%.1f", self._peer, self.line_id, kinds, self._bytes, rate, sizes, self._peak, seconds)
+        logger.info("audiosocket %s line %s: inbound frames %s keys=%s bytes=%d audio_bytes_per_s=%d sizes=%s peak=%d "
+                    "seconds=%.1f", self._peer, self.line_id, kinds, "yes" if self._keyed else "no", self._bytes, rate,
+                    sizes, self._peak, seconds)
 
     async def send(self, pcm: bytes) -> None:
         """One 0x10 audio frame. Raises `ConnectionError` once the peer is gone, which is how the pacer learns to

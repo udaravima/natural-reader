@@ -384,6 +384,42 @@ async def test_a_verified_line_never_answers_without_the_keypad(pool, real_call,
     assert len(real_call.router.prereads) <= 1
 
 
+async def test_a_verified_result_naming_no_one_never_answers(pool, real_call, line, member, monkeypatch, caplog):
+    # R45 fails closed: a "verified" check that names no one is refused before any chat is written (busy, an
+    # `error` row), never run as the line's own user.
+    caplog.set_level(logging.WARNING, logger="server.phone.service")
+
+    async def no_one(*args, **kwargs):
+        return Check("verified", None)
+    monkeypatch.setattr(verify, "check_caller", no_one)
+    opened, begun = [], []
+    real_open, real_begin = store.open_call, chat_store.begin_turn
+
+    async def open_spy(*args, **kwargs):
+        opened.append(kwargs)
+        return await real_open(*args, **kwargs)
+
+    async def begin_spy(*args, **kwargs):
+        begun.append(kwargs)
+        return await real_begin(*args, **kwargs)
+    monkeypatch.setattr(store, "open_call", open_spy)
+    monkeypatch.setattr(chat_store, "begin_turn", begin_spy)
+    before = await chat_count(pool)
+    media = Keyer(line.id, [(member.phone_id, member.pin)])
+    media.speak(START, END)
+    running = asyncio.create_task(service.PhoneService(CFG).handle(media))
+    await until(lambda: media.hang_ups >= 1 or VERIFIED in media.heard())
+    media.caller_hangs_up()                      # only needed if the call was answered: the test then fails fast
+    await asyncio.wait_for(running, 10)
+    await no_audio_after_the_hang_up(media)
+    assert played(media) == [GREETED, ASK_ID, ASK_PIN, BUSY]
+    [call] = await calls_of(pool, line.id)
+    assert (call["end_reason"], call["session_id"], call["caller_user_id"]) == ("error", None, None)
+    assert await chat_count(pool) == before
+    assert opened == [] and begun == []          # refused by the call itself, before the store is asked
+    assert any("a verified result named no one" in r.getMessage() for r in caplog.records)
+
+
 async def test_a_line_missing_its_keypad_clips_is_closed(pool, sessions, caplog):
     # Review Focus 3: a phase-1 line switched to "verified users only" by hand, and one missing a single keypad clip.
     # Never a silent keypad phase: the gate closes it, the caller hears `closed`, and the log says why.
@@ -741,3 +777,72 @@ async def test_open_call_failing_after_a_match_says_busy(pool, real_call, line, 
     [kw] = asked
     assert (kw["call_id"], kw["caller_user_id"]) == (call["id"], member.user_id)
     assert await chat_count(pool) == before and svc.status()["active"] == 0
+
+
+# --- stop() during the conversation, and while its chat is written ---
+
+async def a_caller(pool, access: str) -> tuple:
+    """A line that `access` callers may call, and a caller for it: one who keys in as a member on a verified line."""
+    line = await make_line(pool, access=access, keypad=access == "verified")
+    if access == "anyone":
+        return line, Keyer(line.id)
+    async with pool.connection() as conn:
+        caller = await seed_caller(conn, line.project_id)
+    return line, Keyer(line.id, [(caller.phone_id, caller.pin)])
+
+
+async def hung_up(media) -> None:
+    """Until our hang-up has begun: its 0x00 is out and the line is draining (Keyer.DRAIN_S)."""
+    while not media.hang_ups:
+        await asyncio.sleep(0.005)
+
+
+@pytest.mark.parametrize("access", ["anyone", "verified"])
+async def test_a_stop_mid_answer_sends_nothing_after_the_hang_up(pool, real_call, access):
+    # Spec 5.2, R9.6: stop()'s hang-up stops the conversation's own pacer before the 0x00, as it stops the keep-alive
+    # and the keypad's. The adapter's hang-up drains before the call's events end, so a pacer still running would put
+    # frames after the 0x00.
+    line, media = await a_caller(pool, access)
+    svc = service.PhoneService(CFG)
+    running = asyncio.create_task(svc.handle(media))
+    await until(lambda: (VERIFIED if access == "verified" else GREETED) in media.heard())
+    media.speak(START, END)
+    await until(lambda: answered(media))                # the answer is going out
+    await asyncio.wait_for(svc.stop(), 6)
+    await asyncio.wait_for(running, 6)
+    await no_audio_after_the_hang_up(media)
+    assert one_sender_at_a_time(media)
+    [call] = await calls_of(pool, line.id)
+    assert call["end_reason"] == "shutdown"
+
+
+@pytest.mark.parametrize("ends", ["fails", "succeeds"])
+@pytest.mark.parametrize("access", ["anyone", "verified"])
+async def test_a_stop_while_open_call_runs_sends_nothing_after_the_hang_up(pool, real_call, monkeypatch, access,
+                                                                           ends):
+    # stop() lands while the call's chat is written, and open_call returns (or fails) while the 0x00 drains: the
+    # greeting's pacer never starts, `busy` is never played, and a row that exists closes `shutdown`. A failed
+    # "anyone" open_call wrote no row.
+    entered, release = asyncio.Event(), asyncio.Event()
+    real_open = store.open_call
+
+    async def held(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        if ends == "fails":
+            raise OSError("the database went away")
+        return await real_open(*args, **kwargs)
+    monkeypatch.setattr(store, "open_call", held)
+    line, media = await a_caller(pool, access)
+    svc = service.PhoneService(CFG)
+    running = asyncio.create_task(svc.handle(media))
+    await asyncio.wait_for(entered.wait(), 10)
+    stopping = asyncio.create_task(svc.stop())
+    await asyncio.wait_for(hung_up(media), 5)
+    release.set()
+    await asyncio.wait_for(stopping, 6)
+    await asyncio.wait_for(running, 6)
+    await no_audio_after_the_hang_up(media)
+    assert BUSY not in played(media)
+    rows = [c["end_reason"] for c in await calls_of(pool, line.id)]
+    assert rows == ([] if (access, ends) == ("anyone", "fails") else ["shutdown"])

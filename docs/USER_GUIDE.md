@@ -783,7 +783,7 @@ then the line can't be switched on.
 Each line shows its name and what a caller would get now: **On**, **Off**, or, in amber,
 why a line that is switched on turns callers away: **Closed: no project**, **Closed: no
 access**, **Closed: token budget used up**, **Closed: model withdrawn** or, for a members-only line
-whose keypad phrases haven't been recorded yet, **Closed: sign-in prompts not recorded** (save the line to record them). While the
+whose keypad phrases haven't been recorded yet, **Closed: sign-in prompts not recorded** (a project maintainer or owner records them by saving **Who may call** on the project's **Phone** tab, or a line manager or admin by changing the line's welcome or voice; saving the line here with neither changed records nothing). While the
 server's listener is off, a line that would answer reads **On · the listener is off**. (One
 cause the list can't see is a model its provider no longer has: that line reads **On** and
 callers hear "closed"; [why](PHONE_LINES.md#troubleshooting).) Below that: the line's project and
