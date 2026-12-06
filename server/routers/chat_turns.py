@@ -96,6 +96,13 @@ class WebIn(BaseModel):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
+class DiagramFixIn(BaseModel):
+    """The details of a diagram that failed to draw (Fix diagram): sent to the model as fenced data."""
+    model_config = ConfigDict(extra="forbid")
+    source: str = Field(min_length=1, max_length=20000)
+    error: str = Field(min_length=1, max_length=1000)
+
+
 class ContextIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     doc_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -104,6 +111,7 @@ class ContextIn(BaseModel):
     project_id: UUID | None = None
     timezone: str | None = Field(default=None, max_length=64)
     web: WebIn | None = None
+    diagram_fix: DiagramFixIn | None = None
     spoken: bool = False   # the reply will be read aloud in the speech window
     # The profile picked for this chat (profile library spec): one that is gone or off is not an error, the turn
     # uses the chat's own or the default, and its `start` event says which.
@@ -402,6 +410,8 @@ async def post_turn(session_id: SessionId, request: Request,
         settings=call_settings(body.settings),
         doc_id=body.context.doc_id, timezone=body.context.timezone, project_id=project_id,
         web_query=body.context.web.query if body.context.web else None, spoken=body.context.spoken,
+        diagram_fix=(body.context.diagram_fix.source, body.context.diagram_fix.error)
+        if body.context.diagram_fix else None,
         profile_id=body.context.profile_id)
     events = run_turn(req, claim, router=llm, cfg=cfg, deployment_budget=budget)
     return _EagerCloseStreamingResponse(_sse(events), turn=events, abandon=lambda: abandon_turn(req, claim),

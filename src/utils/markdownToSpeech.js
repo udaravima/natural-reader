@@ -1,3 +1,5 @@
+import { CALLOUT_TITLES } from './callouts';
+
 // Extensions spoken with "dot" whatever their case (R15.1), after a stem of two characters or more (R15.5), so the
 // degrees B.Com and M.Com keep their full stop while ASP.NET is "ASP dot NET". Any other 2–5 character extension
 // counts only in lowercase, after any stem, so a missing space before a capital ("hours.The") stays a full stop.
@@ -10,6 +12,19 @@ const KNOWN_EXTENSIONS = new Set([
 // only start where a run of letters and digits starts: unanchored, it is retried from every letter of a long run,
 // which is quadratic (R15.5).
 const DOTTED = /(?<![\p{L}\p{N}])[\p{L}\p{N}]+(?:\.[\p{L}\p{N}]+)+/gu;
+
+// A callout's marker line: `> [!WARNING]` on its own. Python twin: _CALLOUT in server/phone/sentences.py.
+const CALLOUT_MARKER = /^(\s{0,3}>\s?)\[!(note|tip|important|warning|caution)\][ \t]*(\r?\n|$)/gim;
+
+// The marker line says its title, unless the line after it already opens with that title and a colon ("Warning: ...",
+// "**Note:** ..." once emphasis is gone): then the marker line is dropped. Case-insensitive; "Tips are good." is not "Tip:".
+function speakCalloutMarker(match, quote, type, newline, offset, whole) {
+    const title = CALLOUT_TITLES[type.toLowerCase()];
+    const from = offset + match.length;
+    const next = whole.slice(from, from + 40).replace(/^\s{0,3}>?\s?/, '');   // a short look-ahead, never the rest of the text
+    if (newline && next.slice(0, title.length + 1).toLowerCase() === `${title.toLowerCase()}:`) return '';
+    return `${quote}${title}:${newline}`;
+}
 
 const LONG_STEM = /^[\p{L}\p{N}]{2}/u;   // two characters or more: code points, as Python counts them
 
@@ -134,7 +149,9 @@ const dropAtLineStart = (s, rule) => s.replace(rule, (_, space, tail) => (tail =
  */
 export function markdownToSpeech(md) {
     if (!md) return '';
-    let s = md;
+    // Windows line endings first: a line-start `^` also matches between \r and \n in JavaScript, and nowhere in the
+    // Python twin, so the two would read a quoted CRLF line (a callout) differently.
+    let s = md.replace(/\r\n/g, '\n');
     // Drop fenced code blocks entirely — code doesn't read aloud well
     s = s.replace(/```[\s\S]*?```/g, ' ');
     // Inline code → keep the inner text
@@ -154,6 +171,8 @@ export function markdownToSpeech(md) {
     s = s.replace(/~~(.*?)~~/g, '$1');
     // Heading hashes → strip leading #s, append ":" so TTS pauses naturally
     s = s.replace(/^\s{0,3}(#{1,6})\s+(.+)$/gm, '$2:');
+    // Callout marker line ([!WARNING]) → its title, spoken like a heading. Before the quote marker is dropped.
+    s = s.replace(CALLOUT_MARKER, speakCalloutMarker);
     // Blockquote markers
     s = s.replace(/^\s{0,3}>\s?/gm, '');
     // List bullets and numeric prefixes → drop marker, keep item text

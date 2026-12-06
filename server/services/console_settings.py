@@ -38,6 +38,26 @@ class SettingError(ValueError):
         self.name = name
 
 
+_BOOL_ERROR = "Must be true or false."
+
+
+def parse_switch(value: Any, _fallback: Any = None) -> bool:
+    """A console value for an on/off setting: a real boolean, nothing else ("yes" and 1 are refused)."""
+    if isinstance(value, bool):
+        return value
+    raise ValueError(_BOOL_ERROR)
+
+
+def parse_switch_env(text: str) -> bool:
+    """An env value for an on/off setting: true/1/yes or false/0/no, in any case."""
+    word = text.strip().lower()
+    if word in ("true", "1", "yes"):
+        return True
+    if word in ("false", "0", "no"):
+        return False
+    raise ValueError(_BOOL_ERROR)
+
+
 @dataclass(frozen=True)
 class Setting:
     name: str
