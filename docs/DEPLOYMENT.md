@@ -408,6 +408,14 @@ it works there, it's the cache. Kill it client-side (`chrome://flags/#enable-qui
 browsers to forget the stale h3 mapping. Do **not** touch `proxy_http_version
 1.1`; that governs nginx↔upstream, a different leg entirely.
 
+## Diagram label style
+
+Diagrams (mermaid code blocks in chat replies and documents) draw with plain SVG text labels by default, which every browser shows correctly. `DIAGRAM_HTML_LABELS=true` (also `1` or `yes`; `false`, `0`, `no` for off) switches to HTML labels, which can wrap long text better but may show blank or cut-off labels on iPhone and in Safari. **Admin console → Deployment → Diagram labels as HTML** wins over the variable, and its **Use the server setting** goes back to it. A value that isn't a yes/no word is ignored with one log warning and the default applies. A browser reads the choice once when the page loads, so a change reaches people on their next page load.
+
+## Serving the diagram renderer (`/mermaid/`)
+
+Diagrams are drawn in a hidden frame the app loads from `/mermaid/frame.html` on its own origin, and shown as images from `blob:` addresses. If you add any of these headers or policies site-wide (or to `/mermaid/`), every diagram fails with "The diagram renderer did not start.": `X-Frame-Options: DENY`; a `Content-Security-Policy` with `frame-ancestors 'none'`; `frame-src` or `child-src` set to `'none'`; or an `img-src` that doesn't list `blob:`. Keep the frame URL framable by the app's own pages, and add `blob:` to `img-src` if you set one. `docs/sample_configs/chat.example.com.sample` shows the optional `/mermaid/` location blocks and their cache rules. This guide has not verified `X-Frame-Options: SAMEORIGIN` or `frame-ancestors 'self'`, so test either on your own deployment before relying on it.
+
 ## What the app is called
 
 Three settings in `.env`, read once at start, so a change needs a restart:

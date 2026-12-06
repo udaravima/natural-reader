@@ -524,6 +524,8 @@ export function useChatEngine({
     // server runs exactly that search and the next turn asks again.
     // `options.spoken = {onStart(messageId), onText(delta)}` is the speech window's
     // turn: it reads the reply aloud itself, so the chat's read-aloud stays out of it.
+    // `options.diagramFix = {source, error}` rides in this turn's context only:
+    // the server shows the model the broken diagram; the visible text stays short.
     // `options.heard = {messageId, chars}` cuts an earlier reply to what was played.
     const sendMessage = useCallback(async (userText, attachments = [], options = {}) => {
         const trimmed = (userText || '').trim();
@@ -623,6 +625,7 @@ export function useChatEngine({
                 profile_id: askedProfileRef.current,
                 ...(webQuery ? { web: { query: webQuery } } : {}),
                 ...(spoken ? { spoken: true } : {}),
+                ...(options?.diagramFix ? { diagram_fix: { source: options.diagramFix.source, error: options.diagramFix.error } } : {}),
             },
             // Always sent: the server uses it only when this turn creates the chat
             // (a retry after a first send that failed on the network included).

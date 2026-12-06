@@ -746,6 +746,8 @@ line reads **Set here.**, **From the server setting** `TZ`, or **The default.**
 (UTC; before this setting existed these days were always UTC). It applies from
 the next request.
 
+**Diagram labels as HTML** is a tick box under the timezone. Off (the default), diagrams in chat replies and documents draw their labels as plain SVG text, which works in every browser. On, they use HTML labels, which can wrap long text better but may show blank or cut-off labels on iPhone and in Safari, so its help line turns amber while it is on. Its source line reads **Set here.**, **From the server setting** `DIAGRAM_HTML_LABELS`, or **The default.**, and **Use the server setting** goes back to the variable. People get the new style the next time they load the page.
+
 Under **Server settings (read-only)** the section lists what the server runs
 with and which variable sets each: model providers, allowed models, chat
 timeout, daily token budget, embedding model and server,

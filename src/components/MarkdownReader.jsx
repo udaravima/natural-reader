@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { remarkCallouts } from '../utils/callouts';
+import Callout from './markdown/Callout';
 import { Loader2 } from 'lucide-react';
 import { apiFetch } from '../utils/apiFetch';
 import { buildApiUrl } from '../utils/url';
+import { makeCodeOverrides } from './markdown/codeOverrides';
+import { loadHighlighter } from './markdown/highlight';
 
 /**
  * Render docling-converted Markdown for a document, organized by page.
@@ -13,6 +17,8 @@ import { buildApiUrl } from '../utils/url';
  * render them in order with anchors so `currentPage` from the PDF toolbar
  * scrolls to the matching page heading.
  */
+const REMARK_PLUGINS = [remarkGfm, remarkCallouts];
+
 export default function MarkdownReader({
     theme,
     darkMode,
@@ -24,6 +30,8 @@ export default function MarkdownReader({
     scale,
     effectiveIsMobile,
 }) {
+    // Fetch the code-colouring chunk once this surface is on screen (idempotent).
+    useEffect(() => { loadHighlighter(); }, []);
     const [loading, setLoading] = useState(true);
     const [pages, setPages] = useState([]); // [{ page, markdown }]
     const [error, setError] = useState(null);
@@ -140,7 +148,7 @@ export default function MarkdownReader({
                         <span className="text-[11px] uppercase tracking-wider font-bold">Page {page}</span>
                         <div className={`flex-1 h-px ${sepBg}`} />
                     </div>
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+                    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
                         {markdown}
                     </ReactMarkdown>
                 </div>
@@ -173,10 +181,6 @@ function splitMarkdownByPages(text) {
 }
 
 function buildMarkdownComponents(darkMode, imageSrc) {
-    const codeBlockClass = darkMode
-        ? 'bg-slate-800/80 text-slate-100'
-        : 'bg-slate-900/90 text-slate-100';
-    const codeInline = darkMode ? 'bg-slate-700/60' : 'bg-slate-200';
     return {
         p: (props) => <p {...props} className="my-2" />,
         h1: (props) => <h1 {...props} className="text-3xl font-bold mt-5 mb-3" />,
@@ -191,11 +195,10 @@ function buildMarkdownComponents(darkMode, imageSrc) {
                 {children}
             </a>
         ),
-        code: ({ inline, children, ...props }) => inline
-            ? <code {...props} className={`px-1 py-0.5 rounded text-[0.9em] font-mono ${codeInline}`}>{children}</code>
-            : <code {...props} className="font-mono">{children}</code>,
-        pre: (props) => <pre {...props} className={`my-3 p-3 rounded-lg overflow-x-auto text-sm font-mono ${codeBlockClass}`} />,
-        blockquote: (props) => (
+        ...makeCodeOverrides({ surface: 'pdf', darkMode }),
+        blockquote: (props) => props['data-callout'] ? (
+            <Callout type={props['data-callout']} darkMode={darkMode}>{props.children}</Callout>
+        ) : (
             <blockquote {...props} className={`border-l-4 pl-4 my-3 italic ${darkMode ? 'border-slate-500 text-slate-300' : 'border-slate-400 text-slate-700'}`} />
         ),
         table: ({ children, ...props }) => (

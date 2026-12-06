@@ -118,6 +118,8 @@ class TurnRequest:
     project_id: str | None = None
     # The user said yes to this web search (context.web, C2.1 spec 5.8): the app runs it before the first step.
     web_query: str | None = None
+    # Fix diagram: (source, error) of a diagram that failed to draw; the model sees it fenced, the stored message does not.
+    diagram_fix: tuple[str, str] | None = None
     # A text file of this message was sent with its real values (the person's choice for THIS model).
     real_values: bool = False
     # The reply will be read aloud in the speech window.
@@ -663,7 +665,7 @@ async def _context(req: TurnRequest, setup: _Setup, profile: profile_text.Resolv
         assistant_name=profile.name if profile.builtin else "",
         project_map=setup.project_map.text if setup.project_map else "", app_exchange=app_exchange,
         default_timezone=setup.default_timezone,
-        model=req.model_id, spoken=req.spoken, channel=req.channel), cfg)
+        model=req.model_id, spoken=req.spoken, channel=req.channel, diagram_fix=req.diagram_fix), cfg)
 
 
 def _provider_error(e: Exception) -> tuple[str, str]:
