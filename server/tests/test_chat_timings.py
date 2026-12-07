@@ -262,3 +262,19 @@ async def test_an_unreadable_switch_means_off_and_the_turn_goes_on(conn, caplog,
     caplog.set_level(logging.INFO)
     events, _ = await _turn(conn, FakeRouter())
     assert events[-1]["type"] == "finish" and _timing(caplog) == []
+
+
+async def test_a_reply_of_only_a_control_token_is_a_dropped_step_and_its_retry_has_its_own_line(conn, caplog):
+    await _switch(conn, True)
+    caplog.set_level(logging.INFO)
+    router = FakeRouter(steps=[
+        [TextDelta("<|tool_response>"), Usage(3, 1), Finish("stop")],
+        [TextDelta("Hello."), Usage(3, 1), Finish("stop")]])
+    await _turn(conn, router)
+    lines = [r.getMessage() for r in _timing(caplog)]
+    assert len(lines) == 3, lines
+    first, second, turn = STEP.match(lines[0]), STEP.match(lines[1]), TURN.match(lines[2])
+    assert first and second and turn, lines
+    assert (first[3], first[7], first[8]) == ("1", "dropped", "-")
+    assert (second[3], second[7]) == ("2", "stop")
+    assert (turn[3], turn[7]) == ("complete", "2")

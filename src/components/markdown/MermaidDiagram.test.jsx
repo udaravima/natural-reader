@@ -74,7 +74,7 @@ describe('MermaidDiagram', () => {
     });
 
     it.each([
-      ['frame', 'The diagram renderer did not start.'],
+      ['frame', 'The diagram renderer did not start. If the app was just updated, reload the page.'],
       ['timeout', 'The diagram took too long to draw.'],
     ])('offers Try again, never Fix diagram, for a %s failure, on every surface', async (kind, message) => {
       for (const surface of ['reader', 'pdf', 'chat']) {
@@ -99,6 +99,19 @@ describe('MermaidDiagram', () => {
       expect(renderDiagram).toHaveBeenCalledTimes(2);
       expect(renderDiagram.mock.calls[1][0]).toMatchObject({ text: CODE, retry: true });
       expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
+
+    it('Try again is one-shot: a later theme change draws without retry (the renderer keeps the remembered timeout, see mermaidRenderer.test.js)', async () => {
+      renderDiagram.mockRejectedValueOnce(failure('timeout', 'The diagram took too long to draw.'));
+      const { container, rerender } = render(show());
+      await screen.findByText('The diagram took too long to draw.');
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(container.querySelector('img')).not.toBeNull());
+      expect(renderDiagram.mock.calls[1][0].retry).toBe(true);
+      rerender(show({ darkMode: true }));
+      await waitFor(() => expect(renderDiagram).toHaveBeenCalledTimes(3));
+      expect(renderDiagram.mock.calls[2][0]).toMatchObject({ theme: 'dark' });
+      expect(renderDiagram.mock.calls[2][0].retry).toBeFalsy();
     });
   });
 

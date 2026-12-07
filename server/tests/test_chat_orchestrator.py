@@ -1549,3 +1549,143 @@ async def test_aborted_turn_logs_the_time_since_it_began(conn, monkeypatch, capl
     await agen.aclose()
     (end,) = [r.getMessage() for r in caplog.records if "chat turn end" in r.getMessage()]
     assert "status=aborted" in end and "duration_ms=7500" in end
+
+
+# F3 (members-only walk, 2026-12-02): after a tool result, gemma4 at its default sampling sometimes ends its reply
+# with nothing but its own control token `<|tool_response>` (about 3 in 40). The token must never be shown, saved
+# or spoken; the step is retried once with the same messages.
+LONE = "<|tool_response>"
+
+
+def _leaks(events) -> bool:
+    return "<|" in json.dumps(events) or "|>" in json.dumps(events)
+
+
+@pytest.mark.parametrize("pieces", [[LONE], ["<|", "tool_response>"], ["<", "|tool_", "response", ">"],
+                                    ["\n", LONE, "\n"], ["<turn|>"]])
+async def test_a_reply_of_only_a_control_token_is_dropped_and_the_step_retried_once(conn, open_doc, pieces):
+    router = FakeRouter(steps=[[*(TextDelta(p) for p in pieces), Usage(7, 2), Finish("stop")],
+                               reply("Two years.")])
+    events, claim = await _run(conn, router, text="And the warranty?")
+    assert not _leaks(events)
+    assert [e["type"] for e in events].count("finish-step") == 2
+    assert router.calls[1]["messages"] == router.calls[0]["messages"]   # the same request, nothing added
+    assert router.calls[1]["tools"] == router.calls[0]["tools"]
+    status, reason, content, *_ = await _msg(conn, claim.turn_id)
+    assert (status, reason, content) == ("complete", "stop", "Two years.")
+    assert events[-1]["usage"] == {"promptTokens": 17, "completionTokens": 5, "estimated": False}   # both billed
+
+
+async def test_a_lone_control_token_on_a_tools_off_step_is_dropped_too(conn):
+    router = FakeRouter(steps=[[TextDelta(LONE), Usage(7, 2), Finish("stop")], reply("Hello.")])
+    events, claim = await _run(conn, router, cfg=ChatConfig(max_tool_rounds=0))
+    assert router.calls[0]["tools"] == []
+    assert not _leaks(events)
+    assert (await _msg(conn, claim.turn_id))[2] == "Hello."
+
+
+async def test_a_lone_control_token_after_the_tools_were_dropped_is_dropped_too(conn, open_doc):
+    router = FakeRouter(steps=[[FeatureDropped("tools"), TextDelta(LONE), Usage(7, 2), Finish("stop")],
+                               reply("Hello.")])
+    events, claim = await _run(conn, router)
+    assert not _leaks(events)
+    assert (await _msg(conn, claim.turn_id))[2] == "Hello."
+
+
+async def test_a_second_lone_control_token_ends_the_turn_empty_without_showing_it(conn, open_doc, caplog):
+    router = FakeRouter(steps=[[TextDelta(LONE), Usage(7, 2), Finish("stop")],
+                               [TextDelta(LONE), Usage(7, 2), Finish("stop")],
+                               reply("never asked for")])
+    with caplog.at_level("WARNING", logger="server.chat.orchestrator"):
+        events, claim = await _run(conn, router)
+    assert len(router.calls) == 2
+    assert not _leaks(events)
+    assert "text-delta" not in types(events)
+    assert (await _msg(conn, claim.turn_id))[2] == ""
+    warned = [r.getMessage() for r in caplog.records if "control token" in r.getMessage()]
+    assert len(warned) == 2 and all("And" not in m for m in warned)
+
+
+@pytest.mark.parametrize("answer", ["<b>Bold</b> is how it looks.", "<|x is not a token, it is prose.",
+                                    "<|tool_response> came first, then this text.", "x <|tool_response>",
+                                    "<br> line"])
+async def test_text_that_only_starts_like_a_control_token_is_streamed_unchanged(conn, open_doc, answer):
+    router = FakeRouter(steps=[[*_in_pieces(answer, 3), Usage(5, 20), Finish("stop")]])
+    events, claim = await _run(conn, router)
+    assert len(router.calls) == 1
+    assert "".join(e["delta"] for e in events if e["type"] == "text-delta") == answer
+    assert (await _msg(conn, claim.turn_id))[2] == answer
+
+
+async def test_prose_starting_with_a_bracket_is_released_before_the_reply_ends(conn):
+    """The hold lasts only while the text could still be a control token: "<b" might be, "<b>" is not."""
+    router = FakeRouter(steps=[[TextDelta("<"), TextDelta("b>"), TextDelta(" bold"), Usage(5, 3), Finish("stop")]])
+    events, _ = await _run(conn, router, cfg=ChatConfig(max_tool_rounds=0))
+    assert [e["delta"] for e in events if e["type"] == "text-delta"] == ["<b>", " bold"]
+
+
+async def test_a_lone_control_token_after_a_tool_round_retries_that_step(conn, open_doc):
+    """The bug as it happens: text and a search, then the token as the answer step."""
+    router = FakeRouter(steps=[
+        [TextDelta("Let me look."), ToolCallReady(ToolCall("c1", "search_documents", {"query": "warranty"})),
+         Usage(5, 5), Finish("tool_calls")],
+        [TextDelta(LONE), Usage(9, 2), Finish("stop")],
+        reply("Two years.")])
+    events, claim = await _run(conn, router, cfg=ChatConfig(max_tool_rounds=2))
+    assert len(router.calls) == 3
+    assert router.calls[2]["messages"] == router.calls[1]["messages"]
+    assert router.calls[2]["tools"] == router.calls[1]["tools"]
+    assert not _leaks(events)
+    assert (await _msg(conn, claim.turn_id))[2] == "Let me look.\n\nTwo years."
+    assert [e["id"] for e in events if e["type"] == "text-start"] == ["t1", "t3"]
+
+
+async def test_two_lone_tokens_after_the_capped_round_end_as_max_steps_with_a_notice(conn, open_doc):
+    router = FakeRouter(steps=[
+        [ToolCallReady(ToolCall("c1", "search_documents", {"query": "warranty"})), Usage(5, 5), Finish("tool_calls")],
+        [TextDelta(LONE), Usage(9, 2), Finish("stop")],
+        [TextDelta(LONE), Usage(9, 2), Finish("stop")],
+        reply("never asked for")])
+    events, claim = await _run(conn, router, cfg=ChatConfig(max_tool_rounds=1))
+    assert len(router.calls) == 3 and router.calls[1]["tools"] == router.calls[2]["tools"] == []
+    assert not _leaks(events)
+    assert events[-1]["finishReason"] == "max-steps"
+    assert [e["code"] for e in events if e["type"] == "data-notice"] == ["no_answer"]
+
+
+async def test_a_control_token_beside_a_native_tool_call_is_not_shown(conn, open_doc):
+    router = FakeRouter(steps=[
+        [TextDelta(LONE), ToolCallReady(ToolCall("c1", "search_documents", {"query": "warranty"})),
+         Usage(5, 5), Finish("tool_calls")],
+        reply("Two years.")])
+    events, claim = await _run(conn, router)
+    assert len(router.calls) == 2                                     # the round ran; no retry
+    assert router.calls[1]["messages"][-2].content == ""              # the token isn't sent back either
+    assert not _leaks(events)
+    assert (await _msg(conn, claim.turn_id))[2] == "Two years."
+
+
+@pytest.mark.parametrize("answer", ["<", "<|", "<|tool_response|", "<||"])
+async def test_a_reply_that_is_only_an_unfinished_token_is_shown(conn, open_doc, answer):
+    router = FakeRouter(steps=[[TextDelta(answer), Usage(5, 1), Finish("stop")]])
+    events, claim = await _run(conn, router)
+    assert len(router.calls) == 1
+    assert "".join(e["delta"] for e in events if e["type"] == "text-delta") == answer
+    assert (await _msg(conn, claim.turn_id))[2] == answer
+
+
+async def test_two_control_tokens_in_one_reply_are_dropped_together(conn, open_doc):
+    router = FakeRouter(steps=[[TextDelta("<|tool_response>"), TextDelta(" <turn|>"), Usage(5, 2), Finish("stop")],
+                               reply("Two years.")])
+    events, claim = await _run(conn, router)
+    assert not _leaks(events) and len(router.calls) == 2
+    assert (await _msg(conn, claim.turn_id))[2] == "Two years."
+
+
+def test_the_control_hold_only_waits_on_what_could_still_be_a_token():
+    from server.chat.orchestrator import _TextProbe
+    for opening in ["<||", "<b>", "<|a b", "< ", "<|tool_response>x"]:
+        probe = _TextProbe(active=False)
+        assert probe.feed(opening) == opening, opening
+    for opening in ["<", "<|", "<|tool_resp", "<turn", "<turn|", " <|tool_response> <"]:
+        assert _TextProbe(active=False).feed(opening) == "", opening
