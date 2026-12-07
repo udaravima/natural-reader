@@ -21,6 +21,11 @@ All notable changes to this project will be documented in this file.
 
 - **The admin console no longer says "You have unsaved changes" after the save has landed.** Leaving a section while its save was still running (a new phone line takes seconds to save) asked about the unsaved changes, and the question stayed up after the save finished. It now goes away by itself once nothing is unsaved, and you stay where you are.
 
+- **A new phone line opened before the voice list arrived saves with a voice.**
+  It used to get no voice and the save was refused ("Voice: String should have
+  at least 1 character"). The line now takes its engine's first voice when the
+  list arrives, and if the list never does, Save stays off and says why.
+
 ## [2.15.0] - 2026-12-07
 
 ### Added
