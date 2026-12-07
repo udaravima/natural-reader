@@ -32,6 +32,7 @@ const welcomeFor = (name) => `Hello, you've reached ${name.trim() || 'this line'
 function problemOf(f) {
   const whole = (text) => text.trim() !== '' && Number.isInteger(Number(text));
   if (!/^[0-9]{0,15}$/.test(f.extension.trim())) return 'Extension must be digits only, up to 15.';
+  if (!f.voice) return 'Pick a voice. The list of voices has not loaded: reload the page if it does not appear.';
   const limits = limitsProblem(f);
   if (limits) return limits;
   // 0 is no limit, not a cap of nothing (inference_budget treats 0 and None alike).
@@ -39,6 +40,14 @@ function problemOf(f) {
     return "Tokens a day must be a whole number (0 for no limit), or empty for the server's default.";
   }
   return null;
+}
+
+/** The voice a new line starts on: its engine's first voice (and first accent), or the first engine's when its own
+ * isn't offered; nothing while the voices haven't arrived. */
+function firstVoice(voices, engine) {
+  const entry = voices.find((v) => v.engine === engine) ?? voices[0];
+  if (!entry?.voices?.length) return {};
+  return { engine: entry.engine, voice: entry.voices[0], accent: entry.accents?.[0]?.code ?? '' };
 }
 
 /** The editor's fields for a saved line. Minutes and tokens are text while they are typed. */
@@ -90,8 +99,10 @@ export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyC
   const [engineNames, setEngineNames] = useState({});   // engine id -> display name, for one /voices leaves out
   const [editing, setEditing] = useState(null);   // null: the list; { line } a saved line; { line: null } a new one
   const [draft, setDraft] = useState(null);
-  // A new line starts on the first local model, but the models may arrive after "New line" was pressed.
-  const form = draft && !draft.model ? { ...draft, model: firstLocal(models) } : draft;
+  // A new line starts on the first local model and its engine's first voice, but the models and the voices may
+  // arrive after "New line" was pressed: until one is picked, each follows its list.
+  const withModel = draft && !draft.model ? { ...draft, model: firstLocal(models) } : draft;
+  const form = withModel && !withModel.voice ? { ...withModel, ...firstVoice(voices, withModel.engine) } : withModel;
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);   // an Edit is reading its line
   const [problem, setProblem] = useState(null);     // the last refusal: { message, reason }, in the API's words
