@@ -35,8 +35,19 @@ export function ConsoleShell({ theme, sections, active, onSelect, onBack, dirty 
       : rootRef.current?.querySelector('select[aria-label="Admin section"]');
   };
 
-  // The question opens with focus on its safe answer, so Escape and Enter both mean Keep editing.
-  useEffect(() => { if (pending) keepRef.current?.focus(); }, [pending]);
+  // The question is only ever asked while dirty. A save still running when it was asked (a phone line renders its
+  // clips first, seconds on a CPU) leaves the section clean: the question goes, and the admin stays put, since
+  // jumping away seconds after the click would surprise.
+  if (pending && !dirty) setPending(null);
+
+  // The question opens with focus on its safe answer, so Escape and Enter both mean Keep editing. When it goes by
+  // itself, focus that was on it (now on nothing) goes back to the tab.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (pending) keepRef.current?.focus();
+    else if (asked.current && (!document.activeElement || document.activeElement === document.body)) navControl(active)?.focus();
+    asked.current = pending !== null;
+  }, [pending]);   // eslint-disable-line react-hooks/exhaustive-deps -- only when the question comes or goes
 
   const goTo = (id) => {
     if (id === active) return;
