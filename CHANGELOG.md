@@ -138,6 +138,18 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **A reply of nothing but `<|tool_response>` is no longer shown, saved or
+  spoken.** After a tool result, `gemma4` at its default sampling sometimes
+  ends its turn with its own control token as the whole reply (about 3 in 40
+  such steps in a test; none at temperature 0.7). A reply made only of such
+  tokens (`<|name>`, `<|name|>`, `<name|>`) is now dropped and the step asked
+  again with the same messages, once per turn; if that happens again, the step
+  adds nothing to the reply and the web chat shows "The model sent no answer".
+  Dropped steps are counted against the budget. The backend logs a warning
+  naming the token, never the conversation. Text that merely starts with `<`
+  is held only until it can't be such a token (`<b>` goes at once), and a
+  token inside an answer is left alone. Web chat, Talk and phone calls alike.
+
 - **A batch of sentences no longer keeps everyone else waiting for Kokoro.**
   `/v1/batch_synthesize`, used by the browser extension (30 sentences a
   request) and the audiobook export, held Kokoro until its last sentence:

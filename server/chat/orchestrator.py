@@ -73,6 +73,8 @@ _FEATURE_LOG = {"tools": "tool-fallback", "thinking": "think-fallback", "think_l
                 "system": "system-fallback"}
 # The notice sent when the daily budget keeps an offer turn from writing its answer (the card is still shown).
 ANSWER_SKIPPED_NOTICE = "Daily inference budget exhausted — no written answer for this offer."
+# A step whose reply was only a control token, when it isn't asked again (the turn's one retry is spent).
+NO_ANSWER_NOTICE = "The model sent no answer. Try sending your message again."
 # Added to the results of the last tool round (v2.3 Task A). Worded to match
 # the rule in server/chat/prompt.py ("When a tool result says the tool rounds
 # are over, answer from what you already have").
@@ -101,6 +103,13 @@ async def drain_background(timeout: float) -> int:
 TEXT_TOOLCALL_PROBE_CHARS = 2000
 _FENCE_OPEN = re.compile(r"```[\w+-]*")
 _FENCED = re.compile(r"```[\w+-]*\s*(.*?)\s*(?:```)?", re.DOTALL)
+# A model's own control token leaking as reply text (gemma4 at its default sampling sometimes answers a tool result
+# with nothing but `<|tool_response>`): `<|name>`, `<|name|>` or `<name|>`. A reply made only of such tokens is
+# dropped and its step retried once; it is never shown, saved or spoken.
+_CONTROL_TOKEN = r"(?:<\|[a-z_]+\|?>|<[a-z_]+\|>)"
+_CONTROL_ONLY = re.compile(rf"\s*{_CONTROL_TOKEN}(?:\s*{_CONTROL_TOKEN})*\s*")
+_CONTROL_SO_FAR = re.compile(rf"\s*(?:{_CONTROL_TOKEN}\s*)*(?:<(?:\|(?:[a-z_]+\|?)?|[a-z_]+\|?)?)?")   # could still be only tokens
+CONTROL_PROBE_CHARS = 64
 
 
 @dataclass(frozen=True)
@@ -187,25 +196,41 @@ class _TextProbe:
     """Holds a step's opening text while it could still be a tool call
     written as JSON: only whitespace so far, or `{`, or a code fence heading
     for `{`. Anything else (and anything past TEXT_TOOLCALL_PROBE_CHARS) is
-    let through at once, so ordinary prose is never delayed."""
+    let through at once, so ordinary prose is never delayed.
+
+    On every step, tools or not, it also holds the opening text while it
+    could still be nothing but control tokens (`<|tool_response>`), for at
+    most CONTROL_PROBE_CHARS: "<b" waits for its next piece, "<b>" goes."""
 
     def __init__(self, active: bool) -> None:
-        self.active = active
+        self.active = active    # the JSON tool-call hold
+        self.control = True     # the control-token hold
         self.held = ""
 
     def feed(self, delta: str) -> str:
         """The text to show now: "" while holding, else everything held so far."""
-        if not self.active:
+        if not (self.active or self.control):
             return delta
         self.held += delta
-        if len(self.held) <= TEXT_TOOLCALL_PROBE_CHARS and _may_be_json_object(self.held):
+        if self.active and len(self.held) <= TEXT_TOOLCALL_PROBE_CHARS and _may_be_json_object(self.held):
+            return ""
+        if self.control and len(self.held) <= CONTROL_PROBE_CHARS and _CONTROL_SO_FAR.fullmatch(self.held):
             return ""
         return self.release()
 
-    def release(self) -> str:
+    def stop_json(self) -> str:
+        """The step's tools are gone: no JSON hold from here (the control-token hold stays)."""
         self.active = False
+        return self.feed("")
+
+    def release(self) -> str:
+        self.active = self.control = False
         out, self.held = self.held, ""
         return out
+
+    def lone_control_token(self) -> bool:
+        """Is everything held one or more control tokens and nothing else?"""
+        return bool(_CONTROL_ONLY.fullmatch(self.held))
 
 
 def _may_be_json_object(text: str) -> bool:
@@ -315,6 +340,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             yield ev("data-context", items=notes)
         messages = list(built.messages)
         rounds = 0
+        retried_control = False   # a step that wrote only a control token is retried once per turn
         # The offer of a round that wrote no text (spec 5.8): the turn takes one more step, tools off, to write its
         # answer, and then ends with the card. Set when that round's results are in; the card is not sent before.
         pending_offer: dict[str, Any] | None = None
@@ -419,7 +445,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                         elif isinstance(chunk, FeatureDropped):
                             if chunk.feature == "tools":   # this step's reply can't be a tool call
                                 tools_dropped = True
-                                for e in say(probe.release()):
+                                for e in say(probe.stop_json()):
                                     yield e
                             code, notice = _FEATURE_NOTICE[chunk.feature]
                             await _log_event(claim.session_id, _FEATURE_LOG[chunk.feature], notice)
@@ -439,12 +465,21 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 yield ev("reasoning-end", id=f"r{step}")
             recovered = (None if calls or tools_dropped or not probe.held
                          else _text_tool_call(probe.held, tools_now, step))
+            dropped = ""   # a reply of only control tokens: billed below, never shown or saved
             if recovered:
                 # Run it as the native call it was meant to be; its JSON is
                 # never shown or saved (probe.held is still billed below).
                 logger.debug("recovered text tool call name=%s", recovered.name)
                 calls.append(recovered)
                 finish = "tool_calls"
+            elif not text and probe.lone_control_token():
+                # Never shown. With tool calls the step goes on to its round; without, it is asked again once.
+                dropped = probe.held
+                probe.release()
+                logger.warning("chat turn %s step %s: the model replied with only a control token %r; %s",
+                               claim.turn_id, step, dropped.strip()[:CONTROL_PROBE_CHARS],
+                               "its tool calls run" if calls
+                               else "the reply is empty" if retried_control or failed else "retrying the step once")
             else:
                 for e in say(probe.release()):
                     yield e
@@ -454,15 +489,21 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             # during the pool's commit) can't stop the row landing, and _finalize
             # must never charge this step a second time.
             state.step_recorded = True
-            if failed and not _billable(usage, text + probe.held + reasoning):
+            if failed and not _billable(usage, text + dropped + probe.held + reasoning):
                 usage = Usage(0, 0)   # refused before generating anything: nothing to charge (as _finalize)
             else:
                 usage = await asyncio.shield(_record_usage(req.user_id, usage, messages,
-                                                           text + probe.held + reasoning,
+                                                           text + dropped + probe.held + reasoning,
                                                            model=req.model_id, kind="chat"))
             state.add(usage, finish)
             yield ev("finish-step", step=step, usage=_usage_json(usage), finishReason=finish)
             await _save(claim, state)
+            if dropped and not calls:
+                if not retried_control and not failed:
+                    retried_control = True   # the same request again: nothing of this step goes into messages
+                    continue
+                if pending_offer is None:   # after an offer the card is the answer
+                    yield ev("data-notice", code="no_answer", message=NO_ANSWER_NOTICE)
             if not calls:
                 if pending_offer is not None:   # the answer step is over: the card follows its text
                     for e in end_with_offer(pending_offer, "length" if finish == "length" else "stop"):
