@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { createReadStream, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { mermaidDefine, mermaidFiles } from './vite.mermaid.js'
 
 // What the speech window's VAD loads by name at run time, so it can't be bundled: served at /vad/ from this app.
 const VAD_FILES = {
@@ -34,10 +35,12 @@ function vadFiles() {
 }
 
 export default defineConfig({
+  define: mermaidDefine,
   plugins: [
     react(),
     tailwindcss(),
     vadFiles(),
+    mermaidFiles(),
   ],
   // Dev-only reverse proxy so `npm run dev` (:5173) is same-origin with the
   // backend — the OIDC session cookie only rides same-origin fetches. In a real

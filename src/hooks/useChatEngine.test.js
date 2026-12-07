@@ -769,3 +769,25 @@ describe('useChatEngine — text attachments', () => {
         expect(out.attachments[0]).toBe(att);
     });
 });
+
+describe('useChatEngine — a diagram fix (rich markdown Task 11)', () => {
+    const lastBody = () => postTurn.mock.calls.at(-1)[0].body;
+    const send = async (result, ...args) => {
+        postTurn.mockResolvedValue(ok(loadFixture('plain')));
+        await act(async () => { await result.current.sendMessage(...args); });
+    };
+
+    it('options.diagramFix becomes context.diagram_fix, and the visible text stays short', async () => {
+        const { result } = renderHook(() => useChatEngine(baseProps()));
+        await send(result, 'Fix it.', [], { diagramFix: { source: 'flowchart TD\nA-->', error: 'Parse error' } });
+        expect(lastBody().context.diagram_fix).toEqual({ source: 'flowchart TD\nA-->', error: 'Parse error' });
+        expect(lastBody().message.content).toBe('Fix it.');
+    });
+
+    it('is for that turn only', async () => {
+        const { result } = renderHook(() => useChatEngine(baseProps()));
+        await send(result, 'Fix it.', [], { diagramFix: { source: 'x', error: 'e' } });
+        await send(result, 'Thanks');
+        expect(lastBody().context).not.toHaveProperty('diagram_fix');
+    });
+});

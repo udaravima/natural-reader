@@ -99,4 +99,12 @@ describe('useViewModeGuard', () => {
     }));
     expect(setViewMode).toHaveBeenCalledWith('reader');
   });
+
+  it('keeps the phone view for an active user, whatever capabilities they hold', () => {
+    const setViewMode = vi.fn();
+    renderHook(() => useViewModeGuard({
+      viewMode: 'phone', setViewMode, authState: 'active', caps: ['reader'],
+    }));
+    expect(setViewMode).not.toHaveBeenCalled();
+  });
 });

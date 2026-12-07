@@ -6,12 +6,13 @@ import { useLatest } from '../../hooks/useLatest';
 import ProjectDocsTab from './ProjectDocsTab';
 import MembersTab from './MembersTab';
 import ActivityTab from './ActivityTab';
+import PhoneTab from './PhoneTab';
 
-const TABS = [['documents', 'Documents'], ['members', 'Members'], ['activity', 'Activity']];
+const TABS = [['documents', 'Documents'], ['members', 'Members'], ['activity', 'Activity'], ['phone', 'Phone']];
 
 /**
  * One project (A0 §10): header (name, description, my role, Edit / Leave /
- * Delete as `can` allows) and Documents | Members | Activity tabs. Any
+ * Delete as `can` allows) and Documents | Members | Activity tabs (and Phone for those who may put the project on a line). Any
  * refusal reloads the project, so controls the server no longer allows
  * disappear; a project I can no longer see sends me back with the notice.
  * "Ask about this project" (any member) opens a chat about it through
@@ -156,7 +157,7 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
       )}
 
       <div role="tablist" aria-label="Project sections" className={`flex gap-4 border-b ${theme.border}`}>
-        {TABS.map(([key, label]) => (
+        {TABS.filter(([key]) => key !== 'phone' || can.phone).map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
             className={`pb-1 text-xs ${tab === key ? 'border-b-2 border-blue-500 text-blue-500' : theme.textSecondary}`}>
             {label}
@@ -173,6 +174,9 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
           onRefused={reload} onChanged={changed} isAdmin={isAdmin} />
       )}
       {tab === 'activity' && <ActivityTab theme={theme} api={api} project={project} />}
+      {tab === 'phone' && can.phone && (
+        <PhoneTab theme={theme} apiHost={apiHost} apiPort={apiPort} project={project} showToast={showToast} />
+      )}
     </div>
   );
 }

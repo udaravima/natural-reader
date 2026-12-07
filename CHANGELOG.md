@@ -4,6 +4,275 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-07
+
+### Added
+
+- **`TTS_LANES`: several Kokoro renders at once, for machines with cores to
+  spare (default 1, unchanged).** Each lane is its own Kokoro session, about
+  370 MB of RAM, rendering one thing at a time. With more than one lane,
+  several readers, phone callers, extension pages and audiobook exports are
+  served together instead of one after another. A single render is no
+  faster.
+  - Measured on 24 cores / 32 threads at 6 threads a lane: 2 lanes give 1.37x
+    the throughput, 3 lanes 1.59x, 4 lanes 1.73x.
+  - Keep `TTS_LANES × TTS_CPU_THREADS` well under the CPU threads, since
+    Whisper and a local model share them; the server warns at start when it's
+    over. On 8 cores or fewer, keep 1.
+  - espeak-ng (the phonemizer) still runs one at a time, because it keeps
+    global state: unlocked, 12 threads mixed words between sentences.
+  - Checked with the real model: 3 lanes gave audio bit-identical to one at a
+    time (6 voices, 5 languages); 30 requests at once raised no errors.
+  - Lanes are handed out first come, first served, and a cancelled render
+    keeps its lane until Kokoro returns.
+- **Rich Markdown: coloured code, diffs, callouts and diagrams.** In chat
+  replies, the Markdown reader and a PDF's Markdown view, code fences are coloured
+  by language in light and dark, with a language label and a Copy button; `diff`
+  and `patch` fences are coloured per line; `> [!NOTE]`, `TIP`, `IMPORTANT`,
+  `WARNING` and `CAUTION` draw as boxed callouts (read aloud as "Warning: ..."
+  rather than "[!WARNING]"); and inline `code` is a pill again. ` ```mermaid `
+  fences draw as diagrams, with Show source and Open full size. Mermaid runs in a
+  sandboxed frame (`/mermaid/frame-<hash>.html`, no network, no access to the app) and
+  its drawing reaches the page only as a picture. A diagram that fails shows its
+  source and the error, and in chat a Fix diagram button asks the model to correct
+  it. The chat agent is told how to write diagrams that draw (not in Talk or phone
+  calls). Admin → Deployment (or `DIAGRAM_HTML_LABELS`) chooses plain or HTML
+  diagram labels; HTML labels may not show on iPhone or in Safari. Samples:
+  `docs/samples/rich-markdown-sample.md` and the attack set
+  `docs/samples/hostile-mermaid.md`; `scripts/diagram-check/` measures how often
+  a model's diagrams parse. Every file under `/mermaid/` is named for its content
+  or version, so no proxy cache rule is needed;
+  `docs/sample_configs/chat.example.com.sample` shows an optional gzip and
+  long-cache block.
+- **Phone lines: ring a number and talk to an assistant that knows a
+  project, open to anyone or to members only.** A call is the same conversation
+  as Talk (listen, think, speak, and a caller who talks over the answer cuts it
+  in), run on the server over Asterisk's AudioSocket. Who does what, and where:
+  - **Admin → Phone lines → New line:** an admin sets a line's name,
+    **Extension**, **Managers**, model, voice, welcome message, limits and daily
+    tokens, pastes the three dialplan lines the console shows into Asterisk, and
+    watches every line's calls under Admin → Calls. A new line has no project
+    and can't be switched on yet.
+  - **Profile menu → Phone lines:** a line's managers edit its welcome, voice,
+    longest call and calls at once, hear the welcome, switch the line on or
+    off, and read its calls.
+  - **A project's Phone tab:** any maintainer or owner of the project sees it
+    and can change the assistant profile and **Who may call**, or take the
+    project off its line. Putting a project on a line also needs the person to
+    manage that line while it is free; they pick the profile and **Who may
+    call** (**Verified users only**, preselected, or **Anyone**, which shows a
+    warning).
+  - **Settings → Phone:** each person sees their six-digit **phone id** and
+    sets, changes or removes a 4 to 8 digit **PIN**.
+  - **On the phone:** a caller on a members-only line keys their phone id and
+    `#`, then their PIN and `#`. The assistant then answers as that person:
+    only what they may read in the project, counted against their own token
+    budget. The call is saved in their own chat list as "Phone call · <line
+    name>", where they can open it and keep typing. A wrong id, wrong PIN,
+    locked id, non-member or spent budget all hear the same "That didn't
+    match". Notifications (the bell) go out in three cases only: to the
+    person when their id locks; to the admins when a line's keypad pauses;
+    and to the person when their PIN was right but the call couldn't start
+    (account off, no chat access, not a member, budget spent), once per call,
+    naming the reason. A plain wrong PIN or unknown id notifies nobody.
+    Three tries a call; five wrong PINs lock an id for 15 minutes; twenty on one
+    line pause its keypad for 10 minutes.
+  - **Keys** arrive as AudioSocket key events (softphones) or as tones in the
+    audio (analog handsets), whichever the PBX sends. Keep the PBX's DTMF
+    logging off: its logs can hold PINs. With the `Dial(AudioSocket/...)` form,
+    end it with `/c(slin)`.
+  - **Calls:** an anyone call's transcript shows to an admin, a maintainer or
+    owner of its project, or a line manager who is a member of that project (a
+    manager who isn't sees the row only); a members-only call shows its row
+    only, because its words are the caller's own chat.
+  - **Upgrading:** every existing line becomes "Anyone" and keeps answering as
+    before, with no extension and no managers: an admin fills those in under
+    Admin → Phone lines. Setting up members-only lines and PINs is done in the
+    app; what is not done in the app is the Asterisk
+    configuration (the console shows it but never changes it) and the
+    `PHONE_*` settings in the server's environment.
+  English only; the listener is off until `PHONE_AUDIOSOCKET_LISTEN` is set, only
+  the peers in `PHONE_AUDIOSOCKET_ALLOW` may connect, and the knobs are
+  `PHONE_PBX_ADDRESS`, `PHONE_MAX_CALLS`, `PHONE_IDLE_S`, `PHONE_MAX_UTTERANCE_S`
+  and `PHONE_MODEL_KEEP_ALIVE`. The backend's log has one audio-statistics line per
+  call, and a warning when audio arrives at half rate (a missing `/c(slin)`).
+  `scripts/phone_fake_pbx.py` calls a line the way Asterisk does, and with
+  `--keys` presses the keys as events or as tones, for trying a setup without a
+  phone system. Tried on real calls through Asterisk. See
+  [`docs/PHONE_LINES.md`](docs/PHONE_LINES.md).
+- **Google's Chirp 3 HD voices can read the chat and Talk.** A third choice
+  under Admin → Chat options → Voice for the chat and Talk, beside Kokoro and
+  Gemini-TTS (`CHAT_VOICE=chirp` for a deployment). Chirp makes a sentence in
+  0.6–0.8 s, where Gemini-TTS takes 2.3 s or more, and it was the slowest step
+  of an all-Google call in the call benchmark. It has the same 30 voice names,
+  so the admin's voice and each person's Reply voice carry over. Chirp has no
+  Sinhala voice: a Sinhala sentence is read by Gemini-TTS when a Gemini model
+  is set, and otherwise the person is told there is no Sinhala voice and the
+  Overview warns. Text that mixes languages, such as the Hear it sample, is
+  spoken a language at a time.
+- **The English accent of Google's voices can be chosen.** American, British,
+  Indian or Australian, for Gemini-TTS and Chirp alike: the admin picks the
+  default beside Google's voice in the console (until then
+  `GOOGLE_TTS_LANGUAGE`, else American), and each person can pick their own
+  under Settings → Chat → Reply accent. Sinhala and Tamil sentences are read
+  as before.
+- **Admin → Calls shows every phone line's calls, and a call in progress as it
+  happens.** A new Calls section lists the calls of all lines, newest first, 25
+  at a time (More loads the next 25, up to the newest 200), with the line's name, start, length, end
+  reason, turns and slowest first sound; Transcript opens one. The list and an
+  open transcript read again about every 2 seconds while a call on screen is in
+  progress and about every 10 seconds otherwise, only while the tab is visible.
+  A call in progress shows no turn count or timings until it ends.
+  A call's transcript now shows each turn's timing beside its own messages (the
+  caller's line with when they stopped speaking, the reply with its first sound
+  and when it was heard, a misheard clip as "Not heard at m:ss"), matched by
+  message id; calls recorded before this keep the old list of timings.
+  Refresh reads "Refreshing…" while it works and then "Updated hh:mm:ss"; the
+  line editor's list gets the same. New API: `GET /v1/admin/phone/calls`
+  (admin only, paged by a cursor).
+
+### Changed
+
+- **A phone call no longer says "Still checking. Thanks for waiting."** The
+  "Let me check." / "One moment." filler stays. `PHONE_CHECKING_S` is gone: a
+  value left in `.env` is ignored. A line's stored "Still checking" recording is
+  ignored too; nothing needs to be re-saved.
+
+### Fixed
+
+- **A reply of nothing but `<|tool_response>` is no longer shown, saved or
+  spoken.** After a tool result, `gemma4` at its default sampling sometimes
+  ends its turn with its own control token as the whole reply (about 3 in 40
+  such steps in a test; none at temperature 0.7). A reply made only of such
+  tokens (`<|name>`, `<|name|>`, `<name|>`) is now dropped and the step asked
+  again with the same messages, once per turn; if that happens again, the step
+  adds nothing to the reply and the web chat shows "The model sent no answer".
+  Dropped steps are counted against the budget. The backend logs a warning
+  naming the token, never the conversation. Text that merely starts with `<`
+  is held only until it can't be such a token (`<b>` goes at once), and a
+  token inside an answer is left alone. Web chat, Talk and phone calls alike.
+- **A batch of sentences no longer keeps everyone else waiting for Kokoro.**
+  `/v1/batch_synthesize`, used by the browser extension (30 sentences a
+  request) and the audiobook export, held Kokoro until its last sentence:
+  about a minute for 30 sentences on CPU. Meanwhile the reader's sentences
+  timed out (15 s) and a phone caller heard silence. It now takes Kokoro one
+  sentence at a time, so a request that arrives mid-batch is rendered after
+  the current sentence. The export still runs, and a batch takes longer
+  only while others are also reading.
+- **The browser extension starts speaking within seconds, and reads pages the
+  way a listener needs them.** Reading starts with a chunk of about 100
+  characters. Each next chunk holds up to twice the characters of the one
+  before it (at most 3,000), since Kokoro renders about 5x faster than speech
+  plays, at any speed. The first sound used to wait for 30 sentences.
+  Modelled from measured render speed on real pages (not timed with audio):
+  MDN about 37 s → 3 s, a GitHub README 108 s → 1.5 s, with no silence
+  between chunks. A long selection is now chunked too, not sent as one
+  request.
+  "Read whole page aloud" announces a highlighted code block ("A code block,
+  12 lines.") or a Mermaid diagram ("A diagram.") instead of reading its
+  source. A plain `<pre>` (a man page, an RFC) is still read as prose. It
+  reads a data table as its column names, then one row at a time (hidden rows
+  skipped), and reads list items and headings separately. It skips toolbar
+  buttons, hidden text, icons and scripts, but reads FAQ buttons in headings
+  and the page behind an open cookie dialog. A plain-text file is still read
+  as prose.
+- **Read-aloud no longer stalls on a Markdown table.** A whole table was read
+  as one "sentence" (1,288 characters in one document), which Kokoro can't
+  render within the reader's 15 s request timeout. Three retries of the same
+  text failed the same way, then the reader switched to the browser's voice.
+  A table is now read as its column names, then one row at a time. A code
+  block is announced ("A code block, 12 lines.") and a Mermaid or other diagram
+  ("A diagram.") instead of read, including inside lists, where code was
+  previously read aloud. List items are spoken apart instead of glued
+  together. Page breaks and the server's citation pages don't move. A reading
+  position saved before this change, on a page with a table, list or code
+  block, resumes on the right page but may start a few sentences off. "Ask
+  about this page" now gets tables row by row and list items apart. A code
+  block inside a list reaches it as its announcement, not its glued-in text.
+- **A phone line now looks up its documents for every question.** Before,
+  after the first exchange of a call it often offered to look something up
+  ("Would you like me to check?") instead of doing it, or answered from a
+  heading in the project's list of documents: in one test call it gave no
+  fact from its document in 10 turns. Now the app searches the line's project
+  with the caller's words before the model answers, and hands it what it
+  finds; when that search keeps nothing (a "Yeah, sure."), the model is asked
+  to look the answer up itself in this turn. That request is never stored. A
+  question that finds passages costs about 3 seconds more before the first
+  word on a CPU-only machine, and the caller hears the filler phrase while the
+  model reads them. `CHAT_PREFETCH=off` turns the search off for phone lines
+  too; in the chat, `auto` is unchanged. See
+  [`docs/PHONE_LINES.md`](docs/PHONE_LINES.md#how-a-line-finds-its-answers).
+- **A phone call's first answer comes much sooner.** The first question of a call
+  whose prompt the model hadn't read yet (the first call after the model loads, or
+  the first of the day) waited while it read the line's whole prompt: about 2,150
+  tokens, 25 to 32 seconds on a CPU-only machine. Now a call offers the model only
+  the document search and the clock. The page-reading and extraction tools,
+  which a caller never needs, took 586 of those tokens, about 640 with the
+  rules' sentences about them (the outline tool is dropped too). And the
+  line's prompt is read while the welcome plays, so the first answer reads only
+  the caller's words and the search. Measured with the question sent 9 seconds
+  into the call, the model's first words came 9 to 11 seconds after it, instead of
+  25 to 32. The read is thrown away and charges no budget; it follows
+  `PHONE_MODEL_KEEP_ALIVE` (`0` turns it off), and only a model on an Ollama you
+  host gets one. The chat and Talk are unchanged. See
+  [`docs/PHONE_LINES.md`](docs/PHONE_LINES.md#a-calls-first-answer).
+- **A phone line's first answer no longer waits for its model to load.** Ollama
+  unloads a model after 5 idle minutes, and phone turns asked it to keep none,
+  so the first caller after a quiet spell waited for the model to load again
+  (about 30 s for gemma4:e4b on a CPU-only machine). Now the model is
+  loaded when the phone listener starts and kept loaded while the line is on:
+  the app asks Ollama again every 2 minutes, each call asks as it connects
+  (without waiting), and every turn of a call carries the same keep-alive. The
+  request loads the model without generating anything, with the same context
+  size as the call's turns, so the first answer never reloads it. The cost is
+  the model's memory while a line is on (about 2 GB for gemma4:e4b).
+  `PHONE_MODEL_KEEP_ALIVE` (default 15 minutes, capped by
+  `INFERENCE_KEEP_ALIVE_MAX`) is how long it stays after the line is off; `0`
+  turns this off and restores the old behaviour exactly, and a cap of 0 keeps
+  nothing. Only a model on an Ollama you host is loaded: Gemini, OpenAI-compatible
+  APIs, Ollama cloud models (`-cloud`, `:cloud`) and ollama.com get no request.
+  It doesn't fight for memory: a model someone loaded at another context size
+  is left alone; while a call lasts, a model that isn't in memory is loaded
+  only if a live call uses it (models already loaded keep being refreshed); and
+  if the lines' models don't fit in memory together, the one pushed out by the
+  other is no longer refreshed (its calls load it as they connect) until the
+  backend restarts. See
+  [`docs/PHONE_LINES.md`](docs/PHONE_LINES.md#the-lines-model-stays-loaded).
+- **Most file names, web addresses and underscores are read the way they're
+  written.** Chat read-aloud, Talk and phone calls say "dot" in file names and
+  web addresses (`Architecture.md` is "Architecture dot md", `example.com` is
+  "example dot com"), where a voice used to read the dot as the end of a
+  sentence. Each underscore inside a word is said as "underscore"
+  (`room_number` is "room underscore number"), and is no longer taken as
+  emphasis when there are two of them. Abbreviations, decimals, version
+  numbers and degrees (`e.g.`, `3.5`, `v2.3.0`, `B.Com`) keep their dots, and
+  so do some less usual names, for example `.env` (nothing before the dot),
+  `archive.7z` (an extension that starts with a digit), `notes.markdown` (one
+  longer than five letters), `photo.HEIC` (in capitals, and not a common one)
+  and `X.COM` (one letter before the dot). Documents read aloud in the reader,
+  and pages read by the Chrome extension, don't get these rules yet.
+- **Cloud requests reuse their connections.** Every request to Google's
+  speech-to-text and Gemini-TTS opened a new connection, and so did nearly
+  every chat model request: TCP and TLS set-up (about 0.1 s from Colombo to
+  Google) and a slow start on each, about 0.65 s of every all-Google Talk
+  round (72 of 73 requests in the call benchmark). Three causes: Google's
+  speech and voice made a client per request (they now share one), each chat
+  provider stopped reading a stream at its end marker so the connection was
+  closed unfinished (it now reads the end of the body, for at most 0.5 s),
+  and httpx closed idle connections after 5 s, shorter than a caller's turn
+  (now 60 s, for every cloud client). The OpenAI-compatible speech engine
+  shares one kept-open client too.
+- **Next page, Previous page and typing a page number start the new page from
+  its beginning.** By button, by key, from the phone's bottom bar or by typing
+  a number, they used to keep the old sentence position, so the new page could
+  open at "49 / 56" and Play could silently skip the page you chose.
+- **Opening a document over plain HTTP no longer throws an error in the
+  background.** Indexing from the reader there now says it needs https and
+  points to a project's Documents tab (Upload files).
+- **Attaching a text file in chat over plain HTTP no longer fails.**
+- **A diagram whose renderer doesn't start now says "If the app was just
+  updated, reload the page."**
+
 ## [2.14.0] - 2026-11-17
 
 ### Added

@@ -3,6 +3,7 @@ import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { toString as mdastToString } from 'mdast-util-to-string';
 import { SENTENCES_PER_TEXT_PAGE } from '../constants';
+import { detectCallout } from './callouts';
 
 // Shared sentence segmentation: same rule for PDF and .txt so the TTS engine
 // receives a consistent textItems shape regardless of source.
@@ -29,10 +30,13 @@ export const paginateSentences = (sentences, perPage = SENTENCES_PER_TEXT_PAGE) 
 // would slide the highlight to the wrong block.
 //
 // Block carries:
-//   raw       — exact source slice (what react-markdown re-parses + renders)
-//   plain     — stripped text for sentence extraction / TTS
-//   sentences — TTS sentence array (empty for code blocks: skipped by TTS)
-//   type      — mdast node type (paragraph, heading, list, code, blockquote, …)
+//   raw        — exact source slice (what react-markdown re-parses + renders)
+//   plain      — stripped text, what the server indexes (chunkLayout)
+//   sentences  — what the reader speaks (spokenSentences): a table row by row, a code block or diagram announced
+//   layoutSize — the block's weight when packing pages: the sentence count of `plain`, 0 for code. Pages are packed
+//                by this, not by `sentences`, so splitting what is spoken never moves a page break; the server
+//                (server/services/extract.py) reproduces this layout so a citation's page is the page shown.
+//   type       — mdast node type (paragraph, heading, list, code, blockquote, …)
 export const splitSentences = (text) =>
     text
         .replace(/\s+/g, ' ')
@@ -40,6 +44,40 @@ export const splitSentences = (text) =>
         .split(/(?<=[.!?])\s+/)
         .map(s => s.trim())
         .filter(s => s.length > 0);
+
+const DIAGRAM_LANGS = new Set(['mermaid', 'plantuml', 'puml', 'dot', 'graphviz', 'd2']);
+const CONTAINERS = new Set(['list', 'listItem', 'blockquote']);
+const endSentence = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
+
+// A code block is announced, not read: its source would be noise, and a long one used to be a single segment
+// longer than Kokoro renders inside the reader's request timeout.
+const announceCode = (node) => {
+    if (DIAGRAM_LANGS.has((node.lang || '').toLowerCase())) return 'A diagram.';
+    const lines = node.value ? node.value.split('\n').length : 0;
+    return lines === 0 ? 'A code block.' : `A code block, ${lines} ${lines === 1 ? 'line' : 'lines'}.`;
+};
+
+// A table is its columns, then one row at a time; mdastToString would glue every cell into one word-run.
+const speakTable = (node) => {
+    const [head, ...body] = node.children.map((row) => row.children.map((cell) => mdastToString(cell).trim()));
+    const named = (head || []).filter(Boolean);
+    const cols = head?.length ?? 0;
+    const intro = `A table with ${cols} ${cols === 1 ? 'column' : 'columns'}${named.length ? `: ${named.join(', ')}` : ''}.`;
+    const rows = body
+        .map((cells) => cells.filter(Boolean).join(', '))
+        .filter(Boolean)
+        .flatMap((row) => splitSentences(endSentence(row)));
+    return [intro, ...rows];
+};
+
+// What the reader speaks for one mdast node. Lists, items and quotes are walked child by child, so items are
+// spoken apart and a code block or table inside them is handled like one at the top level.
+const spokenSentences = (node) => {
+    if (node.type === 'code') return [announceCode(node)];
+    if (node.type === 'table') return speakTable(node);
+    if (CONTAINERS.has(node.type)) return (node.children || []).flatMap(spokenSentences);
+    return splitSentences(mdastToString(node));
+};
 
 export const segmentMarkdown = (rawText) => {
     if (!rawText) return [];
@@ -57,8 +95,20 @@ export const segmentMarkdown = (rawText) => {
         const raw = rawText.slice(start, end);
         const isCode = node.type === 'code';
         const plain = isCode ? '' : mdastToString(node);
-        const sentences = isCode ? [] : splitSentences(plain);
-        blocks.push({ raw, plain, sentences, type: node.type });
+        const layoutSize = isCode ? 0 : splitSentences(plain).length;
+        const sentences = spokenSentences(node);
+        // A callout is read with its title ("Warning: ..."), in place of the marker. Only the spoken sentence
+        // changes: `plain` (what chunks are built from) keeps the marker, and pages pack by `layoutSize`, so
+        // pages and chunks do not move.
+        const callout = node.type === 'blockquote' ? detectCallout(node) : null;
+        if (callout && sentences.length > 0) {
+            // Not twice: text that already opens with its title and a colon ("Warning: ...", "**Note:** ...")
+            // says it itself. Same rule in markdownToSpeech and server/phone/sentences.py.
+            const rest = sentences[0].replace(/^\[![a-z]+\]\s*/i, '');
+            const said = rest.slice(0, callout.title.length + 1).toLowerCase() === `${callout.title.toLowerCase()}:`;
+            sentences[0] = said ? rest : `${callout.title}: ${rest}`;
+        }
+        blocks.push({ raw, plain, sentences, layoutSize, type: node.type });
     }
     return blocks;
 };
@@ -97,7 +147,7 @@ export const paginateMarkdownBlocks = (blocks, perPage = SENTENCES_PER_TEXT_PAGE
     let current = [];
     let count = 0;
     for (const block of blocks) {
-        const size = block.sentences.length;
+        const size = block.layoutSize ?? block.sentences.length;
         if (current.length > 0 && count + size > perPage) {
             pages.push(buildMarkdownPage(current));
             current = [];

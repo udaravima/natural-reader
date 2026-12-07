@@ -11,7 +11,8 @@ export function useKeyboardShortcuts({
     stopPlayback,
     skipToNextSentence,
     setCurrentSentenceIndex,
-    setCurrentPage,
+    goToNextPage,
+    goToPrevPage,
     setScale,
     setDarkMode,
     setDistractionFree,
@@ -26,7 +27,8 @@ export function useKeyboardShortcuts({
             stopPlayback,
             skipToNextSentence,
             setCurrentSentenceIndex,
-            setCurrentPage,
+            goToNextPage,
+            goToPrevPage,
             setScale,
             setDarkMode,
             setDistractionFree,
@@ -50,9 +52,9 @@ export function useKeyboardShortcuts({
             const cb = callbacksRef.current;
             // Reader-only shortcuts (play/skip/page-nav) — dark-mode + zoom still
             // work everywhere. Only the reader view drives playback and page state;
-            // in chat/admin/library these keys must be inert, or (e.g.) Page-Up/Down
+            // in chat/admin/library/phone these keys must be inert, or (e.g.) Page-Up/Down
             // would silently move the hidden reader's page and it would jump on return.
-            const inReader = cb.viewMode !== 'chat' && cb.viewMode !== 'admin' && cb.viewMode !== 'library';
+            const inReader = cb.viewMode !== 'chat' && cb.viewMode !== 'admin' && cb.viewMode !== 'library' && cb.viewMode !== 'phone';
 
             switch (e.key) {
                 case SHORTCUTS.PLAY_PAUSE:
@@ -76,11 +78,11 @@ export function useKeyboardShortcuts({
                     break;
                 case SHORTCUTS.PREV_PAGE:
                     if (!inReader) break;
-                    cb.setCurrentPage(p => Math.max(1, p - 1));
+                    cb.goToPrevPage();
                     break;
                 case SHORTCUTS.NEXT_PAGE:
                     if (!inReader) break;
-                    cb.setCurrentPage(p => Math.min(cb.numPages, p + 1));
+                    cb.goToNextPage();
                     break;
                 case SHORTCUTS.ZOOM_IN:
                     if (e.ctrlKey || e.metaKey) {

@@ -20,14 +20,13 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from . import console_settings
-from .console_settings import Section, Setting
+from .console_settings import Section, Setting, parse_switch, parse_switch_env
 
 PRESETS = ("fast", "standard", "accurate")
 CONVERT_BY = ("readers", "role")
 DOCLING_CAPABILITY = "docling"
 MAX_PAGES_LIMIT = 100000
 
-_BOOL_ERROR = "Must be true or false."
 _PAGES_ERROR = f"Must be a whole number from 0 to {MAX_PAGES_LIMIT}."
 _CONVERT_BY_ERROR = "Must be readers or role."
 
@@ -75,21 +74,6 @@ def _narrow_presets(console: list[str], env: list[str]) -> list[str]:
     return [p for p in PRESETS if p in console and p in env]
 
 
-def _switch(value: Any, _fallback: Any = None) -> bool:
-    if isinstance(value, bool):
-        return value
-    raise ValueError(_BOOL_ERROR)
-
-
-def _switch_env(text: str) -> bool:
-    word = text.strip().lower()
-    if word in ("true", "1", "yes"):
-        return True
-    if word in ("false", "0", "no"):
-        return False
-    raise ValueError(_BOOL_ERROR)
-
-
 def _max_pages(value: Any, _fallback: Any = None) -> int:
     if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_PAGES_LIMIT:
         return value
@@ -113,10 +97,10 @@ SECTION = Section("documents", (
             narrow=_narrow_convert_by),
     Setting("presets", env="DOCLING_PRESETS", default=list(PRESETS), parse=_presets, parse_env=_presets_env,
             narrow=_narrow_presets),
-    Setting("ocr", env="DOCLING_ALLOW_OCR", default=True, parse=_switch, parse_env=_switch_env,
+    Setting("ocr", env="DOCLING_ALLOW_OCR", default=True, parse=parse_switch, parse_env=parse_switch_env,
             narrow=lambda console, env: console and env),
-    Setting("picture_description", env="DOCLING_ALLOW_PICTURE_DESCRIPTION", default=True, parse=_switch,
-            parse_env=_switch_env, narrow=lambda console, env: console and env),
+    Setting("picture_description", env="DOCLING_ALLOW_PICTURE_DESCRIPTION", default=True, parse=parse_switch,
+            parse_env=parse_switch_env, narrow=lambda console, env: console and env),
     Setting("max_pages", env="DOCLING_MAX_PAGES", default=0, parse=_max_pages, parse_env=_max_pages_env,
             narrow=_narrow_max_pages),
 ))

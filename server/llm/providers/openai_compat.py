@@ -12,7 +12,7 @@ import httpx
 from ..types import (Capabilities, CallSettings, Chunk, Finish, Message,
                      ProviderError, ProviderUnavailable, ReasoningDelta, TextDelta, ToolCall,
                      ToolCallReady, ToolSpec, Usage)
-from .base import (FeatureMemory, ProviderConfig, TTLCache, auth_headers, is_feature_rejection, is_overflow,
+from .base import (FeatureMemory, ProviderConfig, TTLCache, auth_headers, drain, is_feature_rejection, is_overflow,
                    fold_system, iter_lines, json_object, open_stream, parse_arguments, provider_error,
                    rejects_system_role, safe_error_message, settle_dropped)
 
@@ -95,6 +95,20 @@ class OpenAICompatProvider:
 
     async def list_models(self) -> list[str]:
         return list((await self._entries()).keys())
+
+    async def load(self, model: str, settings: CallSettings) -> bool:
+        """An OpenAI-compatible API has no "load a model" request, and a hosted one could charge for any request:
+        nothing is sent."""
+        return False
+
+    async def in_memory(self) -> dict[str, int | None] | None:
+        return None
+
+    async def read_prompt(self, model: str, messages: list[Message], tools: list[ToolSpec],
+                          settings: CallSettings) -> bool:
+        """An OpenAI-compatible API has no request that only reads a prompt, and a hosted one could charge for any
+        request: nothing is sent."""
+        return False
 
     async def capabilities(self, model: str) -> Capabilities:
         return self._features.apply(model, await self._listed_capabilities(model))
@@ -182,12 +196,14 @@ class OpenAICompatProvider:
         usage: Usage | None = None
         saw_done = False
         try:
-            async for line in iter_lines(resp):
+            lines = iter_lines(resp)
+            async for line in lines:
                 if not line.startswith("data:"):
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
                     saw_done = True
+                    await drain(lines)
                     break
                 try:
                     payload = json.loads(data)

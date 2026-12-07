@@ -12,7 +12,8 @@ const VIEW_ORDER = ['reader', 'chat', 'admin'];
 // the first held capability — the "click it, land on reader" bug. (Settings
 // was a view too; it is a dialog now, so a browser still holding 'settings'
 // lands on the first permitted view.)
-const CAP_FREE_VIEWS = ['library'];
+// The line managers' Phone lines page is one too: the server lists a manager's lines, and says none to anyone else.
+const CAP_FREE_VIEWS = ['library', 'phone'];
 
 /**
  * Boot coercion for the capability-gated views (reader/chat/admin): a persisted

@@ -9,7 +9,8 @@ const theme = { bg: '', bgSecondary: '', border: '', text: '', textSecondary: ''
 const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
 
 const tz = (over = {}) => ({ value: 'UTC', source: 'default', env: 'TZ', fallback: 'UTC', fallback_source: 'default', ...over });
-const view = (timezone = tz(), info = []) => ({ settings: { timezone }, info });
+const dl = (over = {}) => ({ value: false, source: 'default', env: 'DIAGRAM_HTML_LABELS', fallback: false, fallback_source: 'default', ...over });
+const view = (timezone = tz(), info = [], diagram = dl()) => ({ settings: { timezone, diagram_html_labels: diagram }, info });
 
 const INFO = [
   { id: 'provider:cloud', label: 'Provider cloud', value: 'openai · https://llm.example.com/v1', env: 'INFERENCE_CLOUD_URL', source: 'env' },
@@ -54,7 +55,7 @@ describe('DeploymentSection', () => {
     expect(JSON.parse(puts()[0][3].body)).toEqual({ changes: { timezone: 'Asia/Colombo' } });
     expect(document.getElementById('deployment-timezone-source')).toHaveTextContent('Set here.');
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
-    expect(showToast).toHaveBeenCalledWith('Timezone saved. It applies from the next request.', expect.any(Number));
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('The timezone applies from the next request'), expect.any(Number));
   });
 
   it('explains the timezone and ties the help and source to the control', async () => {
@@ -104,5 +105,49 @@ describe('DeploymentSection', () => {
     apiFetch.mockResolvedValue(json(500, {}));
     render(<DeploymentSection theme={theme} apiHost="" apiPort="" showToast={vi.fn()} onDirtyChange={vi.fn()} onSaved={vi.fn()} />);
     expect(await screen.findByText("Couldn't load the deployment settings.")).toBeInTheDocument();
+  });
+
+  describe('diagram labels', () => {
+    const HELP = 'Off draws labels as plain SVG text, which works everywhere. On uses HTML labels, which can wrap long text better but may show blank or cut-off labels on iPhone and in Safari.';
+    const help = () => document.getElementById('deployment-diagram-labels-help');
+    const source = () => document.getElementById('deployment-diagram-labels-source');
+
+    it('shows the label and the help', async () => {
+      mount();
+      expect(await screen.findByText('Diagram labels as HTML')).toBeInTheDocument();
+      expect(help()).toHaveTextContent(HELP);
+      expect(screen.getByRole('checkbox', { name: 'Use HTML labels' })).not.toBeChecked();
+      expect(help()).not.toHaveClass('text-amber-600');
+    });
+
+    it('turns the help amber when the switch is on, and saves the choice', async () => {
+      mount({ put: () => json(200, view(tz(), INFO, dl({ value: true, source: 'admin' }))) });
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Use HTML labels' }));
+      expect(help()).toHaveClass('text-amber-600');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(JSON.parse(puts()[0][3].body)).toEqual({ changes: { diagram_html_labels: true } });
+      await waitFor(() => expect(source()).toHaveTextContent('Set here.'));
+    });
+
+    it('names the server setting when the value comes from it', async () => {
+      mount({ initial: view(tz(), INFO, dl({ value: true, source: 'env', fallback: true, fallback_source: 'env' })) });
+      expect(await screen.findByRole('checkbox', { name: 'Use HTML labels' })).toBeChecked();
+      expect(source()).toHaveTextContent('From the server setting DIAGRAM_HTML_LABELS');
+      expect(help()).toHaveClass('text-amber-600');
+    });
+
+    it('goes back to the server setting', async () => {
+      mount({
+        initial: view(tz(), INFO, dl({ value: true, source: 'admin', fallback: false })),
+        put: () => json(200, view(tz(), INFO, dl())),
+      });
+      await screen.findByRole('checkbox', { name: 'Use HTML labels' });
+      fireEvent.click(screen.getByRole('button', { name: 'Use the server setting' }));
+      expect(screen.getByRole('checkbox', { name: 'Use HTML labels' })).not.toBeChecked();
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(JSON.parse(puts()[0][3].body)).toEqual({ changes: { diagram_html_labels: null } });
+    });
   });
 });

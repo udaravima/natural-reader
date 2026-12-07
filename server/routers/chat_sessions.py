@@ -73,6 +73,7 @@ def _row_to_session_meta(row: dict[str, Any]) -> dict[str, Any]:
         "titlePending": row["title_pending"],   # a title is being written: the list is re-read until it lands
         "scopeProject": _scope_project(row["scope_project_id"], row["scope_project_name"]),
         **_profile(row["profile_id"], row["profile_name"]),
+        "channel": row["channel"],              # 'phone' for a call's chat (the sidebar marks it), else None
         "source": "pg",
     }
 
@@ -137,7 +138,7 @@ async def list_sessions(
             f"""
             SELECT s.id, s.title, s.model, s.created_at, s.updated_at,
                    COALESCE(m.cnt, 0) AS message_count, s.title_source, {titles.PENDING_SQL} AS title_pending,
-                   s.profile_id, s.profile_name,
+                   s.profile_id, s.profile_name, s.channel,
                    {_SCOPE_COLS}
             FROM chat_sessions s
             LEFT JOIN (

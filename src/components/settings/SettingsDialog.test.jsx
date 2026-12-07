@@ -54,7 +54,7 @@ describe('SettingsDialog — a dialog over the current view', () => {
     render(<SettingsDialog {...bags()} />);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveAttribute('aria-modal', 'true');
     expect(screen.getAllByRole('tab').map((t) => t.textContent))
-      .toEqual(['Voice & reading', 'Chat', 'Appearance', 'Connection', 'Access tokens']);
+      .toEqual(['Voice & reading', 'Chat', 'Phone', 'Appearance', 'Connection', 'Access tokens']);
     expect(screen.getByRole('tab', { name: 'Voice & reading' })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -63,7 +63,7 @@ describe('SettingsDialog — a dialog over the current view', () => {
     const talkSettings = { defaults: { silence_ms: 700 }, choices: {}, setChoices: vi.fn() };
     render(<SettingsDialog {...bags({ tab: 'talk', talkSettings })} />);
     expect(screen.getAllByRole('tab').map((t) => t.textContent))
-      .toEqual(['Voice & reading', 'Chat', 'Talk', 'Appearance', 'Connection', 'Access tokens']);
+      .toEqual(['Voice & reading', 'Chat', 'Talk', 'Phone', 'Appearance', 'Connection', 'Access tokens']);
     expect(screen.getByRole('slider', { name: 'Pause that ends your turn' })).toBeInTheDocument();
   });
 
@@ -181,6 +181,13 @@ describe('SettingsDialog — a dialog over the current view', () => {
     expect(screen.getByLabelText(/configuring model/i)).toHaveValue('ollama:m1');
     fireEvent.change(screen.getByLabelText(/context window/i), { target: { value: '8192' } });
     expect(setInferenceByModel).toHaveBeenCalled();
+  });
+
+  it('renders the Phone panel (id and PIN) for everyone, even without account props', async () => {
+    apiFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ phoneId: '042137', pinSet: false, pinSetAt: null }) });
+    render(<SettingsDialog {...bags({ tab: 'phone', accountProps: undefined })} />);
+    expect(await screen.findByText('042137')).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith('', '8000', '/v1/auth/me/phone');
   });
 
   it('renders the Account panel (PAT management) in the Access tokens tab', async () => {
@@ -366,6 +373,52 @@ describe('SettingsDialog — the context size the server will use (admin console
       const body = JSON.parse(posts()[0][3].body);
       expect([body.google_voice, body.speed]).toEqual(['Puck', 1.1]);
       expect(body.text).toMatch(/ආයුබෝවන්/);
+      play.mockRestore();
+    });
+
+    it('with Chirp, says Google reads the replies and offers the same Reply voices', async () => {
+      apiFetch.mockImplementation(async (h, p, path) => (path === '/v1/chat/voice'
+        ? { ok: true, json: async () => ({ ...GOOGLE, engine: 'chirp' }) }
+        : { ok: false, status: 404, json: async () => ({}) }));
+      render(<SettingsDialog {...chat({ googleVoice: '', setGoogleVoice: vi.fn() })} />);
+      expect(await screen.findByText(/Replies and Talk are read by Google's voice Kore/)).toBeTruthy();
+      const select = await screen.findByRole('combobox', { name: 'Reply voice' });
+      expect([...select.options].map((o) => o.textContent)).toEqual(['Default (Kore)', 'Kore', 'Puck', 'Zephyr']);
+    });
+
+    // Spec 2026-11-18-chirp-voice: each person may pick the English accent too.
+    const ACCENTS = [{ code: 'en-US', label: 'American English' }, { code: 'en-GB', label: 'British English' },
+      { code: 'en-IN', label: 'Indian English' }, { code: 'en-AU', label: 'Australian English' }];
+    const accentAnswers = () => {
+      apiFetch.mockImplementation(async (h, p, path, opts) => {
+        if (path === '/v1/chat/voice' && opts?.method === 'POST') return { ok: true, json: async () => ({ audio_base64: 'UklGRg==' }) };
+        if (path === '/v1/chat/voice') return { ok: true, json: async () => ({ ...GOOGLE, engine: 'chirp', accent: 'en-IN', accents: ACCENTS }) };
+        return { ok: false, status: 404, json: async () => ({}) };
+      });
+    };
+
+    it('offers the English accents with the admin\'s as Default, and keeps the person\'s pick', async () => {
+      accentAnswers();
+      const setGoogleAccent = vi.fn();
+      render(<SettingsDialog {...chat({ googleVoice: '', setGoogleVoice: vi.fn(), googleAccent: '', setGoogleAccent })} />);
+      const select = await screen.findByRole('combobox', { name: 'Reply accent' });
+      expect([...select.options].map((o) => o.textContent)).toEqual(
+        ['Default (Indian English)', 'American English', 'British English', 'Indian English', 'Australian English']);
+      fireEvent.change(select, { target: { value: 'en-GB' } });
+      expect(setGoogleAccent).toHaveBeenCalledWith('en-GB');
+    });
+
+    it('Hear it plays the sample in the person\'s accent', async () => {
+      const { resetVoiceSamplesForTests } = await import('../../lib/speech/voiceSample');
+      resetVoiceSamplesForTests();
+      accentAnswers();
+      URL.createObjectURL = vi.fn(() => 'blob:sample');
+      const play = vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(async () => {});
+      render(<SettingsDialog {...chat({ googleVoice: 'Puck', setGoogleVoice: vi.fn(), googleAccent: 'en-AU', setGoogleAccent: vi.fn() })} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Hear Puck' }));
+      await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+      const body = JSON.parse(posts()[0][3].body);
+      expect([body.google_voice, body.google_accent]).toEqual(['Puck', 'en-AU']);
       play.mockRestore();
     });
 

@@ -176,6 +176,9 @@ def can_for(role: str | None, is_admin: bool) -> dict[str, bool]:
         "remove_docs": at("maintainer"),
         "delete": at("owner") or is_admin,
         "leave": role is not None,
+        # Putting the project on a phone line publishes it to callers: a member role is needed, with no admin bypass
+        # (spec 5.6).
+        "phone": at("maintainer"),
     }
 
 

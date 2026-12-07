@@ -36,8 +36,8 @@ server {
     # a remote picture (the app shows a link), and this makes the browser refuse one even if a future change
     # let it through: a picture's address is a way to send text out without a click. It restricts pictures
     # only; scripts, styles and connections are untouched. "always" covers error pages too.
-    # (nginx drops a server-level add_header inside a location that has its own, which is fine here: the
-    # policy that counts is the one on the page itself, served by `location /`.)
+    # (nginx drops a server-level add_header inside a location that has its own. The page itself is served by
+    # `location = /index.html` below, so that block repeats this header: keep the two in step.)
     add_header Content-Security-Policy "img-src 'self' data: blob:" always;
 
     # Serve ES modules with a JS MIME type so Firefox accepts them
@@ -53,6 +53,28 @@ server {
        types { } default_type application/wasm;
        add_header Cache-Control "public, max-age=31536000, immutable";
     }    
+
+    # OPTIONAL: the diagram renderer's files (Mermaid is about 5.7 MB; the chat and readers fetch it only when a
+    # diagram is first shown). Remove the leading "#" to use. The app works without any of this, and it needs no
+    # cache rule: every file under /mermaid/ is named for its content (frame-<hash>.html, frame-<hash>.js,
+    # mermaid-<version>.min.js), so a long cache can never serve a stale frame after an upgrade. This block only
+    # saves bandwidth. Keep /mermaid/ framable by your own pages (no X-Frame-Options: DENY, no frame-ancestors 'none').
+    #
+    # location ^~ /mermaid/ {
+    #    gzip on;
+    #    gzip_types text/javascript application/javascript;
+    #    gzip_min_length 1024;
+    #    add_header Cache-Control "public, max-age=31536000, immutable";
+    #    try_files $uri =404;
+    # }
+
+    # Revalidate the app's shell on every load, so a browser picks up a new build (and its new asset and diagram-frame
+    # names) after an upgrade instead of reopening a cached old one. try_files' fallback below lands here, so this
+    # block serves the page and must repeat the img-src policy from above (a location's own add_header replaces it).
+    location = /index.html {
+       add_header Cache-Control "no-cache";
+       add_header Content-Security-Policy "img-src 'self' data: blob:" always;
+    }
 
     location / {
        try_files $uri $uri/ /index.html;

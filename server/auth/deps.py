@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Literal
 
 from fastapi import Depends, HTTPException, Request
 
@@ -29,6 +29,7 @@ class Principal:
     capabilities: frozenset[str] = frozenset()
     scopes: frozenset[str] | None = None
     account_capabilities: frozenset[str] | None = None
+    via: Literal["session", "token"] = "session"   # how the credential arrived; the dev bypass counts as a session
 
     @property
     def can_read_aloud(self) -> bool:
@@ -50,14 +51,14 @@ async def get_conn():
         yield conn
 
 
-def _principal(row: dict) -> Principal:
+def _principal(row: dict, via: Literal["session", "token"] = "session") -> Principal:
     account = frozenset(row.get("capabilities") or [])
     raw_scopes = row.get("token_scopes")
     scopes = frozenset(raw_scopes) if raw_scopes is not None else None
     caps = token_scopes.narrow(account, scopes)
     role = "admin" if "admin" in caps else "member"
     return Principal(user_id=row["id"], email=row["email"], role=role, capabilities=caps,
-                     scopes=scopes, account_capabilities=account)
+                     scopes=scopes, account_capabilities=account, via=via)
 
 
 def auth_conn(request: Request) -> Callable[[], AbstractAsyncContextManager]:
@@ -97,9 +98,12 @@ async def resolve_principal(request: Request, conn) -> Principal:
         return _principal(row)
 
     row = None
+    via: Literal["session", "token"] = "session"
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Bearer "):
         row = await tokens.resolve_token(conn, auth[7:].strip())
+        if row is not None:
+            via = "token"
     if row is None:
         cookie = request.cookies.get(COOKIE_NAME)
         if cookie:
@@ -111,7 +115,7 @@ async def resolve_principal(request: Request, conn) -> Principal:
             status_code=403,
             detail={"status": row["status"], "message": f"Account {row['status']}"},
         )
-    return _principal(row)
+    return _principal(row, via)
 
 
 async def require_admin(principal: Principal = Depends(get_current_user)) -> Principal:
@@ -156,6 +160,17 @@ async def require_full_credential(principal: Principal = Depends(get_current_use
             status_code=403,
             detail={"error": "token_scope",
                     "message": "A scoped access token can't manage access tokens."},
+        )
+    return principal
+
+
+async def require_session(principal: Principal = Depends(get_current_user)) -> Principal:
+    """A person signed in to the app (the browser's session), never a personal access token, full-access ones
+    included. For what a leaked token must not be able to change: the phone PIN."""
+    if principal.via != "session":
+        raise HTTPException(
+            status_code=403,
+            detail={"error": "session_required", "message": "Sign in to the app to change your phone PIN."},
         )
     return principal
 
