@@ -17,6 +17,10 @@ All notable changes to this project will be documented in this file.
   reads it once, when it hangs up, and then logs all of that call's turns, so
   keep it on until the call has hung up.
 
+### Fixed
+
+- **The admin console no longer says "You have unsaved changes" after the save has landed.** Leaving a section while its save was still running (a new phone line takes seconds to save) asked about the unsaved changes, and the question stayed up after the save finished. It now goes away by itself once nothing is unsaved, and you stay where you are.
+
 ## [2.15.0] - 2026-12-07
 
 ### Added
