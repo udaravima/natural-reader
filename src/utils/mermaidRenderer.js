@@ -1,4 +1,4 @@
-// Client for the sandboxed diagram renderer frame (`/mermaid/frame.html`, see src/mermaid-frame/frame.js).
+// Client for the sandboxed diagram renderer frame (`/mermaid/frame-<hash>.html`, see src/mermaid-frame/frame.js).
 // One frame per tab, built on the first request and kept. Requests go to it one at a time. The SVG that comes back
 // is hostile text: this file only checks types and sizes and hands the string on untouched. It never parses it or
 // puts it in the page; the caller shows it as an <img> from a blob: URL.
@@ -17,8 +17,11 @@ export const LIMITS = Object.freeze({
     labelModeWaitMs: 2000,
 });
 
-const FRAME_URL = '/mermaid/frame.html';
+/* global __MERMAID_FRAME_URL__ */
+const FRAME_URL = __MERMAID_FRAME_URL__; // /mermaid/frame-<hash>.html, set by vite.mermaid.js
 const TOOK_TOO_LONG = 'The diagram took too long to draw.';
+// Also what a tab opened before an upgrade sees: its frame page was replaced, and only a reload finds the new one.
+const NOT_STARTED = 'The diagram renderer did not start. If the app was just updated, reload the page.';
 const FRAME_LOST = 'The diagram renderer stopped working. Try again.';
 
 let frame = null; // { el, ready, loads, readyTimer }
@@ -147,7 +150,7 @@ function buildFrame() {
         tearDown();
         const waiting = queue;
         queue = [];
-        for (const req of waiting) settle(req, req.reject, fail('timeout', 'The diagram renderer did not start.'));
+        for (const req of waiting) settle(req, req.reject, fail('timeout', NOT_STARTED));
     }, LIMITS.timeoutMs);
     frame = f;
     el.src = FRAME_URL;

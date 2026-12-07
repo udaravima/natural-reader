@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
+import { mermaidDefine } from './vite.mermaid.js';
 
 export default defineConfig({
+    define: mermaidDefine,
     test: {
         environment: 'jsdom',
         globals: true,

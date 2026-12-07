@@ -9,7 +9,15 @@
  */
 const cache = new Map(); // fileName -> { size, hash }
 
+// `crypto.subtle` exists only on HTTPS and localhost. On plain HTTP there is no hash: every function here then
+// resolves null (the same answer as "no file"), and callers fall back to matching by name or say the bytes could
+// not be read.
+export function canHash() {
+    return typeof globalThis.crypto?.subtle?.digest === 'function';
+}
+
 export async function sha256Hex(arrayBuffer) {
+    if (!canHash()) return null;
     const digest = await crypto.subtle.digest('SHA-256', arrayBuffer);
     return Array.from(new Uint8Array(digest))
         .map(b => b.toString(16).padStart(2, '0'))
@@ -27,7 +35,7 @@ export async function getOrComputeDocHash(fileName, arrayBuffer) {
     if (cached && cached.size === size) return cached.hash;
     const gen = generation.get(fileName) || 0;
     const hash = await sha256Hex(arrayBuffer);
-    if ((generation.get(fileName) || 0) === gen) cache.set(fileName, { size, hash });
+    if (hash && (generation.get(fileName) || 0) === gen) cache.set(fileName, { size, hash });
     return hash;
 }
 
@@ -60,4 +68,12 @@ export async function openDocHash(source) {
     const data = await readOpenDocBytes(source);
     if (!data) return null;
     return source.inLibrary ? getOrComputeDocHash(source.fileName, data) : sha256Hex(data);
+}
+
+// The toast for a document whose id came back null. On plain HTTP that is because hashing isn't available, not
+// because reading failed, and re-opening the file can't help.
+export function noDocIdMessage() {
+    return canHash()
+        ? 'Could not read document bytes — re-open the file and try again.'
+        : "Indexing from the reader needs a secure (https) connection. On this connection, add files from a project's Documents tab (Upload files).";
 }

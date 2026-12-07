@@ -30,7 +30,7 @@ All notable changes to this project will be documented in this file.
   `WARNING` and `CAUTION` draw as boxed callouts (read aloud as "Warning: ..."
   rather than "[!WARNING]"); and inline `code` is a pill again. ` ```mermaid `
   fences draw as diagrams, with Show source and Open full size. Mermaid runs in a
-  sandboxed frame (`/mermaid/frame.html`, no network, no access to the app) and
+  sandboxed frame (`/mermaid/frame-<hash>.html`, no network, no access to the app) and
   its drawing reaches the page only as a picture. A diagram that fails shows its
   source and the error, and in chat a Fix diagram button asks the model to correct
   it. The chat agent is told how to write diagrams that draw (not in Talk or phone
@@ -38,9 +38,10 @@ All notable changes to this project will be documented in this file.
   diagram labels; HTML labels may not show on iPhone or in Safari. Samples:
   `docs/samples/rich-markdown-sample.md` and the attack set
   `docs/samples/hostile-mermaid.md`; `scripts/diagram-check/` measures how often
-  a model's diagrams parse. A reverse proxy should not cache `/mermaid/frame.html`
-  or `frame.js` for long: see the optional note in
-  `docs/sample_configs/chat.example.com.sample`.
+  a model's diagrams parse. Every file under `/mermaid/` is named for its content
+  or version, so no proxy cache rule is needed;
+  `docs/sample_configs/chat.example.com.sample` shows an optional gzip and
+  long-cache block.
 - **Phone lines: ring a number and talk to an assistant that knows a
   project, open to anyone or to members only.** A call is the same conversation
   as Talk (listen, think, speak, and a caller who talks over the answer cuts it
