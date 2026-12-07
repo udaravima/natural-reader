@@ -150,6 +150,18 @@ async def test_model_not_allowed_is_422(db_conn, app):
     assert r.status_code == 422 and r.json()["detail"]["error"] == "model_not_allowed"
 
 
+async def test_a_model_the_env_forbids_is_refused_with_its_words_before_claiming(db_conn, app):
+    """The environment's refusal comes first and keeps its words, even for a model its provider doesn't list
+    either. The checks are model_settings.model_refusal's, which the phone lines share (R10.10)."""
+    app[1].allowed = False
+    app[1].listed = False
+    r = await _post(app, await member(db_conn, "alice"))
+    assert r.status_code == 422
+    assert r.json()["detail"] == {"error": "model_not_allowed", "message": "That model isn't available on this server."}
+    assert await _one(db_conn, "SELECT 1 FROM chat_sessions WHERE id='s-1'") is None
+    assert app[1].calls == []
+
+
 async def _select_chat_models(db_conn, models):
     from server.auth.users import SEED_ADMIN_ID
     from server.services import console_settings, model_settings
@@ -644,3 +656,32 @@ async def test_disconnect_during_a_silent_phase_saves_aborted_and_releases_the_c
             break
         await asyncio.sleep(0.05)
     assert row == ("aborted", "Hi") and claim is None
+
+
+FIX = {"source": "flowchart TD\nA-->B", "error": "Parse error"}
+
+
+@pytest.mark.parametrize("fix", [{**FIX, "source": "x" * 20001}, {**FIX, "error": "e" * 1001},
+                                 {**FIX, "extra": "no"}, {"source": "", "error": "e"}])
+async def test_a_bad_diagram_fix_is_refused(db_conn, app, fix):
+    r = await _post(app, await member(db_conn, "alice"), body={**BODY, "context": {"timezone": "UTC", "diagram_fix": fix}})
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("fix", [{**FIX, "source": "x" * 20000}, {**FIX, "error": "e" * 1000}])
+async def test_a_diagram_fix_at_exactly_the_limits_is_accepted(db_conn, app, fix):
+    # ChatView mirrors these two limits (20000 source characters, 1000 error characters): a drift on either side is a
+    # 422 that kills the turn, so the edge itself is pinned beside the refusals above.
+    r = await _post(app, await member(db_conn, "alice"), body={**BODY, "context": {"timezone": "UTC", "diagram_fix": fix}})
+    assert r.status_code == 200
+
+
+async def test_diagram_fix_reaches_the_model_but_not_the_stored_message(db_conn, app):
+    _, fake, _ = app
+    msg = "Fix the diagram that didn't draw in your last reply."
+    body = {**BODY, "message": {"content": msg}, "context": {"timezone": "UTC", "diagram_fix": FIX}}
+    assert (await _post(app, await member(db_conn, "alice"), body=body)).status_code == 200
+    last = [m for m in fake.calls[0]["messages"] if m.role == "user"][-1].content
+    assert last.startswith(msg) and "<failed_diagram>" in last and "flowchart TD\nA-->B" in last
+    stored = await _one(db_conn, "SELECT content FROM chat_messages WHERE role='user'")
+    assert stored[0] == msg

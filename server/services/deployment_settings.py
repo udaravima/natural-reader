@@ -1,4 +1,4 @@
-"""The deployment's own settings (admin console v2 spec §4.5), so far its timezone.
+"""The deployment's own settings (admin console v2 spec §4.5), its timezone and the diagram label style.
 
 The timezone decides where a day starts and ends for the daily token budget, the usage days the console shows,
 and the "Today is …" line a chat falls back to when the browser sends no usable zone. It resolves like every
@@ -14,7 +14,7 @@ from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
 from . import console_settings
-from .console_settings import Section, Setting
+from .console_settings import Section, Setting, parse_switch, parse_switch_env
 
 DEFAULT_ZONE = "UTC"
 
@@ -40,6 +40,10 @@ def zone_name(raw: Any) -> str:
 SECTION = Section("deployment", (
     Setting("timezone", env="TZ", default=DEFAULT_ZONE, parse=lambda value, _fallback: zone_name(value),
             parse_env=zone_name),
+    # How diagrams in chat replies and documents draw their labels (rich-markdown spec §6.6). Off is plain SVG text,
+    # which every browser draws; on is HTML labels, which can show blank or cut-off labels on iPhone and in Safari.
+    Setting("diagram_html_labels", env="DIAGRAM_HTML_LABELS", default=False, parse=parse_switch,
+            parse_env=parse_switch_env),
 ))
 
 
@@ -49,3 +53,7 @@ async def deployment_zone_name(conn, env: Mapping[str, str] = os.environ) -> str
 
 async def deployment_zone(conn, env: Mapping[str, str] = os.environ) -> ZoneInfo:
     return ZoneInfo(await deployment_zone_name(conn, env))
+
+
+async def diagram_html_labels(conn, env: Mapping[str, str] = os.environ) -> bool:
+    return (await console_settings.load(conn, SECTION, env))["diagram_html_labels"].value

@@ -16,6 +16,7 @@ from ..auth.scopes import REQUIRES, SCOPES
 from ..auth.capabilities import caps_from_claims
 from ..auth.config import load_auth_config
 from ..auth.oidc import build_oauth
+from ..phone import store as phone_store
 from ..services import avatars, people
 
 logger = logging.getLogger(__name__)
@@ -233,7 +234,9 @@ async def me(principal: deps.Principal = Depends(deps.get_current_user),
             "name": name, "first_name": row.get("first_name"), "last_name": row.get("last_name"),
             "username": row.get("username"),
             "avatar_url": avatars.url(principal.user_id, await avatars.updated_at(conn, principal.user_id)),
-            "account_url": account_url()}
+            "account_url": account_url(),
+            # whether to show the Phone lines page (spec 5.1)
+            "manages_lines": await phone_store.manages_any_line(conn, principal.user_id, principal.role == "admin")}
 
 
 # ---------- Personal access tokens ----------

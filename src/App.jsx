@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { usePersistedState, migratePersisted, resetPersisted, runOnce } from './hooks/usePersistedState';
 import { useMobileDetect } from './hooks/useMobileDetect';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { usePageTurns } from './hooks/usePageTurns';
 import { useTheme } from './hooks/useTheme';
 import { usePdfEngine } from './hooks/usePdfEngine';
 import { useTtsEngine } from './hooks/useTtsEngine';
@@ -19,10 +20,11 @@ import { migrateModelId } from './lib/modelIds';
 // Constants
 import { INFERENCE_DEFAULTS, resolveForModel, patchForModel, migrateLegacyThinking, forgetKnob } from './hooks/inference';
 import { useDeploymentDefaults } from './hooks/useDeploymentDefaults';
+import { useDiagramSettings } from './hooks/useDiagramSettings';
 
 // Utils
 import { apiFetch } from './utils/apiFetch';
-import { openDocHash, readOpenDocBytes } from './utils/docHash';
+import { noDocIdMessage, openDocHash, readOpenDocBytes } from './utils/docHash';
 import { useWorkspaceRestore } from './hooks/useWorkspaceRestore';
 import { useUserDraft } from './hooks/useUserDraft';
 import { ownedBy, visibleTo } from './lib/visibleTo';
@@ -47,6 +49,7 @@ import ChatView from './components/ChatView';
 import ChatSidebar from './components/ChatSidebar';
 import { AdminConsole } from './components/admin/AdminConsole';
 import LibraryPage from './components/library/LibraryPage';
+import PhoneLinesPage from './components/phone/PhoneLinesPage';
 import { fetchDocFile } from './lib/serverDocFile';
 import { openServerDoc, openCitation, openNoticeTarget } from './lib/openDoc';
 import { useNotifications } from './hooks/useNotifications';
@@ -119,6 +122,8 @@ export default function App() {
     active: auth.state === 'active', apiHost, apiPort,
     onResetThink: () => setInferenceByModel((m) => forgetKnob(m, 'think')),
   });
+  // How diagrams draw their labels (Admin -> Deployment); the diagrams read it from the renderer.
+  useDiagramSettings(apiHost, apiPort, auth.state === 'active');
   const [playbackSpeed, setPlaybackSpeed] = usePersistedState('playbackSpeed', deploymentDefaults.playbackSpeed);
   const [selectedVoice, setSelectedVoice] = usePersistedState('selectedVoice', deploymentDefaults.selectedVoice);
   const [requestTimeout, setRequestTimeout] = usePersistedState('requestTimeout', 15);
@@ -139,6 +144,7 @@ export default function App() {
   const [speechLanguage, setSpeechLanguage] = usePersistedState('speechLanguage', deploymentDefaults.speechLanguage);
   // Google's voice for this person's replies, when an admin has Google read them; '' for the admin's (Settings → Chat).
   const [googleVoice, setGoogleVoice] = usePersistedState('googleVoice', '');
+  const [googleAccent, setGoogleAccent] = usePersistedState('googleAccent', '');   // '' : the admin's
   // Settings, Talk: what this person changed about how Talk listens, on this device; the server's are the defaults.
   const [talkChoices, setTalkChoices] = usePersistedState('talkSettings', NO_TALK_CHOICES);
   // Composer in-progress state lives here (not in ChatView) so switching tabs —
@@ -308,6 +314,8 @@ export default function App() {
   // a capability-free view, listed in useViewModeGuard's CAP_FREE_VIEWS so the
   // guard doesn't bounce it to reader for lack of a matching capability.
   const inLibrary = viewMode === 'library';
+  // Phone lines (the line managers' page, from the profile menu) is capability-free too: see CAP_FREE_VIEWS.
+  const inPhone = viewMode === 'phone';
   // Settings is a dialog over the current view (it used to be a view of its
   // own, which unmounted the reader and stopped the narration). The last tab
   // opened is remembered; `settingsOpen` says whether the dialog is showing.
@@ -380,7 +388,7 @@ export default function App() {
   const ttsEngine = useTtsEngine({
     textItems, textItemsPage, currentSentenceIndex, setCurrentSentenceIndex,
     playbackIndexRef, currentPage, setCurrentPage, numPages,
-    selectedVoice, playbackSpeed, googleVoice, isLocalhost, volume,
+    selectedVoice, playbackSpeed, googleVoice, googleAccent, isLocalhost, volume,
     apiHost, apiPort, requestTimeout, unlimitedBatchTimeout,
     backendAvailable, pdfFileName,
     setStatus, showToast,
@@ -483,9 +491,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docLoadId]);
 
+  // Page turns (the reader's arrows, the phone's bottom bar and the page keys) all go through this one path.
+  const { goToNextPage, goToPrevPage, goToPage } = usePageTurns({ currentPage, numPages, setCurrentPage, setCurrentSentenceIndex });
   useKeyboardShortcuts({
     handlePlayPause: narrationPlayPause, stopPlayback, skipToNextSentence,
-    setCurrentSentenceIndex, setCurrentPage, setScale, setDarkMode,
+    setCurrentSentenceIndex, goToNextPage, goToPrevPage, setScale, setDarkMode,
     setDistractionFree,
     numPages,
     viewMode,
@@ -498,9 +508,6 @@ export default function App() {
 
   // --- BACKEND HEALTH CHECK ---
 
-  // Navigation helpers (used by PdfViewer, MobileBottomNav, keyboard shortcuts)
-  const goToNextPage = useCallback(() => setCurrentPage(p => Math.min(numPages, p + 1)), [numPages, setCurrentPage]);
-  const goToPrevPage = useCallback(() => setCurrentPage(p => Math.max(1, p - 1)), [setCurrentPage]);
   const skipToPrevSentence = useCallback(() => setCurrentSentenceIndex(prev => Math.max(-1, prev - 1)), [setCurrentSentenceIndex]);
 
   const checkBackend = async () => {
@@ -555,15 +562,15 @@ export default function App() {
   // out at the window level so the reader's DragOverlay never appears and the
   // file isn't routed through processFile() (which expects PDF/TXT).
   const handleDragOver = (e) => {
-    if (inChat || inAdmin || inLibrary || settingsOpen) return;
+    if (inChat || inAdmin || inLibrary || inPhone || settingsOpen) return;
     e.preventDefault(); e.stopPropagation(); setIsDragging(true);
   };
   const handleDragLeave = (e) => {
-    if (inChat || inAdmin || inLibrary || settingsOpen) return;
+    if (inChat || inAdmin || inLibrary || inPhone || settingsOpen) return;
     e.preventDefault(); e.stopPropagation(); setIsDragging(false);
   };
   const handleDrop = (e) => {
-    if (inChat || inAdmin || inLibrary || settingsOpen) return;
+    if (inChat || inAdmin || inLibrary || inPhone || settingsOpen) return;
     e.preventDefault(); e.stopPropagation(); setIsDragging(false);
     const files = e.dataTransfer.files;
     if (files.length === 0) return;
@@ -593,7 +600,7 @@ export default function App() {
     processFile,
     showToast,
     showReader: () => setViewMode('reader'),
-    goToPage: (n) => { setCurrentPage(n); setCurrentSentenceIndex(-1); },
+    goToPage,
   };
   const handleOpenLibraryDoc = (doc) => openServerDoc(openDocDeps, doc.doc_id, doc.file_name);
   const handleOpenCitation = (docId, page, docName) => openCitation(openDocDeps, {
@@ -897,7 +904,7 @@ export default function App() {
   const handleIndexDocument = useCallback(async () => {
     if (!pdfFileName) return;
     const docId = await ensureDocHash();
-    if (!docId) { showToast('Could not read document bytes — re-open the file and try again.', 4000); return; }
+    if (!docId) { showToast(noDocIdMessage(), 4000); return; }
     const setIndex = (id, patch) =>
       setDocIndexByDocId((prev) => ({ ...prev, [id]: { ...(prev[id] || {}), ...patch } }));
 
@@ -960,7 +967,7 @@ export default function App() {
     if (!pdfFileName || fileType !== 'pdf') return;
     const docId = await ensureDocHash();
     if (!docId) {
-      showToast('Could not read document bytes — re-open the file and try again.', 4000);
+      showToast(noDocIdMessage(), 4000);
       return;
     }
     setDocConvertByDocId((prev) => ({
@@ -1297,6 +1304,7 @@ export default function App() {
           notifications={auth.state === 'active' ? notifications : null}
           onOpenNotice={handleOpenNotice}
           onOpenSettings={openSettings}
+          onOpenPhoneLines={() => leaveAdmin(() => setViewMode('phone'))}
           chatPanelOpen={showChatPanel}
           onToggleChatPanel={chatPanelAvailable && canReader ? () => setChatPanelOpen((v) => !v) : null}
         />
@@ -1315,7 +1323,7 @@ export default function App() {
             onUserChanged={auth.patchUser} showToast={showToast} />
         ) : null}
         voiceSettings={{ selectedVoice, setSelectedVoice, playbackSpeed, setPlaybackSpeed, volume, setVolume, isLocalhost, setIsLocalhost, requestTimeout, setRequestTimeout, unlimitedBatchTimeout, setUnlimitedBatchTimeout, isPreviewingVoice, previewVoice, stopVoicePreview, clearCache }}
-        chatSettings={{ chatTtsMode, setChatTtsMode, chatAutoTts, setChatAutoTts, speechLanguage, setSpeechLanguage, googleVoice, setGoogleVoice, playbackSpeed, apiHost, apiPort, canChat, inferenceByModel, setInferenceByModel, inferenceBase, availableModels, selectedModel }}
+        chatSettings={{ chatTtsMode, setChatTtsMode, chatAutoTts, setChatAutoTts, speechLanguage, setSpeechLanguage, googleVoice, setGoogleVoice, googleAccent, setGoogleAccent, playbackSpeed, apiHost, apiPort, canChat, inferenceByModel, setInferenceByModel, inferenceBase, availableModels, selectedModel }}
         talkSettings={canTalk ? { defaults: speechStatus?.window ?? null, choices: talkChoices, setChoices: setTalkChoices } : null}
         connectionSettings={{ apiHost, setApiHost, apiPort, setApiPort, backendAvailable }}
         appearanceSettings={{ darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
@@ -1358,7 +1366,7 @@ export default function App() {
             refreshHelper={chatRefreshHelper}
             generateTitle={chatGenerateTitle}
           />
-        ) : inAdmin || inLibrary ? null : (
+        ) : inAdmin || inLibrary || inPhone ? null : (
         canReader && <Sidebar
           theme={theme}
           darkMode={darkMode}
@@ -1400,6 +1408,14 @@ export default function App() {
               onSectionOpened={() => setAdminOpenRequest(null)}
             />
           )
+        ) : inPhone ? (
+          <PhoneLinesPage
+            theme={theme}
+            apiHost={apiHost}
+            apiPort={apiPort}
+            showToast={showToast}
+            onBack={() => setViewMode('library')}
+          />
         ) : inLibrary ? (
           <LibraryPage
             theme={theme}
@@ -1427,7 +1443,7 @@ export default function App() {
             textItems={textItems}
             currentSentenceIndex={currentSentenceIndex}
             currentPage={currentPage} setCurrentPage={setCurrentPage}
-            goToNextPage={goToNextPage} goToPrevPage={goToPrevPage}
+            goToNextPage={goToNextPage} goToPrevPage={goToPrevPage} goToPage={goToPage}
             numPages={numPages}
             scale={scale} setScale={setScale}
             canvasRef={canvasRef}
@@ -1504,7 +1520,7 @@ export default function App() {
         <MobileBottomNav
           theme={theme}
           effectiveIsMobile={effectiveIsMobile}
-          hasDocument={hasDocument && !inChat && !inAdmin && !inLibrary}
+          hasDocument={hasDocument && !inChat && !inAdmin && !inLibrary && !inPhone}
           currentPage={currentPage} setCurrentPage={setCurrentPage}
           numPages={numPages}
           currentSentenceIndex={currentSentenceIndex}
@@ -1532,7 +1548,7 @@ export default function App() {
           skipToPrevSentence={skipToPrevSentence}
           currentPage={currentPage}
           numPages={numPages}
-          setCurrentPage={setCurrentPage}
+          goToPage={goToPage}
         />
       )}
 

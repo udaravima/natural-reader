@@ -2,6 +2,7 @@
 tool-argument parsing, and the per-model memory of rejected features (spec §4.2)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -41,6 +42,19 @@ class Provider(Protocol):
 
     def stream_chat(self, model: str, messages: list[Message], tools: list[ToolSpec],
                     settings: CallSettings) -> AsyncIterator[Chunk]: ...
+
+    # Holding a model in memory, for a server that loads models (Ollama). A hosted API has nothing to load: its
+    # `load` is a no-op that sends nothing and returns False, and its `in_memory` is None. `in_memory` is
+    # {name: the context size it is loaded with, None when not reported}.
+    async def load(self, model: str, settings: CallSettings) -> bool: ...
+
+    async def in_memory(self) -> dict[str, int | None] | None: ...
+
+    # Reading a prompt ahead of a turn, for a server that caches prompts by their prefix (Ollama): the messages and
+    # tools a turn with `settings` would send, with at most one token generated and thrown away. A hosted API
+    # caches nothing for us: a no-op that sends nothing and returns False.
+    async def read_prompt(self, model: str, messages: list[Message], tools: list[ToolSpec],
+                          settings: CallSettings) -> bool: ...
 
 
 def auth_headers(cfg: ProviderConfig) -> dict[str, str]:
@@ -245,6 +259,22 @@ async def open_stream(client: httpx.AsyncClient, request: httpx.Request) -> http
         logger.warning("Provider answered HTTP %s: %s", resp.status_code, safe_error_message(raw))
         raise provider_error(resp.status_code, raw)
     return resp
+
+
+DRAIN_S = 0.5   # the end of a body follows its last event at once; never wait long on one that doesn't come
+
+
+async def drain(lines: AsyncIterator[str]) -> None:
+    """Read what follows a stream's end marker ([DONE], or Ollama's done line): normally only the end of the body.
+    Closing a response before that drops its connection, so the next request pays TCP and TLS again (every Gemini
+    request in the 2026-11-17 call benchmark did); read to the end, it goes back to the pool. Bounded by DRAIN_S,
+    and any error here is moot: the reply is already complete."""
+    try:
+        async with asyncio.timeout(DRAIN_S):
+            async for _ in lines:
+                pass
+    except (TimeoutError, ProviderTimeout, ProviderUnavailable):
+        pass
 
 
 async def iter_lines(resp: httpx.Response) -> AsyncIterator[str]:

@@ -296,7 +296,7 @@ What it looks like:
 - The chips come from the server (`data-sources` event, saved with the reply as a `sources` note), so they show after a reload too. Pins aren't counted: a pin may come from a different document than the one the chips open.
 - **Why:** a correct answer without "(page N)" was the largest failure left in the eval (2026-10-05). The eval now counts a fact case's pages as cited inline or by a chip, and reports the model's own inline citation rate separately.
 
-**When Stage 0 runs (v2.4): `CHAT_PREFETCH=auto|on|off`, default `auto`.** `auto` runs it only for a model offered no document tools, whose only way to see the document it is; a model with tools searches for itself (agent-first). `on` always runs it, `off` never. Measured 2026-10-05 on the eval (§6.5):
+**When Stage 0 runs (v2.4): `CHAT_PREFETCH=auto|on|off`, default `auto`.** `auto` runs it only for a model offered no document tools, whose only way to see the document it is; a model with tools searches for itself (agent-first), except on a phone line's turns, which run it on `auto` too ([PHONE_LINES.md](PHONE_LINES.md#how-a-line-finds-its-answers)). `on` always runs it, `off` never. Measured 2026-10-05 on the eval (§6.5):
 
 | Model | on | off |
 |---|---|---|
@@ -581,7 +581,7 @@ The full list (rename/tags, shares, convert, converted Markdown) and who may cal
 
 ## 10. Performance — audiobook export & multi-worker
 
-The audiobook export (header **Library** icon, v1.7.0+) synthesises one page per `/v1/batch_synthesize` call and stitches the WAVs client-side. The frontend loop pipelines up to **3 page-synths in parallel** by default. With the default single-worker server those three requests still queue at the worker, so the parallelism is mostly a small startup-overlap win.
+The audiobook export (header **Library** icon, v1.7.0+) synthesises one page per `/v1/batch_synthesize` call and stitches the WAVs client-side. The frontend loop pipelines up to **3 page-synths in parallel** by default. With the default single-worker server those three requests take turns at the one Kokoro, one sentence at a time, so they finish at about the same time rather than one after another; the total time is the same, so the parallelism is mostly a small startup-overlap win.
 
 To actually fan synthesis across CPU cores, run the server with multiple uvicorn workers — each one loads its own Kokoro ONNX session, so an audiobook job with N workers truly runs N pages at a time:
 

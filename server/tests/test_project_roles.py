@@ -28,20 +28,20 @@ def test_role_at_least(role, minimum, expected):
 
 @pytest.mark.parametrize("role,is_admin,expected", [
     (None, False, dict(edit=False, manage_members=False, manage_owners=False, file_docs=False,
-                       remove_docs=False, delete=False, leave=False)),
+                       remove_docs=False, delete=False, leave=False, phone=False)),
     ("reader", False, dict(edit=False, manage_members=False, manage_owners=False, file_docs=False,
-                           remove_docs=False, delete=False, leave=True)),
+                           remove_docs=False, delete=False, leave=True, phone=False)),
     ("contributor", False, dict(edit=False, manage_members=False, manage_owners=False, file_docs=True,
-                                remove_docs=False, delete=False, leave=True)),
+                                remove_docs=False, delete=False, leave=True, phone=False)),
     ("maintainer", False, dict(edit=True, manage_members=True, manage_owners=False, file_docs=True,
-                               remove_docs=True, delete=False, leave=True)),
+                               remove_docs=True, delete=False, leave=True, phone=True)),
     ("owner", False, dict(edit=True, manage_members=True, manage_owners=True, file_docs=True,
-                          remove_docs=True, delete=True, leave=True)),
+                          remove_docs=True, delete=True, leave=True, phone=True)),
     # Admins manage any project but file/remove documents only through a member role (§5).
     (None, True, dict(edit=True, manage_members=True, manage_owners=True, file_docs=False,
-                      remove_docs=False, delete=True, leave=False)),
+                      remove_docs=False, delete=True, leave=False, phone=False)),
     ("reader", True, dict(edit=True, manage_members=True, manage_owners=True, file_docs=False,
-                          remove_docs=False, delete=True, leave=True)),
+                          remove_docs=False, delete=True, leave=True, phone=False)),
 ])
 def test_can_for(role, is_admin, expected):
     assert authz.can_for(role, is_admin) == expected

@@ -96,6 +96,13 @@ class WebIn(BaseModel):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
+class DiagramFixIn(BaseModel):
+    """The details of a diagram that failed to draw (Fix diagram): sent to the model as fenced data."""
+    model_config = ConfigDict(extra="forbid")
+    source: str = Field(min_length=1, max_length=20000)
+    error: str = Field(min_length=1, max_length=1000)
+
+
 class ContextIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     doc_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -104,6 +111,7 @@ class ContextIn(BaseModel):
     project_id: UUID | None = None
     timezone: str | None = Field(default=None, max_length=64)
     web: WebIn | None = None
+    diagram_fix: DiagramFixIn | None = None
     spoken: bool = False   # the reply will be read aloud in the speech window
     # The profile picked for this chat (profile library spec): one that is gone or off is not an error, the turn
     # uses the chat's own or the default, and its `start` event says which.
@@ -197,10 +205,6 @@ async def _models_settings() -> model_settings.ModelsSettings:
     except Exception:  # noqa: BLE001 — chat must survive a Postgres hiccup here
         logger.warning("The model settings couldn't be read: using the environment's", exc_info=True)
         return model_settings.from_env()
-
-
-def _console_allows(ms: model_settings.ModelsSettings, model_id: str) -> bool:
-    return not ms.chat_models or any(model_settings.same_model(model_id, chosen) for chosen in ms.chat_models)
 
 
 async def _check_project(session_id: str, principal: Principal, project_id: str, session_exists: bool) -> None:
@@ -365,14 +369,14 @@ async def post_turn(session_id: SessionId, request: Request,
     pins = info.pins if info is not None else (body.session.pins if body.session else [])
     if not body.message.content.strip() and not attachments and not pins:
         raise refusal(422, "empty_message", "Type a message or attach something first.")
-    if not llm.is_allowed(body.model):
+    # The environment's list, the console's narrowing of it, then the provider's own list: the checks a phone call
+    # and a line's save make too (model_settings.model_refusal, R10.10).
+    why = await model_settings.model_refusal(await _models_settings(), body.model, llm)
+    if why == "not_listed":
+        raise refusal(422, "model_not_allowed", "This model isn't available.")
+    if why is not None:
         raise refusal(422, "model_not_allowed", "That model isn't available on this server.")
     model_id = llm.canonical_id(body.model)
-    # The console can only narrow the env's list; an empty selection leaves it as it is.
-    if not _console_allows(await _models_settings(), model_id):
-        raise refusal(422, "model_not_allowed", "That model isn't available on this server.")
-    if not await llm.is_listed(model_id):
-        raise refusal(422, "model_not_allowed", "This model isn't available.")
     caps = await _capabilities(llm, model_id)
     for kind, flag, word in (("image", caps.vision, "images"), ("audio", caps.audio, "audio")):
         if flag is False and any(a.kind == kind for a in attachments):
@@ -406,6 +410,8 @@ async def post_turn(session_id: SessionId, request: Request,
         settings=call_settings(body.settings),
         doc_id=body.context.doc_id, timezone=body.context.timezone, project_id=project_id,
         web_query=body.context.web.query if body.context.web else None, spoken=body.context.spoken,
+        diagram_fix=(body.context.diagram_fix.source, body.context.diagram_fix.error)
+        if body.context.diagram_fix else None,
         profile_id=body.context.profile_id)
     events = run_turn(req, claim, router=llm, cfg=cfg, deployment_budget=budget)
     return _EagerCloseStreamingResponse(_sse(events), turn=events, abandon=lambda: abandon_turn(req, claim),

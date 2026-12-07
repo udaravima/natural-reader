@@ -1,33 +1,18 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { remarkCallouts } from '../utils/callouts';
+import Callout from './markdown/Callout';
 import rehypeSlug from 'rehype-slug';
+import { ActiveBlockContext } from './markdown/ActiveBlockContext';
+import { makeCodeOverrides } from './markdown/codeOverrides';
+import { loadHighlighter } from './markdown/highlight';
 import { WorkspaceLink, WorkspaceImage } from './WorkspaceLink';
 
-/**
- * Renders a paginated chunk of markdown via react-markdown + remark-gfm.
- * Mirrors TextPageRenderer's container styling but highlights at the *block*
- * (paragraph / list / heading / table) level — `paragraphMap[i]` maps the
- * currently-spoken sentence to the block it belongs to.
- *
- * Highlight alignment uses each rendered element's `node.position.start.offset`
- * (passed by react-markdown when `passNode` is on, which is the default) and
- * looks it up in `pageData.blockOffsets`. This works regardless of nesting
- * depth — an inner `<ul>` inside a list item resolves to its enclosing
- * top-level list block, not a separate one.
- */
-export default function MarkdownPageRenderer({
-    theme,
-    darkMode,
-    pageData,
-    currentSentenceIndex,
-    scale,
-    effectiveIsMobile,
-}) {
-    const fontSize = Math.round(15 * scale);
-    const activeBlock = pageData?.paragraphMap?.[currentSentenceIndex] ?? -1;
-    const containerRef = useRef(null);
-
+// Builds the react-markdown component set. Called once per darkMode/pageData
+// (see useMemo above), never per sentence: the active block comes in through
+// ActiveBlockContext so component identity stays stable and DOM nodes survive.
+function buildComponents(darkMode, pageData) {
     const findBlockIndex = (offset) => {
         const ranges = pageData?.blockOffsets;
         if (!ranges || offset == null) return -1;
@@ -37,13 +22,6 @@ export default function MarkdownPageRenderer({
         }
         return -1;
     };
-
-    // Auto-scroll the active block into view when it changes (mirrors usePdfEngine behavior).
-    useEffect(() => {
-        if (activeBlock < 0 || !containerRef.current) return;
-        const el = containerRef.current.querySelector(`[data-block-index="${activeBlock}"]`);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, [activeBlock]);
 
     const highlightFor = (isActive) => {
         if (!isActive) return '';
@@ -59,6 +37,7 @@ export default function MarkdownPageRenderer({
     // elements we only attach it when the node's start matches the block start.
     const wrapBlock = (Tag, baseClass = '') => {
         const Component = ({ children, node, ...props }) => {
+            const activeBlock = useContext(ActiveBlockContext);
             const offset = node?.position?.start?.offset;
             const i = findBlockIndex(offset);
             const isActive = i >= 0 && i === activeBlock;
@@ -76,7 +55,23 @@ export default function MarkdownPageRenderer({
         return Component;
     };
 
-    const components = {
+    // Fenced blocks and diagrams carry the block index (auto-scroll looks it up)
+    // and the same ring as other blocks while their announcement is read aloud.
+    const codeOverrides = makeCodeOverrides({
+        surface: 'reader',
+        darkMode,
+        preProps: (node, activeBlock) => {
+            const offset = node?.position?.start?.offset;
+            const i = findBlockIndex(offset);
+            const isTopLevel = i >= 0 && pageData.blockOffsets[i][0] === offset;
+            return {
+                'data-block-index': isTopLevel ? i : undefined,
+                className: `transition-colors duration-200 ${isTopLevel ? highlightFor(i === activeBlock) : ''}`,
+            };
+        },
+    });
+
+    return {
         p: wrapBlock('p', 'my-2 leading-relaxed px-1'),
         h1: wrapBlock('h1', 'text-3xl font-bold mt-5 mb-3 px-1'),
         h2: wrapBlock('h2', 'text-2xl font-bold mt-4 mb-2 px-1'),
@@ -90,28 +85,25 @@ export default function MarkdownPageRenderer({
         a: ({ children, href, ...props }) => (
             <WorkspaceLink {...props} href={href}>{children}</WorkspaceLink>
         ),
-        code: ({ inline, children, ...props }) => inline
-            ? <code {...props} className={`px-1 py-0.5 rounded text-[0.9em] font-mono ${darkMode ? 'bg-slate-700/60' : 'bg-slate-200'}`}>{children}</code>
-            : <code {...props} className="font-mono">{children}</code>,
-        pre: ({ children, node, ...props }) => {
-            const offset = node?.position?.start?.offset;
-            const i = findBlockIndex(offset);
-            const isTopLevel = i >= 0 && pageData.blockOffsets[i][0] === offset;
-            return (
-                <pre
-                    {...props}
-                    data-block-index={isTopLevel ? i : undefined}
-                    className={`my-3 p-3 rounded-lg overflow-x-auto text-sm font-mono ${darkMode ? 'bg-slate-800/80 text-slate-100' : 'bg-slate-900/90 text-slate-100'}`}
-                >
-                    {children}
-                </pre>
-            );
-        },
-        blockquote: ({ children, node, ...props }) => {
+        ...codeOverrides,
+        blockquote: function Blockquote({ children, node, ...props }) {
+            const activeBlock = useContext(ActiveBlockContext);
             const offset = node?.position?.start?.offset;
             const i = findBlockIndex(offset);
             const isActive = i >= 0 && i === activeBlock;
             const isTopLevel = i >= 0 && pageData.blockOffsets[i][0] === offset;
+            if (props['data-callout']) {
+                return (
+                    <Callout
+                        type={props['data-callout']}
+                        darkMode={darkMode}
+                        data-block-index={isTopLevel ? i : undefined}
+                        className={`transition-colors duration-200 ${isTopLevel ? highlightFor(isActive) : ''}`}
+                    >
+                        {children}
+                    </Callout>
+                );
+            }
             return (
                 <blockquote
                     {...props}
@@ -122,7 +114,8 @@ export default function MarkdownPageRenderer({
                 </blockquote>
             );
         },
-        table: ({ children, node, ...props }) => {
+        table: function Table({ children, node, ...props }) {
+            const activeBlock = useContext(ActiveBlockContext);
             const offset = node?.position?.start?.offset;
             const i = findBlockIndex(offset);
             const isActive = i >= 0 && i === activeBlock;
@@ -144,6 +137,44 @@ export default function MarkdownPageRenderer({
         ),
         img: ({ alt, src, ...props }) => <WorkspaceImage {...props} alt={alt} src={src} />,
     };
+}
+
+/**
+ * Renders a paginated chunk of markdown via react-markdown + remark-gfm.
+ * Mirrors TextPageRenderer's container styling but highlights at the *block*
+ * (paragraph / list / heading / table) level — `paragraphMap[i]` maps the
+ * currently-spoken sentence to the block it belongs to.
+ *
+ * Highlight alignment uses each rendered element's `node.position.start.offset`
+ * (passed by react-markdown when `passNode` is on, which is the default) and
+ * looks it up in `pageData.blockOffsets`. This works regardless of nesting
+ * depth — an inner `<ul>` inside a list item resolves to its enclosing
+ * top-level list block, not a separate one.
+ */
+const REMARK_PLUGINS = [remarkGfm, remarkCallouts];
+
+export default function MarkdownPageRenderer({
+    theme,
+    darkMode,
+    pageData,
+    currentSentenceIndex,
+    scale,
+    effectiveIsMobile,
+}) {
+    // Fetch the code-colouring chunk once this surface is on screen (idempotent).
+    useEffect(() => { loadHighlighter(); }, []);
+    const fontSize = Math.round(15 * scale);
+    const activeBlock = pageData?.paragraphMap?.[currentSentenceIndex] ?? -1;
+    const containerRef = useRef(null);
+
+    // Auto-scroll the active block into view when it changes (mirrors usePdfEngine behavior).
+    useEffect(() => {
+        if (activeBlock < 0 || !containerRef.current) return;
+        const el = containerRef.current.querySelector(`[data-block-index="${activeBlock}"]`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, [activeBlock]);
+
+    const components = useMemo(() => buildComponents(darkMode, pageData), [darkMode, pageData]);
 
     if (!pageData || (pageData.blocks?.length ?? 0) === 0) {
         return (
@@ -171,9 +202,11 @@ export default function MarkdownPageRenderer({
                 minHeight: '60vh',
             }}
         >
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSlug]} components={components}>
-                {pageData.rawMarkdown}
-            </ReactMarkdown>
+            <ActiveBlockContext.Provider value={activeBlock}>
+                <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={[rehypeSlug]} components={components}>
+                    {pageData.rawMarkdown}
+                </ReactMarkdown>
+            </ActiveBlockContext.Provider>
         </div>
     );
 }

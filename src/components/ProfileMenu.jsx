@@ -1,18 +1,18 @@
 import { useRef, useState } from 'react';
-import { UserCircle, User, Settings as SettingsIcon, Moon, Sun, LogOut } from 'lucide-react';
+import { UserCircle, User, Settings as SettingsIcon, Moon, Sun, LogOut, Phone } from 'lucide-react';
 import Avatar from './account/Avatar';
 import { useMenuDismiss } from '../hooks/useMenuDismiss';
 
 /**
  * Header profile dropdown: identity, a Settings shortcut, a dark-mode quick
- * toggle, and Log out. Persistent (lives in the always-mounted Header), so it's
+ * toggle, and Log out. A person who manages a phone line also gets "Phone lines" (`user.manages_lines`). Persistent (lives in the always-mounted Header), so it's
  * reachable from every view — unlike the old logout that was buried in the
  * reader sidebar's account panel. Open/outside-click/Escape behaviour mirrors
  * PdfToolbarMenu / HeaderOverflowMenu (useMenuDismiss). The wrapper is
  * data-own-keys: with the focus on the button or in the menu, Space and Escape
  * belong to the menu, not to the reader's narration shortcuts.
  */
-export default function ProfileMenu({ theme, user, apiHost, apiPort, darkMode, setDarkMode, onOpenSettings, onLogout }) {
+export default function ProfileMenu({ theme, user, apiHost, apiPort, darkMode, setDarkMode, onOpenSettings, onOpenPhoneLines, onLogout }) {
     const [open, setOpen] = useState(false);
     const wrapRef = useRef(null);
 
@@ -65,6 +65,16 @@ export default function ProfileMenu({ theme, user, apiHost, apiPort, darkMode, s
                         <SettingsIcon size={16} className={`shrink-0 ${theme.textSecondary}`} />
                         <span className={`text-sm font-semibold ${theme.text}`}>Settings</span>
                     </button>
+                    {user?.manages_lines && (
+                        <button
+                            role="menuitem"
+                            onClick={() => { onOpenPhoneLines?.(); setOpen(false); }}
+                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left ${theme.hover} transition-colors`}
+                        >
+                            <Phone size={16} className={`shrink-0 ${theme.textSecondary}`} />
+                            <span className={`text-sm font-semibold ${theme.text}`}>Phone lines</span>
+                        </button>
+                    )}
                     <button
                         role="menuitem"
                         onClick={() => setDarkMode((v) => !v)}

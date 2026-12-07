@@ -408,6 +408,14 @@ it works there, it's the cache. Kill it client-side (`chrome://flags/#enable-qui
 browsers to forget the stale h3 mapping. Do **not** touch `proxy_http_version
 1.1`; that governs nginx↔upstream, a different leg entirely.
 
+## Diagram label style
+
+Diagrams (mermaid code blocks in chat replies and documents) draw with plain SVG text labels by default, which every browser shows correctly. `DIAGRAM_HTML_LABELS=true` (also `1` or `yes`; `false`, `0`, `no` for off) switches to HTML labels, which can wrap long text better but may show blank or cut-off labels on iPhone and in Safari. **Admin console → Deployment → Diagram labels as HTML** wins over the variable, and its **Use the server setting** goes back to it. A value that isn't a yes/no word is ignored with one log warning and the default applies. A browser reads the choice once when the page loads, so a change reaches people on their next page load.
+
+## Serving the diagram renderer (`/mermaid/`)
+
+Diagrams are drawn in a hidden frame the app loads from `/mermaid/frame-<hash>.html` on its own origin, and shown as images from `blob:` addresses. If you add any of these headers or policies site-wide (or to `/mermaid/`), every diagram fails with "The diagram renderer did not start. If the app was just updated, reload the page.": `X-Frame-Options: DENY`; a `Content-Security-Policy` with `frame-ancestors 'none'`; `frame-src` or `child-src` set to `'none'`; or an `img-src` that doesn't list `blob:`. Keep the frame URL framable by the app's own pages, and add `blob:` to `img-src` if you set one. The frame files are named by a hash of their content (`frame-<hash>.html`, `frame-<hash>.js`) and the Mermaid file by its version (`mermaid-<version>.min.js`), so no cache rule is needed: a cached frame can never ask for a script that is gone. A tab left open during an upgrade must be reloaded before its first diagram, because its app still asks for the old frame name, which an upgrade removes (the same message appears). To make browsers pick up a new app after an upgrade, send `Cache-Control: no-cache` for `/index.html` (the sample config does). You may still give `/mermaid/` a long `Cache-Control` and gzip (Mermaid is about 5.7 MB, 1.7 MB gzipped); `docs/sample_configs/chat.example.com.sample` shows an optional block for that. This guide has not verified `X-Frame-Options: SAMEORIGIN` or `frame-ancestors 'self'`, so test either on your own deployment before relying on it.
+
 ## What the app is called
 
 Three settings in `.env`, read once at start, so a change needs a restart:
@@ -1555,6 +1563,7 @@ JavaScript; a Content-Security-Policy needs `'wasm-unsafe-eval'` in `script-src`
 | **Speech model `base.en`** (**Admin → Chat options → Speech model**) | 0.4 s for a short clip against 1.0 s for `small`, at about 9% word errors against 7%. `small.en` is the choice if accuracy matters more. It applies to the whole deployment, the microphone included, so don't use an English-only model if people dictate in other languages |
 | **A cloud chat model** | A local model on the same CPU added about 1.4 s, because it competes with Kokoro for cores |
 | `TTS_CPU_THREADS` (default 6) | Kokoro was slower on all 24 cores than on 6, and about twice as slow again with 32 threads |
+| `TTS_LANES` (default 1) | Renders at once, each in its own Kokoro session (about 370 MB each). Keep 1 unless the machine has cores to spare: it serves several readers, callers and batches together but makes no single render faster. On 24 cores / 32 threads at 6 threads each: 2 lanes 1.37x the throughput, 3 lanes 1.59x, 4 lanes 1.73x, while one render among 3 busy lanes took 4.4 s instead of 2.5 s. Keep `TTS_LANES × TTS_CPU_THREADS` well under the CPU threads (hyper-threads count); the server warns at start only when it is over, so leave room yourself. On a GPU, each lane is its own session with its own GPU memory, and the start-up line lists each lane's provider |
 | `KOKORO_MODEL_PATH` | `kokoro-v1.0.fp16.onnx` is half the size and about 15% faster, but the audio isn't identical (it took 8.90 s where the stock file took 8.70 s), so listen first. Never `int8` on a CPU: smaller, and 4 times slower |
 
 First sound after the person stops talking, median of 12 turns with
@@ -1757,8 +1766,9 @@ let the screen sleep, and with it the microphone.
 
 **Optional, and off until you configure it.** Google Cloud can hear speech in place of
 Whisper (the microphone and Talk), and speak the chat's replies and Talk in place of
-Kokoro, through Gemini-TTS. It is for languages the local models handle badly, and for
-comparing. Gemini-TTS lists Tamil as generally available and Sinhala in Preview. Documents,
+Kokoro, through Gemini-TTS or Google's quicker Chirp 3 HD voices. It is for languages the
+local models handle badly, and for comparing. Gemini-TTS lists Tamil as generally available
+and Sinhala in Preview; Chirp 3 HD speaks English and Tamil, and has no Sinhala voice. Documents,
 audiobooks, a message's **Audio** download and the browser extension keep Kokoro whatever
 you choose.
 
@@ -1771,7 +1781,9 @@ tells each person when Google reads the replies.
 ### In Google Cloud
 
 1. **APIs** (APIs & Services → Library): Cloud Speech-to-Text, Cloud Text-to-Speech and
-   Vertex AI. Gemini-TTS checks a Vertex AI permission.
+   Vertex AI. Gemini-TTS checks a Vertex AI permission. Chirp 3 HD is Text-to-Speech's own
+   voice, with no model; it was checked with a key that has Vertex AI User, so whether it
+   works without that role is untested.
 2. **A recognizer** (Speech-to-Text → Recognizers → Create), for hearing. It lives in a
    project with Cloud Speech-to-Text on, and its full name names *that* project: copy the
    name from the recognizer's page, not from another credential. (A name with the wrong
@@ -1831,11 +1843,11 @@ tells each person when Google reads the replies.
 |---|---|---|
 | `GOOGLE_APPLICATION_CREDENTIALS` | (unset) | The key file. With `startup.sh` it's a path on the host, and is mounted read-only into the container (`compose.google.yml`); the file must be readable by the backend's user (`NR_APP_UID`, 1000) |
 | `GOOGLE_SPEECH_RECOGNIZER` | (unset) | One recognizer's full name, `projects/<project>/locations/<location>/recognizers/<id>`, used while none is ticked in the console. Set (or a recognizer ticked): Google can be chosen to hear speech |
-| `GOOGLE_TTS_MODEL` | (unset) | A Gemini-TTS model, such as `gemini-2.5-flash-tts`. Set: Google can be chosen for the chat's voice |
-| `GOOGLE_TTS_VOICE` | `Kore` | One of Gemini-TTS's 30 voices, until an admin picks one |
-| `GOOGLE_TTS_LANGUAGE` | `en-US` | The language of a sentence that isn't mostly Sinhala or Tamil letters |
+| `GOOGLE_TTS_MODEL` | (unset) | A Gemini-TTS model, such as `gemini-2.5-flash-tts`. Set: Gemini-TTS can be chosen for the chat's voice, and with Chirp it reads the Sinhala sentences |
+| `GOOGLE_TTS_VOICE` | `Kore` | One of the 30 voices, until an admin picks one. Gemini-TTS and Chirp 3 HD share the names (Chirp's are `en-US-Chirp3-HD-Kore` and so on) |
+| `GOOGLE_TTS_LANGUAGE` | `en-US` | The English accent: the language of a sentence that isn't mostly Sinhala or Tamil letters, until an admin picks one in the console. Both Google voices take `en-US`, `en-GB`, `en-IN` and `en-AU` (checked 2026-11-18) |
 | `SPEECH_ENGINE` | `local` | `local`, `openai` or `google`: who hears speech until an admin chooses |
-| `CHAT_VOICE` | `kokoro` | `kokoro` or `google`: who reads the chat until an admin chooses |
+| `CHAT_VOICE` | `kokoro` | `kokoro`, `google` (Gemini-TTS) or `chirp` (Chirp 3 HD): who reads the chat until an admin chooses. Chirp can be chosen once `GOOGLE_APPLICATION_CREDENTIALS` or `GOOGLE_TTS_MODEL` is set |
 | `GOOGLE_TIMEOUT_S` | `30` | Seconds before "Google didn't answer" |
 | `GOOGLE_CLOUD_PROJECT` | (unset) | The project billed for the voice when the credentials don't name one (gcloud's own login, say). A service-account key names its own |
 
@@ -1850,7 +1862,9 @@ Google listed can be saved, because its location is the host the server sends it
 to. Listing needs the key to be allowed `speech.recognizers.list`; when Google refuses,
 the list says so in Google's words. Google names a recognizer's project by its number
 (`projects/123456789012/…`), not its id: the same recognizer either way; **Voice for the chat and Talk** offers
-Kokoro or Google, and with Google one voice for everyone. Both apply from the next
+Kokoro, Google Gemini-TTS or Google Chirp 3 HD, and with Google the voice and the
+**English accent** (American, British, Indian or Australian) for everyone; each person can
+pick their own of both in **Settings → Chat**. Both apply from the next
 recording or sentence, with no restart. **Admin → Overview** shows the Voice input and
 Chat voice lines, with the reason when Google refuses: a key it won't take, a missing
 role, or an API that's off, named with its project.
@@ -1874,8 +1888,10 @@ role, or an API that's off, named with its project.
   | Google (`long`) | Gemini-TTS | 7.1 s (Sinhala 6.3 s, Tamil 5.4 s) |
 
   Gemini-TTS takes 2.3 s or more for any sentence, however short, so for English the
-  quicker mix is Google hearing with Kokoro speaking. For Sinhala and Tamil, Gemini-TTS
-  is the only voice the app has. `gemini-2.5-flash-lite-preview-tts` is about 0.4 s
+  quicker mix is Google hearing with Kokoro speaking. **Chirp 3 HD** makes a sentence in
+  0.6–0.8 s (the call benchmark, 2026-11-17, and a live check, 2026-11-18); Talk's first
+  sound with Chirp hasn't been measured yet. For Tamil, Chirp speaks too; for Sinhala,
+  Gemini-TTS is the only voice the app has. `gemini-2.5-flash-lite-preview-tts` is about 0.4 s
   quicker per sentence, and is a Preview model.
 - **Talk's language:** the person's own **Speech language** when they chose one, else
   `SPEECH_WINDOW_LANGUAGE` (`en`). **So on Auto every Talk clip is sent as English**, and
@@ -1886,10 +1902,48 @@ role, or an API that's off, named with its project.
   from its letters: mostly Sinhala is `si-LK`, mostly Tamil `ta-IN`, anything else
   `GOOGLE_TTS_LANGUAGE`. If Google fails, the sentence is skipped and the person sees
   Google's reason; there is no silent fallback to Kokoro.
+- **The English accent:** English sentences are read in the admin's accent, or the person's
+  own (**Settings → Chat → Reply accent**); Sinhala and Tamil sentences are unaffected. With
+  Chirp the accent is a different voice (`en-IN-Chirp3-HD-Kore`); with Gemini-TTS it is the
+  language code the sentence is sent with. Google accepted all four codes for both, but
+  whether Gemini-TTS's accent changes audibly is for the ear to judge.
+- **Chirp and Sinhala:** with Chirp, a Sinhala sentence is read by Gemini-TTS in the same
+  voice when `GOOGLE_TTS_MODEL` is set. When it isn't, nothing is sent, the person sees
+  "Google's Chirp voices don't speak Sinhala, and no other Google voice is set up for it",
+  and the Overview's Chat voice line warns. A piece that mixes languages (the **Hear it**
+  sample, in English, Sinhala and Tamil) is spoken a language at a time, one call each,
+  and joined.
 - **Each person's voice:** the admin's voice is the default, and each person can pick
   another of Google's under **Settings → Chat → Reply voice**, after **Hear it**: a short
   sample in English, Sinhala and Tamil, fetched from Google once per voice per session
   (a few hundred characters of quota). Turning Google on or off stays the admin's.
+
+## Phone lines
+
+**Optional, and off until you set `PHONE_AUDIOSOCKET_LISTEN`.** A phone line lets people
+ring an extension on your Asterisk and talk to an assistant that answers from one
+project's documents, either anyone who rings or, on a members-only line, only people
+who key their phone id and PIN (set in Settings → Phone). The app listens on a TCP port for Asterisk's AudioSocket; the
+console (**Admin → Phone lines**) makes the lines, names their managers and shows the
+dialplan lines to paste into Asterisk; a manager then puts a project on a line from the
+project's **Phone** tab. What it is, the setup and troubleshooting:
+[PHONE_LINES.md](PHONE_LINES.md). English only.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PHONE_AUDIOSOCKET_LISTEN` | empty (off) | `host:port` to listen on. On bare metal and with this project's compose file (the backend uses the host's network) use the LAN address that faces the phone system, e.g. `192.0.2.10:9092`: `0.0.0.0` would listen on every interface. `0.0.0.0:9092` is only for a bridged container whose port is published on the LAN address (`-p 192.0.2.10:9092:9092`). Never `[::]:9092` (IPv6 only). Any non-loopback address also needs `PHONE_AUDIOSOCKET_ALLOW`, or the listener stays off. |
+| `PHONE_AUDIOSOCKET_ALLOW` | empty | Comma-separated IP addresses that may connect, e.g. `192.0.2.20`. The socket has no password: this list, checked before a byte is read, is the gate. Check the address the backend logs for a test call is the phone system's, not a gateway's. |
+| `PHONE_PBX_ADDRESS` | the listen address | `host:port` the phone system dials, written into the console's dialplan lines. Used exactly as written. Needed when you listen on a wildcard. |
+| `PHONE_MAX_CALLS` | `2` | Calls at once across all lines (1 to 20). Each line has its own cap too. |
+| `PHONE_IDLE_S` | `30` | Seconds (1 to 600) of caller silence before "Are you still there?", and again before the hang-up. |
+| `PHONE_MAX_UTTERANCE_S` | `30` | Seconds (5 to 120) of unbroken caller sound heard as one clip. |
+| `PHONE_MODEL_KEEP_ALIVE` | `15m` | How long Ollama keeps a line's model loaded after the phone last asked for it (`15m`, `1h`, or seconds). While the listener is on, the app asks again every 2 minutes for the model of each line that is on, so a first answer never waits for a load; the cost is the model's memory while a line is on. Only a model on an Ollama you host is loaded (not Gemini, OpenAI-compatible APIs, `-cloud` models or ollama.com), and never against someone using it at another context size. Capped by `INFERENCE_KEEP_ALIVE_MAX`: under 4 minutes after the cap only calls load it, and a cap of 0 keeps nothing; `0` here turns it all off and restores the old behaviour ([PHONE_LINES.md](PHONE_LINES.md#the-lines-model-stays-loaded)). |
+
+Hearing uses the speech window's settings ([above](#the-speech-window)) and the
+deployment's speech engine; the call caps count per worker, so with `WORKERS` above 1
+the ceiling is the cap times the workers. Keep the port on the LAN interface that
+faces the phone system, never on all interfaces, and add a host firewall rule that allows only the phone system. Like every `.env` value, a change
+needs `./startup.sh rebuild` with the container.
 
 ## Notifications
 
