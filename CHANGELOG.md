@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The admin console no longer says "You have unsaved changes" after the save has landed.** Leaving a section while its save was still running (a new phone line takes seconds to save) asked about the unsaved changes, and the question stayed up after the save finished. It now goes away by itself once nothing is unsaved, and you stay where you are.
+
 ## [2.15.0] - 2026-12-07
 
 ### Added
