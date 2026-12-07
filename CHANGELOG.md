@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-07
+
 ### Added
 
 - **`TTS_LANES`: several Kokoro renders at once, for machines with cores to
@@ -149,7 +151,6 @@ All notable changes to this project will be documented in this file.
   naming the token, never the conversation. Text that merely starts with `<`
   is held only until it can't be such a token (`<b>` goes at once), and a
   token inside an answer is left alone. Web chat, Talk and phone calls alike.
-
 - **A batch of sentences no longer keeps everyone else waiting for Kokoro.**
   `/v1/batch_synthesize`, used by the browser extension (30 sentences a
   request) and the audiobook export, held Kokoro until its last sentence:
@@ -261,6 +262,16 @@ All notable changes to this project will be documented in this file.
   and httpx closed idle connections after 5 s, shorter than a caller's turn
   (now 60 s, for every cloud client). The OpenAI-compatible speech engine
   shares one kept-open client too.
+- **Next page, Previous page and typing a page number start the new page from
+  its beginning.** By button, by key, from the phone's bottom bar or by typing
+  a number, they used to keep the old sentence position, so the new page could
+  open at "49 / 56" and Play could silently skip the page you chose.
+- **Opening a document over plain HTTP no longer throws an error in the
+  background.** Indexing from the reader there now says it needs https and
+  points to a project's Documents tab (Upload files).
+- **Attaching a text file in chat over plain HTTP no longer fails.**
+- **A diagram whose renderer doesn't start now says "If the app was just
+  updated, reload the page."**
 
 ## [2.14.0] - 2026-11-17
 

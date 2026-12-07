@@ -4,7 +4,83 @@
 
 ---
 
-## 2026-11-25 — Phone lines: built, deployed, fixed after the first real calls (START HERE)
+## 2026-12-07 — v2.15.0: phone lines, rich Markdown, a reader that no longer stalls (START HERE)
+
+**State.** v2.15.0 is released: the release commit on `development`, merged into `master`, annotated tag `v2.15.0`, GitHub release "v2.15.0 — Phone lines, rich Markdown, and a reader that no longer stalls". Notes: `docs/Release_notes/RELEASE_NOTES_v2.15.0.md`. New since v2.14.0:
+
+- members-only phone lines (migration 034), on top of phase 1 (033);
+- Rich Markdown, plus its follow-ups (`2bb45ad`): a content-hashed diagram frame, Try again retries once, page turns and the page-number box start the new page from its beginning, and hashing on plain HTTP returns null instead of throwing;
+- the lone control-token fix (`a044acb`);
+- Kokoro lanes (`TTS_LANES`), the extension read-aloud work, the reader-stall fix, Chirp 3 HD and the English accent.
+
+Gates on the release tree:
+
+- frontend: vitest (see the release notes' Tests line) and `vite build`;
+- backend: 4571 passed / 17 skipped on `a044acb`. The release's `server/` is byte-identical to it, so the suite was not re-run.
+
+Evidence: `.superpowers/sdd/2026-11-28-rich-markdown/`, which holds `progress.md` and `followups-*.md` and is git-ignored, on the owner's machine only.
+
+**Not deployed yet.** The live backend runs the image built 2026-12-01 17:04 UTC: Rich Markdown is live, but members-only lines and migration 034 are not. The live frontend is from 1 December. Deploy in the owner's window.
+
+**The deploy** (in the owner's window, from the main checkout on the release commit):
+
+1. Check there's no call in progress: Admin → Calls.
+2. Back up, following `docs/MAINTENANCE.md`:
+
+   ```bash
+   B=~/nr-backup/$(date +%F); mkdir -p "$B"
+   podman stop natural-reader-backend
+   podman exec natural-reader-postgres pg_dump -U natural_reader -Fc natural_reader > "$B/natural_reader.dump"
+   rsync -a data/pdfs/ "$B/pdfs/"
+   install -m 600 .env "$B/env"
+   podman start natural-reader-backend
+   ```
+
+3. `env -u XDG_DATA_HOME ./startup.sh rebuild`. Use this, not `podman-compose up -d`, which keeps the old image.
+4. Check:
+   - the backend log shows migration 034 applied;
+   - the backend container's image is new;
+   - the app loads and a chat works.
+5. `npm run build`, then the owner's `sudo rsync` (above).
+6. Open a document with a diagram on the live site and check the frame loads as `/mermaid/frame-<hash>.html`.
+
+**Owner decisions still open.**
+
+1. **The public Ollama door.** The live nginx has `location /api/ { proxy_pass http://127.0.0.1:11434/api/; … }`. The parts below are kept apart on purpose:
+   - **Seen:** anyone can call `https://chat.oraian.net/api/tags` and get the model list.
+   - **Inferred from Ollama's API, not tried:** the same path lets a stranger generate on the CPU-only box, pull models onto the disk, or delete models.
+   - **Checked in the code:** nothing of ours uses it. The backend calls `localhost:11434`; the web app and the extension never call `/api/`.
+
+   The recommendation: delete the block. If the owner uses it from elsewhere, restrict it by IP or add auth instead. The owner can check the access log with `sudo grep ' /api/' /var/log/nginx/access.log | awk '{print $1}' | sort | uniq -c | sort -rn | head`.
+2. **Optional, live nginx:** add `location = /index.html { add_header Cache-Control "no-cache"; }`, so browsers don't keep an old `index.html` that points at deleted assets after a deploy. The live server block sets no server-level `add_header`, so nothing is lost. (In the sample config, the block repeats the CSP, because a location's `add_header` cancels the server's.) Then `sudo nginx -t && sudo systemctl reload nginx`.
+
+After the deploy, ask the owner for:
+
+- the real-iPhone check: a long document with many diagrams;
+- a key press on a real phone call, which decides whether a tone detector is needed;
+- real calls from Linphone and the analog handset to a members-only line and a "Verified users only" line, PIN typed on the keypad. No real handset has tried either yet (the walk used the fake PBX).
+
+**Owed.**
+
+- docs/TESTING.md has no test-ownership rows for Rich Markdown, Kokoro lanes or the read-aloud work. The release added none rather than ship placeholders.
+- The deferred minors from the follow-ups review are in the ledger's last lines.
+- Clean-up:
+  - the `rich-markdown-followups` and `lone-token` worktrees and their branches;
+  - `feat/members-only-lines`, once the phone session agrees.
+- The phone session (`natural-reader-ac`) is holding `feat/debug-timings` and `fix/phone-call-issues`. It has been told the release is cut.
+
+**Traps on this machine:**
+
+- In the snap terminal, run every `podman` command under `env -u XDG_DATA_HOME`.
+- Never `pkill -f` anything, `run.py` least of all: the live backend runs here.
+- Never `git stash`: an old `stash@{0}` must stay.
+- The compose Keycloak is the real identity provider. Never test or enroll against it.
+- Never read or commit the owner's `tmp/`.
+- This is an open-source repo: no real hostnames in code or docs (use example.com).
+
+---
+
+## 2026-11-25 — Phone lines: built, deployed, fixed after the first real calls
 
 **State.** A caller can now ring a profile: the PBX hands the call to the app over AudioSocket, and the app listens, searches the line's project and answers in the line's voice. The backend running on the owner's server is `20e8ff7` (its image was built at 19:36 on 25 November, three minutes after the fast-forward). None of it is in `development` yet. It sits on three stacked branches:
 
