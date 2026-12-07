@@ -69,6 +69,7 @@ export default function MermaidDiagram({
   const [picture, setPicture] = useState(null); // { result, url }: the URL made for that result
   const [error, setError] = useState(null); // { message, kind }
   const [attempt, setAttempt] = useState(0); // Try again bumps it
+  const retryRef = useRef(false); // set by the Try again click, cleared by the draw it starts
   const [showSource, setShowSource] = useState(false);
   const [full, setFull] = useState(false);
   const theme = darkMode ? 'dark' : 'default';
@@ -93,7 +94,10 @@ export default function MermaidDiagram({
       try {
         const htmlLabels = labelMode ?? await whenLabelModeKnown();
         if (stale) return;
-        const drawn = await renderDiagram({ text: code, theme, htmlLabels, ...(attempt > 0 && { retry: true }) });
+        // Only the draw a Try again click started retries; a later theme or label-mode change must not.
+        const retry = retryRef.current;
+        retryRef.current = false;
+        const drawn = await renderDiagram({ text: code, theme, htmlLabels, ...(retry && { retry: true }) });
         if (stale) return;
         setError(null);
         setResult(drawn);
@@ -155,7 +159,7 @@ export default function MermaidDiagram({
         ) : (
           <button
             type="button"
-            onClick={() => { setError(null); setAttempt((n) => n + 1); }}
+            onClick={() => { retryRef.current = true; setError(null); setAttempt((n) => n + 1); }}
             className={`mt-1 text-xs ${BUTTON}`}
           >
             Try again

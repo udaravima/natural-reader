@@ -44,7 +44,8 @@ describe('mermaidRenderer', () => {
         expect(iframes()).toHaveLength(0);
         const { p, el } = start({ text: 'graph TD; A-->B', theme: 'dark', htmlLabels: true });
         expect(el.getAttribute('sandbox')).toBe('allow-scripts');
-        expect(el.getAttribute('src')).toBe('/mermaid/frame.html');
+        // A name unique to this build's frame, so no cache can pair a stale frame with a Mermaid file that is gone.
+        expect(el.getAttribute('src')).toMatch(/^\/mermaid\/frame-[0-9a-f]{10}\.html$/);
         expect(el.getAttribute('aria-hidden')).toBe('true');
         expect(el.tabIndex).toBe(-1);
         // Laid out at a real viewport size, but off-screen and unseen; never display:none (it breaks measuring).
@@ -83,6 +84,8 @@ describe('mermaidRenderer', () => {
         const [a, b] = await caught;
         expect(a.reason.kind).toBe('timeout');
         expect(b.reason.kind).toBe('timeout');
+        // Also what a tab opened before an upgrade sees (its frame page is gone): tells the person what to do.
+        expect(a.reason.message).toBe('The diagram renderer did not start. If the app was just updated, reload the page.');
         expect(first.isConnected).toBe(false);
         renderDiagram({ text: 'c', ...base }).catch(() => {});
         expect(lastFrame()).not.toBe(first);

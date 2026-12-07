@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
+import { SHORTCUTS } from '../constants';
 
 // Settings is a dialog over the reader now, so the reader's keys are live
 // underneath it: Space must press the dialog's button, not toggle the
@@ -10,7 +11,7 @@ describe('useKeyboardShortcuts inside a dialog', () => {
 
     const mount = () => {
         const cb = { handlePlayPause: vi.fn(), stopPlayback: vi.fn(), skipToNextSentence: vi.fn(),
-            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), setScale: vi.fn(), setDarkMode: vi.fn(),
+            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), goToNextPage: vi.fn(), goToPrevPage: vi.fn(), setScale: vi.fn(), setDarkMode: vi.fn(),
             setDistractionFree: vi.fn(), numPages: 3, viewMode: 'reader' };
         renderHook(() => useKeyboardShortcuts(cb));
         return cb;
@@ -42,7 +43,7 @@ describe('useKeyboardShortcuts inside a menu', () => {
     const press = (target, key) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     const mount = () => {
         const cb = { handlePlayPause: vi.fn(), stopPlayback: vi.fn(), skipToNextSentence: vi.fn(),
-            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), setScale: vi.fn(), setDarkMode: vi.fn(),
+            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), goToNextPage: vi.fn(), goToPrevPage: vi.fn(), setScale: vi.fn(), setDarkMode: vi.fn(),
             setDistractionFree: vi.fn(), numPages: 3, viewMode: 'reader' };
         renderHook(() => useKeyboardShortcuts(cb));
         return cb;
@@ -74,7 +75,7 @@ describe('useKeyboardShortcuts inside a data-own-keys region', () => {
     const press = (target, key) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     const mount = () => {
         const cb = { handlePlayPause: vi.fn(), stopPlayback: vi.fn(), skipToNextSentence: vi.fn(),
-            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), setScale: vi.fn(), setDarkMode: vi.fn(),
+            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), goToNextPage: vi.fn(), goToPrevPage: vi.fn(), setScale: vi.fn(), setDarkMode: vi.fn(),
             setDistractionFree: vi.fn(), numPages: 3, viewMode: 'reader' };
         renderHook(() => useKeyboardShortcuts(cb));
         return cb;
@@ -105,7 +106,7 @@ describe('useKeyboardShortcuts on the phone view', () => {
 
     it('Space, Escape and PageDown do not reach the reader', () => {
         const cb = { handlePlayPause: vi.fn(), stopPlayback: vi.fn(), skipToNextSentence: vi.fn(),
-            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), setScale: vi.fn(), setDarkMode: vi.fn(),
+            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), goToNextPage: vi.fn(), goToPrevPage: vi.fn(), setScale: vi.fn(), setDarkMode: vi.fn(),
             setDistractionFree: vi.fn(), numPages: 3, viewMode: 'phone' };
         renderHook(() => useKeyboardShortcuts(cb));
         document.body.innerHTML = '<button id="b">Save line</button>';
@@ -115,6 +116,26 @@ describe('useKeyboardShortcuts on the phone view', () => {
         }
         expect(cb.handlePlayPause).not.toHaveBeenCalled();
         expect(cb.stopPlayback).not.toHaveBeenCalled();
+        expect(cb.goToNextPage).not.toHaveBeenCalled();
+        expect(cb.goToPrevPage).not.toHaveBeenCalled();
+    });
+});
+
+// Page keys go through the same turn handlers as the on-screen buttons, so they can't disagree about the sentence
+// position (they used to keep the old one).
+describe('useKeyboardShortcuts page keys', () => {
+    afterEach(() => { document.body.innerHTML = ''; });
+
+    it('the page keys call the shared page-turn handlers, not setCurrentPage', () => {
+        const cb = { handlePlayPause: vi.fn(), stopPlayback: vi.fn(), skipToNextSentence: vi.fn(),
+            setCurrentSentenceIndex: vi.fn(), setCurrentPage: vi.fn(), goToNextPage: vi.fn(), goToPrevPage: vi.fn(),
+            setScale: vi.fn(), setDarkMode: vi.fn(), setDistractionFree: vi.fn(), numPages: 3, viewMode: 'reader' };
+        renderHook(() => useKeyboardShortcuts(cb));
+        const press = (key) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        press(SHORTCUTS.NEXT_PAGE);
+        expect(cb.goToNextPage).toHaveBeenCalledTimes(1);
+        press(SHORTCUTS.PREV_PAGE);
+        expect(cb.goToPrevPage).toHaveBeenCalledTimes(1);
         expect(cb.setCurrentPage).not.toHaveBeenCalled();
     });
 });
