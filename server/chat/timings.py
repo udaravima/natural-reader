@@ -5,9 +5,13 @@ it. Deployments log at INFO, so the lines are INFO: a DEBUG line would never sho
 milliseconds, finish reasons and tool names, never text: no question, tool argument or result, or document name.
 
     timing chat step session=<id> turn=<id> step=<n> model=<id> first_ms=<ms|-> step_ms=<ms> finish=<reason>
-        tools=<name=ms,...|->
-    timing chat turn session=<id> turn=<id> status=<outcome> setup_ms=<ms> [web_search_ms=<ms>] context_ms=<ms>
-        steps=<n> total_ms=<ms>
+        tools=<name=ms[:failed],...|->
+    timing chat turn session=<id> turn=<id> status=<outcome> setup_ms=<ms> [web_search_ms=<ms> [web_search=failed]]
+        context_ms=<ms> steps=<n> total_ms=<ms>
+
+A tool that returned an error (`ToolRun.ok` false: a search engine that is down, a page that wouldn't load) is marked
+`:failed` in its step's list, and the approved search `web_search=failed` on the turn line: a failed call is often
+quick, and an unmarked one reads as a fast success.
 
 setup_ms is the turn's start up to its context: the profile, history and options reads, and the tools' setup. Then
 the approved web search, if one ran, then the context build (with the app's own document search), then the steps.
@@ -39,6 +43,7 @@ class TurnTimings:
         self.setup_s: float | None = None
         self.context_s: float | None = None
         self.web_search_s: float | None = None
+        self.web_search_failed = False
         self._step: int | None = None
         self._step_at = self._first_at = self._end_at = 0.0
         self._first = False
@@ -69,10 +74,10 @@ class TurnTimings:
         if self._step is not None and not self._end_at:
             self.step_end(reason)
 
-    def tool(self, name: str, offered: list, seconds: float) -> None:
+    def tool(self, name: str, offered: list, seconds: float, ok: bool = True) -> None:
         # The name is the model's output: one it made up could carry the user's words, so only offered names show.
         known = any(getattr(t, "name", None) == name for t in offered)
-        self._tools.append(f"{name if known else 'other'}={_ms(seconds)}")
+        self._tools.append(f"{name if known else 'other'}={_ms(seconds)}{'' if ok else ':failed'}")
 
     def flush(self, unfinished: str = "error") -> None:
         """`unfinished`: the finish a step that never got to its end shows, the turn's outcome (`aborted` for a Stop
@@ -95,6 +100,8 @@ class TurnTimings:
             if not self.on:
                 return
             web = "" if self.web_search_s is None else f"web_search_ms={_ms(self.web_search_s)} "
+            if self.web_search_s is not None and self.web_search_failed:
+                web += "web_search=failed "
             logger.info("timing chat turn %s status=%s setup_ms=%s %scontext_ms=%s steps=%d total_ms=%s", self._ids,
                         outcome, _ms(self.setup_s), web, _ms(self.context_s), steps,
                         _ms(time.monotonic() - self._started))

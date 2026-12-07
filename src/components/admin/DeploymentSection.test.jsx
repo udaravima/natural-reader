@@ -177,16 +177,36 @@ describe('DeploymentSection', () => {
       await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
     });
 
-    it('shows a saved switch as on and turns it off', async () => {
+    it('shows a saved switch as on and turns it off by clearing it, back to the default', async () => {
       mount({
         initial: view(tz(), INFO, dl(), st({ value: true, source: 'admin' })),
-        put: () => json(200, view(tz(), INFO, dl(), st({ value: false, source: 'admin' }))),
+        put: () => json(200, view(tz(), INFO, dl(), st())),
       });
       fireEvent.click(await box());
+      expect(source()).toHaveTextContent('The default.');
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(puts()).toHaveLength(1));
-      expect(JSON.parse(puts()[0][3].body)).toEqual({ changes: { step_timings: false } });
+      expect(JSON.parse(puts()[0][3].body)).toEqual({ changes: { step_timings: null } });
       await waitFor(async () => expect(await box()).not.toBeChecked());
+      expect(source()).toHaveTextContent('The default.');
+    });
+
+    it('ticked and unticked again before a save has nothing to save', async () => {
+      const { onDirtyChange } = mount();
+      fireEvent.click(await box());
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      fireEvent.click(await box());
+      await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+      expect(source()).toHaveTextContent('The default.');
+    });
+
+    it('a switch stored as off (before this fix) can be ticked and unticked back to the default', async () => {
+      mount({ initial: view(tz(), INFO, dl(), st({ value: false, source: 'admin' })) });
+      expect(await box()).not.toBeChecked();
+      expect(source()).toHaveTextContent('Set here.');
+      fireEvent.click(await box());
+      fireEvent.click(await box());
+      expect(source()).toHaveTextContent('The default.');
     });
 
     it('has no way back to a server setting it does not have, and turns its help amber while on', async () => {

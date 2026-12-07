@@ -86,7 +86,9 @@ export function DeploymentSection({ theme, apiHost, apiPort, showToast, onDirtyC
                 <label className={`flex items-center gap-2 text-xs ${theme.text} cursor-pointer min-h-11 md:min-h-0`}>
                   <input
                     type="checkbox" checked={stepTimings} disabled={s.saving}
-                    onChange={(e) => s.set('step_timings', e.target.checked)}
+                    // Off is the default, so unticking clears the stored value (the row reads "The default.")
+                    // rather than storing false.
+                    onChange={(e) => (e.target.checked ? s.set('step_timings', true) : s.useServer('step_timings'))}
                     className="h-3 w-3 accent-blue-500"
                   />
                   Log step timings

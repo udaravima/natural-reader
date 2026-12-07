@@ -25,7 +25,7 @@ MARKER = "zebra-quartz-4471"   # stands for anything a person or a tool wrote: i
 STEP = re.compile(r"^timing chat step session=(\S+) turn=(\S+) step=(\d+) model=(\S+) first_ms=(\d+|-) "
                   r"step_ms=(\d+) finish=(\S+) tools=(\S+)$")
 TURN = re.compile(r"^timing chat turn session=(\S+) turn=(\S+) status=(\S+) setup_ms=(\d+) "
-                  r"(?:web_search_ms=(\d+) )?context_ms=(\d+) steps=(\d+) total_ms=(\d+)$")
+                  r"(?:web_search_ms=(\d+) (?:web_search=failed )?)?context_ms=(\d+) steps=(\d+) total_ms=(\d+)$")
 
 
 @pytest.fixture
@@ -114,6 +114,57 @@ async def test_an_approved_web_search_is_timed_on_the_turn_line(conn, caplog, mo
     assert not [r.getMessage() for r in caplog.records if MARKER in r.getMessage()]
 
 
+async def test_an_approved_web_search_that_fails_is_marked_failed_on_the_turn_line(conn, caplog, monkeypatch):
+    # A search engine that is down answers fast: unmarked, the failure would read as a quick success.
+    async def down(query, count):
+        raise ConnectionError(f"no route for {MARKER}")
+
+    monkeypatch.setattr(ws_tool, "web_search", down)
+    monkeypatch.setattr("server.services.web_search.SEARXNG_URL", "http://searx.test")
+    await _switch(conn, True)
+    caplog.set_level(logging.INFO)
+    user = await member(conn, "alice")
+    claim, req = await _start(user, text="Any news?")
+    req = dataclasses.replace(req, web_query=f"news {MARKER}")
+    _ = [e async for e in run_turn(req, claim, router=FakeRouter(), cfg=ChatConfig(), deployment_budget=None)]
+    line = _timing(caplog)[-1].getMessage()
+    turn = TURN.match(line)
+    assert turn and turn[5] is not None, line
+    assert " web_search=failed context_ms=" in line
+    assert not [r.getMessage() for r in caplog.records if MARKER in r.getMessage()]
+
+
+async def test_an_approved_web_search_that_works_is_not_marked_failed(conn, caplog, monkeypatch):
+    async def fake_web_search(query, count):
+        return {"query": query, "results": [{"title": "t", "url": "https://example.com", "summary": "s"}]}
+
+    monkeypatch.setattr(ws_tool, "web_search", fake_web_search)
+    monkeypatch.setattr("server.services.web_search.SEARXNG_URL", "http://searx.test")
+    await _switch(conn, True)
+    caplog.set_level(logging.INFO)
+    user = await member(conn, "alice")
+    claim, req = await _start(user, text="Any news?")
+    req = dataclasses.replace(req, web_query="news")
+    _ = [e async for e in run_turn(req, claim, router=FakeRouter(), cfg=ChatConfig(), deployment_budget=None)]
+    assert "failed" not in _timing(caplog)[-1].getMessage()
+
+
+async def test_a_tool_the_model_ran_that_fails_is_marked_failed_in_its_step(conn, caplog, monkeypatch):
+    async def down(query, count):
+        raise ConnectionError(f"no route for {MARKER}")
+
+    monkeypatch.setattr(ws_tool, "web_search", down)
+    await _switch(conn, True)
+    caplog.set_level(logging.INFO)
+    router = FakeRouter(steps=[
+        [ToolCallReady(ToolCall("c1", "web_search", {"query": "news"})), Usage(5, 2), Finish("tool_calls")],
+        [TextDelta("It failed."), Usage(1, 1), Finish("stop")]])
+    await _turn(conn, router)
+    step = STEP.match(_timing(caplog)[0].getMessage())
+    assert step and re.fullmatch(r"web_search=\d+:failed", step[8]), step and step[8]
+    assert not [r.getMessage() for r in caplog.records if MARKER in r.getMessage()]
+
+
 async def test_a_tool_name_the_model_made_up_is_logged_as_other(conn, caplog):
     await _switch(conn, True)
     caplog.set_level(logging.INFO)
@@ -122,7 +173,7 @@ async def test_a_tool_name_the_model_made_up_is_logged_as_other(conn, caplog):
         [TextDelta("Done."), Usage(1, 1), Finish("stop")]])
     await _turn(conn, router)
     step = STEP.match(_timing(caplog)[0].getMessage())
-    assert step and re.fullmatch(r"other=\d+", step[8])
+    assert step and re.fullmatch(r"other=\d+:failed", step[8])   # an unknown tool is an error result
     assert not [r.getMessage() for r in caplog.records if MARKER in r.getMessage()]
 
 
