@@ -12,10 +12,14 @@ All notable changes to this project will be documented in this file.
   build and search, the model's first output and each step, each tool, the
   total, and for a call the moments after the caller stopped speaking. A
   search or tool that failed is marked failed, so a fast failure doesn't read
-  as a fast answer. Whole milliseconds, ids and the model's name only, never message text. No restart:
-  a chat follows it from the next message; a call reads it once, when it hangs
-  up, and then logs all of that call's turns, so keep it on until the call has
-  hung up.
+  as a fast answer. Whole milliseconds, ids and the model's name only, never
+  message text. No restart: a chat follows it from the next message; a call
+  reads it once, when it hangs up, and then logs all of that call's turns, so
+  keep it on until the call has hung up.
+
+## [2.15.0] - 2026-12-07
+
+### Added
 
 - **`TTS_LANES`: several Kokoro renders at once, for machines with cores to
   spare (default 1, unchanged).** Each lane is its own Kokoro session, about
@@ -41,7 +45,7 @@ All notable changes to this project will be documented in this file.
   `WARNING` and `CAUTION` draw as boxed callouts (read aloud as "Warning: ..."
   rather than "[!WARNING]"); and inline `code` is a pill again. ` ```mermaid `
   fences draw as diagrams, with Show source and Open full size. Mermaid runs in a
-  sandboxed frame (`/mermaid/frame.html`, no network, no access to the app) and
+  sandboxed frame (`/mermaid/frame-<hash>.html`, no network, no access to the app) and
   its drawing reaches the page only as a picture. A diagram that fails shows its
   source and the error, and in chat a Fix diagram button asks the model to correct
   it. The chat agent is told how to write diagrams that draw (not in Talk or phone
@@ -49,9 +53,10 @@ All notable changes to this project will be documented in this file.
   diagram labels; HTML labels may not show on iPhone or in Safari. Samples:
   `docs/samples/rich-markdown-sample.md` and the attack set
   `docs/samples/hostile-mermaid.md`; `scripts/diagram-check/` measures how often
-  a model's diagrams parse. A reverse proxy should not cache `/mermaid/frame.html`
-  or `frame.js` for long: see the optional note in
-  `docs/sample_configs/chat.example.com.sample`.
+  a model's diagrams parse. Every file under `/mermaid/` is named for its content
+  or version, so no proxy cache rule is needed;
+  `docs/sample_configs/chat.example.com.sample` shows an optional gzip and
+  long-cache block.
 - **Phone lines: ring a number and talk to an assistant that knows a
   project, open to anyone or to members only.** A call is the same conversation
   as Talk (listen, think, speak, and a caller who talks over the answer cuts it
@@ -148,6 +153,17 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **A reply of nothing but `<|tool_response>` is no longer shown, saved or
+  spoken.** After a tool result, `gemma4` at its default sampling sometimes
+  ends its turn with its own control token as the whole reply (about 3 in 40
+  such steps in a test; none at temperature 0.7). A reply made only of such
+  tokens (`<|name>`, `<|name|>`, `<name|>`) is now dropped and the step asked
+  again with the same messages, once per turn; if that happens again, the step
+  adds nothing to the reply and the web chat shows "The model sent no answer".
+  Dropped steps are counted against the budget. The backend logs a warning
+  naming the token, never the conversation. Text that merely starts with `<`
+  is held only until it can't be such a token (`<b>` goes at once), and a
+  token inside an answer is left alone. Web chat, Talk and phone calls alike.
 - **A batch of sentences no longer keeps everyone else waiting for Kokoro.**
   `/v1/batch_synthesize`, used by the browser extension (30 sentences a
   request) and the audiobook export, held Kokoro until its last sentence:
@@ -259,6 +275,16 @@ All notable changes to this project will be documented in this file.
   and httpx closed idle connections after 5 s, shorter than a caller's turn
   (now 60 s, for every cloud client). The OpenAI-compatible speech engine
   shares one kept-open client too.
+- **Next page, Previous page and typing a page number start the new page from
+  its beginning.** By button, by key, from the phone's bottom bar or by typing
+  a number, they used to keep the old sentence position, so the new page could
+  open at "49 / 56" and Play could silently skip the page you chose.
+- **Opening a document over plain HTTP no longer throws an error in the
+  background.** Indexing from the reader there now says it needs https and
+  points to a project's Documents tab (Upload files).
+- **Attaching a text file in chat over plain HTTP no longer fails.**
+- **A diagram whose renderer doesn't start now says "If the app was just
+  updated, reload the page."**
 
 ## [2.14.0] - 2026-11-17
 

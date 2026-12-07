@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { usePersistedState, migratePersisted, resetPersisted, runOnce } from './hooks/usePersistedState';
 import { useMobileDetect } from './hooks/useMobileDetect';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { usePageTurns } from './hooks/usePageTurns';
 import { useTheme } from './hooks/useTheme';
 import { usePdfEngine } from './hooks/usePdfEngine';
 import { useTtsEngine } from './hooks/useTtsEngine';
@@ -23,7 +24,7 @@ import { useDiagramSettings } from './hooks/useDiagramSettings';
 
 // Utils
 import { apiFetch } from './utils/apiFetch';
-import { openDocHash, readOpenDocBytes } from './utils/docHash';
+import { noDocIdMessage, openDocHash, readOpenDocBytes } from './utils/docHash';
 import { useWorkspaceRestore } from './hooks/useWorkspaceRestore';
 import { useUserDraft } from './hooks/useUserDraft';
 import { ownedBy, visibleTo } from './lib/visibleTo';
@@ -490,9 +491,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docLoadId]);
 
+  // Page turns (the reader's arrows, the phone's bottom bar and the page keys) all go through this one path.
+  const { goToNextPage, goToPrevPage, goToPage } = usePageTurns({ currentPage, numPages, setCurrentPage, setCurrentSentenceIndex });
   useKeyboardShortcuts({
     handlePlayPause: narrationPlayPause, stopPlayback, skipToNextSentence,
-    setCurrentSentenceIndex, setCurrentPage, setScale, setDarkMode,
+    setCurrentSentenceIndex, goToNextPage, goToPrevPage, setScale, setDarkMode,
     setDistractionFree,
     numPages,
     viewMode,
@@ -505,9 +508,6 @@ export default function App() {
 
   // --- BACKEND HEALTH CHECK ---
 
-  // Navigation helpers (used by PdfViewer, MobileBottomNav, keyboard shortcuts)
-  const goToNextPage = useCallback(() => setCurrentPage(p => Math.min(numPages, p + 1)), [numPages, setCurrentPage]);
-  const goToPrevPage = useCallback(() => setCurrentPage(p => Math.max(1, p - 1)), [setCurrentPage]);
   const skipToPrevSentence = useCallback(() => setCurrentSentenceIndex(prev => Math.max(-1, prev - 1)), [setCurrentSentenceIndex]);
 
   const checkBackend = async () => {
@@ -600,7 +600,7 @@ export default function App() {
     processFile,
     showToast,
     showReader: () => setViewMode('reader'),
-    goToPage: (n) => { setCurrentPage(n); setCurrentSentenceIndex(-1); },
+    goToPage,
   };
   const handleOpenLibraryDoc = (doc) => openServerDoc(openDocDeps, doc.doc_id, doc.file_name);
   const handleOpenCitation = (docId, page, docName) => openCitation(openDocDeps, {
@@ -904,7 +904,7 @@ export default function App() {
   const handleIndexDocument = useCallback(async () => {
     if (!pdfFileName) return;
     const docId = await ensureDocHash();
-    if (!docId) { showToast('Could not read document bytes — re-open the file and try again.', 4000); return; }
+    if (!docId) { showToast(noDocIdMessage(), 4000); return; }
     const setIndex = (id, patch) =>
       setDocIndexByDocId((prev) => ({ ...prev, [id]: { ...(prev[id] || {}), ...patch } }));
 
@@ -967,7 +967,7 @@ export default function App() {
     if (!pdfFileName || fileType !== 'pdf') return;
     const docId = await ensureDocHash();
     if (!docId) {
-      showToast('Could not read document bytes — re-open the file and try again.', 4000);
+      showToast(noDocIdMessage(), 4000);
       return;
     }
     setDocConvertByDocId((prev) => ({
@@ -1443,7 +1443,7 @@ export default function App() {
             textItems={textItems}
             currentSentenceIndex={currentSentenceIndex}
             currentPage={currentPage} setCurrentPage={setCurrentPage}
-            goToNextPage={goToNextPage} goToPrevPage={goToPrevPage}
+            goToNextPage={goToNextPage} goToPrevPage={goToPrevPage} goToPage={goToPage}
             numPages={numPages}
             scale={scale} setScale={setScale}
             canvasRef={canvasRef}
@@ -1548,7 +1548,7 @@ export default function App() {
           skipToPrevSentence={skipToPrevSentence}
           currentPage={currentPage}
           numPages={numPages}
-          setCurrentPage={setCurrentPage}
+          goToPage={goToPage}
         />
       )}
 

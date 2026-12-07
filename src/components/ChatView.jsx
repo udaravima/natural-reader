@@ -49,6 +49,7 @@ import {
   textLimitBytes,
   sentTextOf,
   utf8Bytes,
+  newAttachmentId,
 } from "../utils/attachment";
 import { heldBySwitch } from "../utils/heldBySwitch";
 import { makeCodeOverrides } from "./markdown/codeOverrides";
@@ -327,7 +328,7 @@ export default function ChatView({
       }
       const m = maskText(f.name, r.text);
       const att = {
-        id: crypto.randomUUID(),
+        id: newAttachmentId(),
         kind: "text",
         name: f.name,
         mimeType: "text/plain",

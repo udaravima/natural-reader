@@ -970,3 +970,26 @@ async def test_file_text_cannot_leave_through_a_web_search_query(conn, engine):
     router = FakeRouter(steps=[leak, reply("done")])
     await file_turn(conn, router, alice, attachment=_file(real=False), sid="s-leak")
     assert engine.queries == []
+
+
+# A lone control token (`<|tool_response>`, orchestrator tests) on the answer step after an offer.
+
+async def test_a_lone_control_token_on_the_answer_step_after_an_offer_is_asked_again(conn, engine):
+    router = FakeRouter(steps=[offer_call(), [TextDelta("<|tool_response>"), Usage(7, 2), Finish("stop")],
+                               [TextDelta(ANSWER), Usage(7, 9), Finish("stop")], reply("SHOULD NEVER BE SENT")])
+    events, claim = await turn(conn, router)
+    assert len(router.calls) == 3 and router.calls[1]["tools"] == router.calls[2]["tools"] == []
+    assert "<|" not in json.dumps(events)
+    assert types(events)[-2:] == ["data-web-offer", "finish"]
+    assert (await _msg(conn, claim.turn_id))[2] == ANSWER
+
+
+async def test_a_lone_control_token_before_a_provider_failure_after_an_offer_is_not_asked_again(conn, engine):
+    router = FakeRouter(steps=[offer_call(), ([TextDelta("<|tool_response>")], ProviderError(500, "oom")),
+                               reply("SHOULD NEVER BE SENT")])
+    events, claim = await turn(conn, router)
+    assert len(router.calls) == 2
+    assert "<|" not in json.dumps(events)
+    assert types(events)[-2:] == ["data-web-offer", "finish"]
+    assert (await _msg(conn, claim.turn_id))[2] == ""
+    assert "data-notice" not in types(events)
