@@ -10,8 +10,9 @@ All notable changes to this project will be documented in this file.
   default).** While it is on, the backend log gets INFO lines starting with
   `timing` that say where a chat or phone turn spent its time: the context
   build and search, the model's first output and each step, each tool, the
-  total, and for a call the moments after the caller stopped speaking. Whole
-  milliseconds, ids and the model's name only, never message text. No restart:
+  total, and for a call the moments after the caller stopped speaking. A
+  search or tool that failed is marked failed, so a fast failure doesn't read
+  as a fast answer. Whole milliseconds, ids and the model's name only, never message text. No restart:
   a chat follows it from the next message; a call reads it once, when it hangs
   up, and then logs all of that call's turns, so keep it on until the call has
   hung up.

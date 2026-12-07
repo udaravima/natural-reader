@@ -295,6 +295,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             t0 = time.monotonic()
             web_run = await app_web_search(tool_ctx, web_query)
             timings.web_search_s = time.monotonic() - t0
+            timings.web_search_failed = not web_run.ok
             state.tool_calls.append(web_run.summary)
             yield tool_result(web_run)
             app_exchange = app_web_exchange(web_run)
@@ -498,7 +499,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                          round=rounds)
                 t0 = time.monotonic()
                 run = await turn_tools.run(call, tools_now)
-                timings.tool(call.name, tools_now, time.monotonic() - t0)
+                timings.tool(call.name, tools_now, time.monotonic() - t0, run.ok)
                 runs.append(run)
                 state.tool_calls.append(run.summary)
                 yield tool_result(run)
