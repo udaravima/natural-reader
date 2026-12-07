@@ -54,6 +54,29 @@ async def test_the_diagram_label_switch_saves_resets_and_refuses_a_non_boolean(d
     assert r.json()["detail"]["error"] == "invalid_setting" and r.json()["detail"]["setting"] == "diagram_html_labels"
 
 
+async def test_the_step_timings_switch_saves_resets_and_refuses_a_non_boolean(db_conn):
+    async with _client(_app(db_conn, await _admin(db_conn))) as c:
+        row = (await c.get("/v1/admin/settings/deployment")).json()["settings"]["step_timings"]
+        assert row == {"value": False, "source": "default", "env": None, "fallback": False,
+                       "fallback_source": "default"}
+        r = await c.put("/v1/admin/settings/deployment", json={"changes": {"step_timings": True}})
+        assert r.json()["settings"]["step_timings"]["value"] is True
+        assert r.json()["settings"]["step_timings"]["source"] == "admin"
+        r = await c.put("/v1/admin/settings/deployment", json={"changes": {"step_timings": None}})
+        assert r.json()["settings"]["step_timings"]["value"] is False
+        r = await c.put("/v1/admin/settings/deployment", json={"changes": {"step_timings": "yes"}})
+    assert r.status_code == 422 and r.json()["detail"]["setting"] == "step_timings"
+
+
+async def test_a_member_cannot_turn_step_timings_on(db_conn):
+    member = await _principal(db_conn, "m1", "m@x.io", "member")
+    async with _client(_app(db_conn, member)) as c:
+        r = await c.put("/v1/admin/settings/deployment", json={"changes": {"step_timings": True}})
+    assert r.status_code == 403
+    cur = await db_conn.execute("SELECT 1 FROM app_settings WHERE key = 'deployment'")
+    assert await cur.fetchone() is None
+
+
 async def test_unknown_section_is_404(db_conn):
     async with _client(_app(db_conn, await _admin(db_conn))) as c:
         r = await c.get("/v1/admin/settings/nope")

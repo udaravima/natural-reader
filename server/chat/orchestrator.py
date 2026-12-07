@@ -39,6 +39,7 @@ from ..services.doc_outlines import Outline, load_outlines
 from ..services.doc_search import ReadableDoc, readable_doc
 from ..services.inference_limits import get_limits
 from . import profile_text, store, titles
+from .timings import TurnTimings
 from .config import ChatConfig
 from .context import TurnInput, build_context, history_real_values, today_text
 from .project_map import ProjectMap, build_map
@@ -258,12 +259,14 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
     started = time.monotonic()
     outcome = "error"   # complete | aborted | error
     beat = asyncio.create_task(_heartbeat(claim))
+    timings = TurnTimings(claim.session_id, claim.turn_id, req.model_id, started)
     logger.info("chat turn start user=%s session=%s model=%s", req.user_id, req.session_id, req.model_id)
     try:
         # One small read per turn: right across several workers, and an admin's edit applies from the next
         # message, with no cache to clear. Before `start`, which tells the browser which profile the turn uses.
         async with get_pool().connection() as conn:
             profile = await profile_text.resolve(conn, session_id=claim.session_id, asked_id=req.profile_id)
+            timings.on = await _step_timings(conn)
         await store.set_session_profile(claim.session_id, profile.id, profile.name)
         yield ev("start", runId=claim.turn_id, sessionId=claim.session_id,
                  userMessageId=claim.user_message_id, messageId=claim.assistant_message_id,
@@ -281,6 +284,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             logger.info("An approved web search was ignored: web search is off")   # never the query itself
             web_query = None
         setup = await _setup(req, router=router, cfg=cfg, options=options, history=history, web_query=web_query)
+        timings.setup_done()
         project, doc, tool_ctx, offered = setup.project, setup.doc, setup.tool_ctx, setup.offered
         max_rounds, settings, project_map = setup.max_rounds, setup.settings, setup.project_map
         app_exchange = ()
@@ -288,13 +292,17 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             # The user's yes: search before the model's first step and hand it the result as a tool exchange.
             yield ev("tool-input-available", toolCallId=APP_WEB_CALL_ID, toolName="web_search",
                      input={"query": web_query}, round=0)
+            t0 = time.monotonic()
             web_run = await app_web_search(tool_ctx, web_query)
+            timings.web_search_s = time.monotonic() - t0
             state.tool_calls.append(web_run.summary)
             yield tool_result(web_run)
             app_exchange = app_web_exchange(web_run)
         elif web_query:
             logger.info("An approved web search was not run: the model has no tools this turn, or no search engine is set up")
+        t0 = time.monotonic()
         built = await _context(req, setup, profile, pins=pins, history=history, app_exchange=app_exchange, cfg=cfg)
+        timings.context_s = time.monotonic() - t0
         tool_ctx.shown.update(built.shown_chunk_ids)
         # Document text the model already has: the web search guard's reference.
         tool_ctx.seen_text.extend(built.shown_texts)
@@ -366,6 +374,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 break
             state.steps += 1
             step = state.steps
+            timings.step(step)
             tools_now = offered if rounds < max_rounds and pending_offer is None else []
             # rounds > 0: "max-steps" means a tool round actually ran and got
             # capped, not merely that CHAT_MAX_TOOL_ROUNDS=0 kept tools off
@@ -388,6 +397,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 async with aclosing(router.stream_chat(req.model_id, messages, [tool_spec(t, tool_ctx) for t in tools_now],
                                                        settings)) as stream:
                     async for chunk in stream:
+                        timings.chunk(chunk)
                         if isinstance(chunk, ReasoningDelta):
                             if not open_reasoning:
                                 open_reasoning = True
@@ -435,6 +445,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 failed, finish = True, "error"
                 logger.warning("The answer step after an offer failed (%s): the turn ends with the offer",
                                type(e).__name__)
+            timings.step_end(finish)
             if open_reasoning:
                 yield ev("reasoning-end", id=f"r{step}")
             recovered = (None if calls or tools_dropped or not probe.held
@@ -445,6 +456,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 logger.debug("recovered text tool call name=%s", recovered.name)
                 calls.append(recovered)
                 finish = "tool_calls"
+                timings.finish(finish)
             else:
                 for e in say(probe.release()):
                     yield e
@@ -484,7 +496,9 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             for call in calls:
                 yield ev("tool-input-available", toolCallId=call.id, toolName=call.name, input=call.arguments,
                          round=rounds)
+                t0 = time.monotonic()
                 run = await turn_tools.run(call, tools_now)
+                timings.tool(call.name, tools_now, time.monotonic() - t0)
                 runs.append(run)
                 state.tool_calls.append(run.summary)
                 yield tool_result(run)
@@ -529,17 +543,20 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             outcome = "aborted"
         raise
     except (ProviderUnavailable, ProviderTimeout, ProviderError, UnknownModel) as e:
+        timings.cut()
         code, message = _provider_error(e)
         # The SPA must get its `error` event even if the DB that add_event
         # would write to is the very thing that's down (fix round 1, item 1).
         yield ev("error", code=code, message=message)
         await _log_event(claim.session_id, "error", message)
     except Exception:
+        timings.cut()
         logger.exception("chat turn failed user=%s session=%s", req.user_id, req.session_id)
         yield ev("error", code="internal_error", message=ERROR_TEXT["internal_error"])
         await _log_event(claim.session_id, "error", ERROR_TEXT["internal_error"])
     finally:
         beat.cancel()
+        timings.turn_end(outcome, state.steps)
         await _finalize(claim, state, outcome, req, started)
 
 
@@ -919,6 +936,16 @@ async def _models_settings() -> model_settings.ModelsSettings:
     except Exception:  # noqa: BLE001 — see above
         logger.warning("The model settings couldn't be read: using the environment's", exc_info=True)
         return model_settings.from_env()
+
+
+async def _step_timings(conn) -> bool:
+    """The step-timings debug switch (chat/timings.py), read once per turn on the turn's first connection.
+    Fail-closed: unreadable is off."""
+    try:
+        return await deployment_settings.step_timings(conn)
+    except Exception:  # noqa: BLE001 — a debug switch never fails a turn
+        logger.warning("The step-timings switch couldn't be read: off for this turn", exc_info=True)
+        return False
 
 
 async def _deployment_timezone() -> str:

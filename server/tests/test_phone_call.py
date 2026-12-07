@@ -19,8 +19,8 @@ from scipy.signal import resample_poly
 
 from server.chat.store import Heard, TurnClaim
 from server.llm.types import CallSettings
-from server.phone.call import (CallDeps, CallSession, Hearing, Upsampler, model_keep_alive, phone_settings,
-                               turn_request)
+from server.phone.call import (CallDeps, CallSession, Hearing, Upsampler, _stat, log_step_timings,
+                               model_keep_alive, phone_settings, turn_request)
 from server.phone.config import PhoneConfig
 from server.phone.media import Audio, Digit, HungUp
 from server.phone.segmenter import Misfire, Segmenter, SpeechEnded, SpeechStarted
@@ -926,6 +926,47 @@ def test_logs_carry_no_words(caplog):
     assert "phone call" in text
     for secret in ("secret room", "Behind the shelf", "atlas", "Tell me again"):
         assert secret not in text
+
+
+def test_step_timings_log_one_line_per_turn_in_ms_from_when_the_caller_stopped(caplog):
+    """Admin → Deployment → Log step timings: the service writes, at the hang-up, one INFO line per stats entry (a
+    misheard clip too), each moment in whole ms after the caller stopped speaking. No words, no line id, no caller."""
+    c = call([*speech(1.0, 2.0), *speech(5.0, 6.0), *speech(8.0, 9.0), (14.0, HungUp("caller"))],
+             heard=[words("Where is the secret room?"), RuntimeError("down"), words("Tell me again.")],
+             turns=[[*says("Behind the shelf."), FINISH], [*says("Next to the atlas."), FINISH]])
+    caplog.clear()
+    caplog.set_level(logging.INFO)
+    log_step_timings("chat-1", c.outcome.stats)
+    lines = caplog.records
+    assert len(lines) == len(c.outcome.stats) == 3 and {r.levelno for r in lines} == {logging.INFO}
+    first, misheard, _ = (r.getMessage() for r in lines)
+    stat = c.outcome.stats[0]
+    assert first == (f"timing phone turn session=chat-1 n=1 turn={stat['assistant_message_id']} heard_ms=1000 "
+                     f"first_text_ms=1000 first_sentence_ms=1000 first_audio_ms=1100 error=-")
+    # the clip nobody could make out: its first sound is the "sorry" clip asking again
+    assert misheard == ("timing phone turn session=chat-1 n=2 turn=- heard_ms=1000 first_text_ms=- "
+                        "first_sentence_ms=- first_audio_ms=1020 error=hearing")
+    text = "\n".join(r.getMessage() for r in lines)
+    for private in ("secret room", "Behind the shelf", "atlas", "Tell me again", LINE.id, LINE.service_user_id):
+        assert private not in text
+
+
+def test_a_moment_that_never_came_is_a_dash(caplog):
+    """A turn the budget stopped before any text: heard, then nothing. Its line says so, rather than a 0."""
+    stat = {**_stat(1.3), "heard_at": 2.3, "error": "budget_exhausted", "assistant_message_id": "a-1"}
+    caplog.set_level(logging.INFO)
+    log_step_timings("chat-1", [stat])
+    assert [r.getMessage() for r in caplog.records] == [
+        "timing phone turn session=chat-1 n=1 turn=a-1 heard_ms=1000 first_text_ms=- first_sentence_ms=- "
+        "first_audio_ms=- error=budget_exhausted"]
+
+
+def test_a_call_itself_logs_no_timing_lines(caplog):
+    """The call never reads the switch (the service does, after the call's end is recorded): no line from here."""
+    caplog.set_level(logging.DEBUG)
+    call([*speech(1.0, 2.0), (6.0, HungUp("caller"))], heard=[words("When do you open?")],
+         turns=[[*says("We open at nine."), FINISH]])
+    assert not [r for r in caplog.records if "timing" in r.getMessage()]
 
 
 # --- babble mode (R16.1): constant background sound, such as a TV beside the phone ---

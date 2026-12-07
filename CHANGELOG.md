@@ -6,6 +6,16 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Log step timings: a live debug switch in Admin → Deployment (off by
+  default).** While it is on, the backend log gets INFO lines starting with
+  `timing` that say where a chat or phone turn spent its time: the context
+  build and search, the model's first output and each step, each tool, the
+  total, and for a call the moments after the caller stopped speaking. Whole
+  milliseconds, ids and the model's name only, never message text. No restart:
+  a chat follows it from the next message; a call reads it once, when it hangs
+  up, and then logs all of that call's turns, so keep it on until the call has
+  hung up.
+
 - **`TTS_LANES`: several Kokoro renders at once, for machines with cores to
   spare (default 1, unchanged).** Each lane is its own Kokoro session, about
   370 MB of RAM, rendering one thing at a time. With more than one lane,
