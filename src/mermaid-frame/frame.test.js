@@ -115,7 +115,7 @@ describe('frame.html', () => {
 
     it('loads only the versioned Mermaid file and frame.js, with no inline script', () => {
         const scripts = [...FRAME_HTML.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
-        expect(scripts.map((m) => m[1].trim())).toEqual(['src="__MERMAID_FILE__"', 'src="frame.js"'])
+        expect(scripts.map((m) => m[1].trim())).toEqual(['src="__MERMAID_FILE__"', 'src="__FRAME_JS__"'])
         expect(scripts.every((m) => m[2].trim() === '')).toBe(true)
     })
 })

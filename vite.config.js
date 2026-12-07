@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { createReadStream, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { mermaidDefine, mermaidFiles } from './vite.mermaid.js'
 
 // What the speech window's VAD loads by name at run time, so it can't be bundled: served at /vad/ from this app.
 const VAD_FILES = {
@@ -33,43 +34,8 @@ function vadFiles() {
   }
 }
 
-// The diagram renderer frame (src/mermaid-frame/) and the Mermaid build it loads, served at /mermaid/ from this app
-// and never bundled: the frame is a sandboxed iframe whose CSP runs scripts from its own origin only. The version is
-// in Mermaid's file name, so no cache can pair a new frame with an old Mermaid.
-const fromRoot = (path) => fileURLToPath(new URL(path, import.meta.url))
-const MERMAID_VERSION = JSON.parse(readFileSync(fromRoot('node_modules/mermaid/package.json'), 'utf8')).version
-const MERMAID_FILE = `mermaid-${MERMAID_VERSION}.min.js`
-const MERMAID_FILES = {
-  'frame.html': 'src/mermaid-frame/frame.html',
-  'frame.js': 'src/mermaid-frame/frame.js',
-  [MERMAID_FILE]: 'node_modules/mermaid/dist/mermaid.min.js',
-}
-const MERMAID_TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript' }
-// frame.html is a template that names the versioned file as __MERMAID_FILE__.
-const mermaidFile = (name) => name === 'frame.html'
-  ? readFileSync(fromRoot(MERMAID_FILES[name]), 'utf8').replaceAll('__MERMAID_FILE__', MERMAID_FILE)
-  : readFileSync(fromRoot(MERMAID_FILES[name]))
-
-function mermaidFiles() {
-  return {
-    name: 'mermaid-files',
-    configureServer(server) {
-      server.middlewares.use('/mermaid', (req, res, next) => {
-        const name = req.url.split('?')[0].slice(1)
-        if (!Object.hasOwn(MERMAID_FILES, name)) return next()
-        res.setHeader('Content-Type', MERMAID_TYPES[name.split('.').pop()])
-        res.end(mermaidFile(name))
-      })
-    },
-    generateBundle() {
-      for (const name of Object.keys(MERMAID_FILES)) {
-        this.emitFile({ type: 'asset', fileName: `mermaid/${name}`, source: mermaidFile(name) })
-      }
-    },
-  }
-}
-
 export default defineConfig({
+  define: mermaidDefine,
   plugins: [
     react(),
     tailwindcss(),

@@ -1,4 +1,4 @@
-// The diagram renderer frame's script, for `<iframe sandbox="allow-scripts" src="/mermaid/frame.html">`. The page
+// The diagram renderer frame's script, for `<iframe sandbox="allow-scripts" src="/mermaid/frame-<hash>.html">`. The page
 // sends diagram text; this draws it with Mermaid and sends the SVG back as a string, which the app shows only as an
 // <img> from a blob: URL. Two things bound what a Mermaid bug could reach from here:
 // - the CSP in frame.html: only scripts from this app's own origin load (CSP 'self'), nothing from the network;

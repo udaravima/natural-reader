@@ -4,11 +4,9 @@
  * answers `unchanged` for a file it already has. The digest itself runs inside the browser's crypto, not on the page's
  * script thread; files are read one at a time by the caller, so memory holds one file.
  */
-import { sha256Hex } from '../utils/docHash';
+import { canHash, sha256Hex } from '../utils/docHash';
 
-export function canHash() {
-  return typeof globalThis.crypto?.subtle?.digest === 'function';
-}
+export { canHash };
 
 export async function readHead(file) {
   return new Uint8Array(await file.slice(0, 5).arrayBuffer());

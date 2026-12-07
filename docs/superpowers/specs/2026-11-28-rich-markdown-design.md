@@ -214,14 +214,16 @@ closure. A test proves a code block and a diagram keep the same DOM node across 
 ### 6.2 The two walls
 
 1. **Drawing happens in a renderer frame that can't reach the app or the network.**
-   - `<iframe sandbox="allow-scripts" src="/mermaid/frame.html">`, with no `allow-same-origin`. The frame gets an
+   - `<iframe sandbox="allow-scripts" src="/mermaid/frame-<hash>.html">`, with no `allow-same-origin`. The frame gets an
      opaque origin, so it can't read the app's cookies, storage or DOM, and no popups, forms or top navigation.
    - `frame.html` carries
      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">`
      and `<meta http-equiv="x-dns-prefetch-control" content="off">`. That means no fetch, XHR, WebSocket, image,
      font or CSS `url()` loads, no inline scripts or `eval`, and no DNS prefetch.
-   - It loads `/mermaid/mermaid-12.4.0.min.js` (version in the name, so caches can't serve a stale copy) and
-     `/mermaid/frame.js` (ours, small, classic script).
+   - It loads `/mermaid/mermaid-12.4.0.min.js` (version in the name) and `/mermaid/frame-<hash>.js` (ours, small,
+     classic script; hash of its bytes). The frame page's own name is a hash of its content, which includes both
+     script names, and the app gets it as a build-time constant. So no cache can serve a stale frame or pair a frame
+     with a script that is gone, and no proxy cache rule is needed.
    - Why the drawing must happen inside the frame: Mermaid inserts the drawing into its own document to
      measure label text. Any `url()` would fire there, so only the frame's policy can stop it.
 2. **Showing happens as an image.** The frame returns the SVG as a string. The app wraps it in a
@@ -413,7 +415,8 @@ default.
 - Add `mermaid@12.4.0` (pinned), `lowlight@^3.3.0`, and declare the transitive ones we import directly
   (`hast-util-to-jsx-runtime`, `hast-util-to-string`, `unist-util-visit`).
 - Extend the `vadFiles()` pattern (or add a sibling plugin) so `/mermaid/mermaid-12.4.0.min.js`,
-  `/mermaid/frame.html` and `/mermaid/frame.js` are served in dev and emitted into `dist/`. Mermaid must not
+  `/mermaid/frame-<hash>.html` and `/mermaid/frame-<hash>.js` are served in dev and emitted into `dist/`
+  (`vite.mermaid.js`). Mermaid must not
   enter any Vite chunk. `vite build` output is checked for that, and the main-bundle growth from lowlight is
   reported.
 - Docs: README feature list, CHANGELOG, and a note in `docs/sample_configs/chat.example.com.sample`.
@@ -543,7 +546,7 @@ the repo.
 | What | Measured | Decision |
 |---|---|---|
 | lowlight + the 21 languages in 5.3 (esbuild, minified) | 94,333 B; **29,511 B gzipped** | Own lazy chunk, `import()`ed when a reader or chat surface mounts (not on PDF-only use). After that, highlighting is synchronous. |
-| `mermaid-12.4.0.min.js` | 5,756,654 B; **1,658,935 B gzipped** | Loaded only by the renderer frame, on the first diagram in a tab. Versioned filename, so the sample nginx config can mark `/mermaid/` `Cache-Control: public, max-age=31536000, immutable` and add `gzip_types application/javascript` (documented, not required). |
+| `mermaid-12.4.0.min.js` | 5,756,654 B; **1,658,935 B gzipped** | Loaded only by the renderer frame, on the first diagram in a tab. Versioned filename, and the frame files are content-hashed too, so the sample nginx config can mark `/mermaid/` `Cache-Control: public, max-age=31536000, immutable` and add `gzip_types application/javascript` (documented, optional; no cache rule is required for correctness). |
 | Script parse + start-up | 133–143 ms; `initialize` 2 ms | One frame per tab, kept for the session: paid once. |
 | Draw time, sample's 4 diagrams | 281 / 37 / 35 / 20 ms plain labels (245 / 37 / 31 / 22 ms HTML). The first includes warm-up. | Queue is fine. Draw only near the viewport. Phone CPUs will be several times slower; the WebKit walk records real numbers at phone size. |
 | Drawing size | 33–73 KB per SVG | LRU cap by bytes (6.4). |
