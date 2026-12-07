@@ -11,7 +11,8 @@ export function useKeyboardShortcuts({
     stopPlayback,
     skipToNextSentence,
     setCurrentSentenceIndex,
-    setCurrentPage,
+    goToNextPage,
+    goToPrevPage,
     setScale,
     setDarkMode,
     setDistractionFree,
@@ -26,7 +27,8 @@ export function useKeyboardShortcuts({
             stopPlayback,
             skipToNextSentence,
             setCurrentSentenceIndex,
-            setCurrentPage,
+            goToNextPage,
+            goToPrevPage,
             setScale,
             setDarkMode,
             setDistractionFree,
@@ -76,11 +78,11 @@ export function useKeyboardShortcuts({
                     break;
                 case SHORTCUTS.PREV_PAGE:
                     if (!inReader) break;
-                    cb.setCurrentPage(p => Math.max(1, p - 1));
+                    cb.goToPrevPage();
                     break;
                 case SHORTCUTS.NEXT_PAGE:
                     if (!inReader) break;
-                    cb.setCurrentPage(p => Math.min(cb.numPages, p + 1));
+                    cb.goToNextPage();
                     break;
                 case SHORTCUTS.ZOOM_IN:
                     if (e.ctrlKey || e.metaKey) {

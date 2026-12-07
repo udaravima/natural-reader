@@ -20,7 +20,7 @@ export default function PdfViewer({
     fileType,
     textItems,
     currentSentenceIndex,
-    currentPage, setCurrentPage, goToNextPage, goToPrevPage,
+    currentPage, setCurrentPage, goToNextPage, goToPrevPage, goToPage,
     numPages,
     scale, setScale,
     canvasRef,
@@ -141,7 +141,7 @@ export default function PdfViewer({
                                 value={currentPage}
                                 onChange={(e) => {
                                     const val = parseInt(e.target.value);
-                                    if (val >= 1 && val <= numPages) setCurrentPage(val);
+                                    if (val >= 1 && val <= numPages) goToPage(val);
                                 }}
                                 className={`w-12 text-center text-sm font-bold ${theme.bgTertiary} ${theme.text} outline-none`}
                             />

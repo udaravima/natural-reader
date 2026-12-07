@@ -23,7 +23,7 @@ export default function DistractionFreeBar({
     skipToPrevSentence,
     currentPage,
     numPages,
-    setCurrentPage,
+    goToPage,
 }) {
     const showPlayback = !inChat && hasDocument;
     return (
@@ -65,7 +65,7 @@ export default function DistractionFreeBar({
                                 value={currentPage}
                                 onChange={(e) => {
                                     const v = parseInt(e.target.value, 10);
-                                    if (Number.isFinite(v) && v >= 1 && v <= numPages) setCurrentPage(v);
+                                    if (Number.isFinite(v) && v >= 1 && v <= numPages) goToPage(v);
                                 }}
                                 className="w-10 text-center bg-transparent outline-none"
                             />

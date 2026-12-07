@@ -56,7 +56,7 @@ export const kindFromMime = (mime) => {
     return null;
 };
 
-const newAttachmentId = () =>
+export const newAttachmentId = () =>
     (typeof crypto !== 'undefined' && crypto.randomUUID)
         ? crypto.randomUUID()
         : `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

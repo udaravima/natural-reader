@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { getOrComputeDocHash, forgetDocHash, clearDocHashCache, sha256Hex, readOpenDocBytes, openDocHash } from './docHash';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { getOrComputeDocHash, forgetDocHash, clearDocHashCache, sha256Hex, canHash, noDocIdMessage, readOpenDocBytes, openDocHash } from './docHash';
 
 const buf = (s) => new TextEncoder().encode(s).buffer;
 
@@ -46,5 +46,53 @@ describe('the open document', () => {
         expect(await openDocHash({ fileName: '', inLibrary: true, bytes: null, getBook })).toBe(null);
         expect(await openDocHash({ fileName: 'gone.md', inLibrary: true, bytes: null, getBook })).toBe(null);
         expect(await openDocHash({ fileName: 'notes.md', inLibrary: false, bytes: null, getBook })).toBe(null);
+    });
+});
+
+describe('docHash without crypto.subtle (plain HTTP)', () => {
+    let saved;
+    beforeEach(() => {
+        clearDocHashCache();
+        saved = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+        // On plain HTTP `crypto` exists but `crypto.subtle` is undefined.
+        Object.defineProperty(globalThis, 'crypto', { value: { getRandomValues: saved.value?.getRandomValues?.bind(saved.value) }, configurable: true });
+    });
+    afterEach(() => Object.defineProperty(globalThis, 'crypto', saved));
+
+    it('canHash is false', () => {
+        expect(canHash()).toBe(false);
+    });
+
+    it('sha256Hex, getOrComputeDocHash and openDocHash resolve null and throw nothing', async () => {
+        await expect(sha256Hex(buf('AAAA'))).resolves.toBeNull();
+        await expect(getOrComputeDocHash('paper.pdf', buf('AAAA'))).resolves.toBeNull();
+        const source = { fileName: 'paper.pdf', inLibrary: true, getBook: async () => ({ data: buf('AAAA') }) };
+        await expect(openDocHash(source)).resolves.toBeNull();
+        await expect(openDocHash({ fileName: 'w.pdf', inLibrary: false, bytes: buf('AAAA') })).resolves.toBeNull();
+    });
+
+    it('does not cache a missing hash, so a secure context later still hashes', async () => {
+        await getOrComputeDocHash('paper.pdf', buf('AAAA'));
+        Object.defineProperty(globalThis, 'crypto', saved);
+        expect(await getOrComputeDocHash('paper.pdf', buf('AAAA'))).toBe(await sha256Hex(buf('AAAA')));
+    });
+});
+
+describe('noDocIdMessage', () => {
+    it('on plain HTTP says why: a secure connection is needed', () => {
+        const saved = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+        Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true });
+        try {
+            const msg = noDocIdMessage();
+            expect(msg).toBe("Indexing from the reader needs a secure (https) connection. On this connection, add files from a project's Documents tab (Upload files).");
+            expect(msg).not.toMatch(/Could not read document bytes/);
+        } finally {
+            Object.defineProperty(globalThis, 'crypto', saved);
+        }
+    });
+
+    it('with hashing available, a missing id still means the bytes could not be read', () => {
+        expect(canHash()).toBe(true);
+        expect(noDocIdMessage()).toBe('Could not read document bytes — re-open the file and try again.');
     });
 });
