@@ -748,6 +748,8 @@ the next request.
 
 **Diagram labels as HTML** is a tick box under the timezone. Off (the default), diagrams in chat replies and documents draw their labels as plain SVG text, which works in every browser. On, they use HTML labels, which can wrap long text better but may show blank or cut-off labels on iPhone and in Safari, so its help line turns amber while it is on. Its source line reads **Set here.**, **From the server setting** `DIAGRAM_HTML_LABELS`, or **The default.**, and **Use the server setting** goes back to the variable. People get the new style the next time they load the page.
 
+**Log step timings** is a tick box under it, off by default; its help line turns amber while it is on, so a forgotten switch stands out. Turn it on when a chat or a phone call feels slow. A chat follows it from the next message: the server log gets a short line per step saying how long it took (the setup, the search, the model's first output, each tool, the whole turn), in milliseconds and without any message text. A phone call reads it once, when the call hangs up, and then logs every turn of that call, so keep it on until the call has hung up. Turn it off when you are done; it has no server setting, so there is no **Use the server setting** link. Lines start with `timing`; DEPLOYMENT.md, "Step timings", says how to read them.
+
 Under **Server settings (read-only)** the section lists what the server runs
 with and which variable sets each: model providers, allowed models, chat
 timeout, daily token budget, embedding model and server,

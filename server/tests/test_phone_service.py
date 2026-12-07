@@ -33,8 +33,8 @@ from server.phone.config import PhoneConfig
 from server.phone.media import Audio, HungUp
 from server.phone.segmenter import SpeechEnded, SpeechStarted
 from server.phone.store import Clip, LineVoice
-from server.services import (chat_options, console_settings, embedding_state, embeddings, inference_budget,
-                             model_settings)
+from server.services import (chat_options, console_settings, deployment_settings, embedding_state, embeddings,
+                             inference_budget, model_settings)
 from server.speech import service as speech_service
 from server.speech.base import EngineStatus, Transcript
 from server.tests import seed
@@ -789,6 +789,45 @@ async def test_a_stalled_open_call_takes_the_database_down_path_within_its_bound
 
 
 # --- real calls ---
+
+async def test_step_timings_are_read_once_at_the_hang_up_after_the_call_is_recorded(pool, real_call, caplog):
+    """Admin → Deployment → Log step timings, on: the call's row is closed first, then one INFO `timing phone turn`
+    line per stats entry, with no words and no line id. Off: none."""
+    async def switch(on):
+        async with pool.connection() as conn:
+            await console_settings.save(conn, deployment_settings.SECTION, {"step_timings": on},
+                                        updated_by=SEED_ADMIN_ID)
+
+    async def one_call():
+        media = FakeMedia(line.id, say=[(0.3, START), (0.4, END)])
+        running = asyncio.create_task(service.PhoneService(CFG).handle(media))
+
+        async def answered():
+            return len(media.heard()) == 2
+        await until(answered)
+        media.caller_hangs_up()
+        await asyncio.wait_for(running, 5)
+
+    caplog.set_level(logging.INFO)
+    line = await make_line(pool)
+    try:
+        await one_call()
+        assert not [r for r in caplog.records if "timing" in r.getMessage()]
+        await switch(True)
+        await one_call()
+    finally:
+        await switch(None)
+    every = [r.getMessage() for r in caplog.records if r.getMessage().startswith("timing ")]
+    # the call's model turn goes through run_turn: its chat lines come first, the call's own at the hang-up
+    assert [m.split()[1:3] for m in every] == [["chat", "step"], ["chat", "turn"], ["phone", "turn"]]
+    lines = every[2:]
+    calls = await calls_of(pool, line.id)
+    timed = next(c for c in calls if c["session_id"] in lines[0])
+    assert len(lines) == len(timed["stats"]) == 1 and timed["end_reason"] == "caller"
+    assert re.fullmatch(rf"timing phone turn session={timed['session_id']} n=1 turn=\S+ heard_ms=\d+ first_text_ms=\d+ "
+                        r"first_sentence_ms=\d+ first_audio_ms=\d+ error=-", lines[0]), lines[0]
+    assert QUESTION not in lines[0] and line.id not in lines[0]
+
 
 async def test_two_calls_transcribe_concurrently(pool, real_call, caplog):
     # Review Focus 3. Real CallSession: the per-call key `phone:<session id>` lets two calls on one line be heard at

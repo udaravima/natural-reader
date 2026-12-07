@@ -162,6 +162,24 @@ class CallOutcome:
     stats: list[dict]    # one per turn, and one per clip the recognizer failed on (see _stat)
 
 
+def _offset_ms(stat: dict[str, Any], key: str) -> str:
+    at = stat.get(key)
+    return "-" if at is None else str(max(0, round((at - stat["stopped_at"]) * 1000)))
+
+
+def log_step_timings(session_id: str, stats: list[dict[str, Any]]) -> None:
+    """The step-timings debug switch's phone lines (Admin → Deployment → Log step timings; the service calls this at
+    the hang-up, once the call's end is recorded, when every entry is final: a turn's first sound goes out after its
+    last sentence is voiced). One INFO line per stats entry, a misheard clip's too, each moment in whole ms after the
+    caller stopped speaking. Ids and ms only: no words, no line, no caller."""
+    for n, stat in enumerate(stats, 1):
+        logger.info("timing phone turn session=%s n=%d turn=%s heard_ms=%s first_text_ms=%s first_sentence_ms=%s "
+                    "first_audio_ms=%s error=%s", session_id, n, stat.get("assistant_message_id") or "-",
+                    _offset_ms(stat, "heard_at"), _offset_ms(stat, "first_text_at"),
+                    _offset_ms(stat, "first_sentence_at"), _offset_ms(stat, "first_audio_at"),
+                    stat.get("error") or "-")
+
+
 def _stat(stopped_at: float) -> dict[str, Any]:
     """A turn's timings, in seconds since the call started (None: it never got there), and its error, if any. A
     turn's "first sound" is first_audio_at - stopped_at, the figure Talk's clipTimes calls firstSound. A clip judged
