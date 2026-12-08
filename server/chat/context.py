@@ -23,6 +23,7 @@ user typed.
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import math
 from dataclasses import dataclass, field, replace
@@ -37,7 +38,7 @@ from ..services.embeddings import embed_query
 from . import store
 from .config import ChatConfig
 from .project_scope import ScopeDoc
-from .prompt import ATTACHED_TAG, DIAGRAM_TAG, PASSAGES_TAG, PIN_TAG, display_name, fence, system_rules
+from .prompt import ATTACHED_TAG, DIAGRAM_TAG, PASSAGES_TAG, PIN_TAG, USER_CONTEXT_TAG, display_name, fence, system_rules
 from .store import StoredMessage
 from .tools import result_text
 from .tools.search_documents import PREFETCH_CALL_ID, passages_result
@@ -190,10 +191,12 @@ def _passages_block(passages: list[dict[str, Any]], scope: list[ScopeDoc]) -> st
 def _merge_same_role(messages: list[Message]) -> list[Message]:
     """Join consecutive same-role messages (content with a blank line between,
     attachments in order), so user/assistant strictly alternate. History can
-    hold two user turns in a row: an empty or failed reply isn't sent back."""
+    hold two user turns in a row: an empty or failed reply isn't sent back.
+    Tool-call assistant steps and tool results are never merged."""
     out: list[Message] = []
     for m in messages:
-        if out and out[-1].role == m.role:
+        if (out and out[-1].role == m.role and m.role != "tool"
+                and not out[-1].tool_calls and not m.tool_calls):
             prev = out[-1]
             out[-1] = Message(prev.role, "\n\n".join(c for c in (prev.content, m.content) if c),
                               attachments=prev.attachments + m.attachments)
@@ -253,6 +256,53 @@ class _Item:
     dropped: list[dict[str, Any]] = field(default_factory=list)
     held: list[dict[str, Any]] = field(default_factory=list)   # real values agreed for another model: never loaded
     reply_held: bool = False   # a reply from a model that was given real values, in a turn for another model
+    tool_tier: str = "none"    # "hot" (verbatim bounded result) | "cold" (~20-token digest) | "none"
+
+
+def _exchange_chars(exchanges: list[dict[str, Any]], tier: str) -> int:
+    if tier == "none" or not exchanges:
+        return 0
+    key = "hot_result" if tier == "hot" else "cold_digest"
+    total = 0
+    for r in exchanges:
+        total += len(str(r.get("text") or ""))
+        for c in r.get("calls") or ():
+            total += len(str(c.get("name") or "")) + len(json.dumps(c.get("arguments") or {}))
+            total += len(str(c.get(key) or c.get("cold_digest") or ""))
+    return total
+
+
+def _strip_step_prefixes(content: str, exchanges: list[dict[str, Any]]) -> str:
+    """Remove intermediate tool-step text prefixes that `orchestrator.say`
+    prepended (`step_text + "\\n\\n"`) to `state.content`, so replaying the
+    tool step + final reply duplicates nothing and matches Turn t's KV prefix."""
+    rest = content
+    for r in exchanges:
+        step_txt = str(r.get("text") or "")
+        if step_txt and rest.startswith(step_txt + "\n\n"):
+            rest = rest[len(step_txt) + 2:]
+    return rest if rest.strip() else content
+
+
+def _expand_item_messages(item: _Item, content: str, kept: tuple[Attachment, ...]) -> list[Message]:
+    if item.reply_held or item.tool_tier == "none" or not item.stored.tool_exchanges:
+        return [Message(item.stored.role, _REPLY_HELD if item.reply_held else content, attachments=kept)]
+    key = "hot_result" if item.tool_tier == "hot" else "cold_digest"
+    out: list[Message] = []
+    for r in item.stored.tool_exchanges:
+        raw_calls = [c for c in (r.get("calls") or ()) if isinstance(c, dict) and c.get("id") and c.get("name")]
+        if not raw_calls:
+            continue
+        tcs = tuple(ToolCall(str(c["id"]), str(c["name"]), dict(c.get("arguments") or {})) for c in raw_calls)
+        out.append(Message("assistant", str(r.get("text") or ""), tool_calls=tcs))
+        for c in raw_calls:
+            payload = str(c.get(key) or c.get("cold_digest") or "{}")
+            out.append(Message("tool", payload, tool_call_id=str(c["id"]), name=str(c["name"])))
+    if not out:
+        return [Message(item.stored.role, content, attachments=kept)]
+    final_text = _strip_step_prefixes(content, item.stored.tool_exchanges)
+    out.append(Message("assistant", final_text, attachments=kept))
+    return out
 
 
 def held_replies(history: list[StoredMessage], model: str) -> set[str]:
@@ -272,15 +322,29 @@ def held_replies(history: list[StoredMessage], model: str) -> set[str]:
 
 
 def _fit_history(history: list[StoredMessage], fixed_chars: int, fixed_attachments: int,
-                 window: int | None, cfg: ChatConfig, model: str = "") -> tuple[list[_Item], int, int]:
-    """Two passes (spec §5.2 step 4): drop old attachments first (the costliest
-    part of a long chat), then the oldest turns. Pins, the volatile block and
-    the new message are never trimmed."""
-    items = []
+                 window: int | None, cfg: ChatConfig, model: str = "",
+                 *, tools_supported: bool = True) -> tuple[list[_Item], int, int]:
+    """Progressive compaction (spec §5.2 step 4 + Task 20):
+    1. drop old attachments;
+    2. demote oldest 'hot' tool results to ~20-token 'cold' digests;
+    3. drop 'cold' tool digests;
+    4. drop oldest conversation turns."""
+    items: list[_Item] = []
     held_ids = held_replies(history, model)
     for m in history:
         held = [a for a in m.attachments if _is_held(m, a, model)]
-        items.append(_Item(m, [a for a in m.attachments if a not in held], held=held, reply_held=m.id in held_ids))
+        reply_held = m.id in held_ids
+        has_tools = bool(tools_supported and not reply_held and m.role == "assistant" and m.tool_exchanges)
+        items.append(_Item(m, [a for a in m.attachments if a not in held], held=held,
+                           reply_held=reply_held, tool_tier="cold" if has_tools else "none"))
+    if tools_supported and cfg.history_tool_turns > 0:
+        hot_left = cfg.history_tool_turns
+        for item in reversed(items):
+            if item.tool_tier == "cold":
+                item.tool_tier = "hot"
+                hot_left -= 1
+                if hot_left == 0:
+                    break
     if window is None:
         return items, 0, 0
     budget = window - cfg.reply_reserve_tokens
@@ -288,10 +352,14 @@ def _fit_history(history: list[StoredMessage], fixed_chars: int, fixed_attachmen
     def tokens() -> int:
         # A kept text file costs its characters (stored `size` is bytes: a safe over-estimate); images and audio
         # cost a flat estimate.
-        chars = fixed_chars + sum(len(_REPLY_HELD if i.reply_held else i.stored.content) + sum(len(_marker(a)) + 2 for a in i.dropped)
-                                  + sum(len(_HELD_MARKER.format(name=_held_name(a))) + 2 for a in i.held)
-                                  + sum(int(a.get("size") or 0) for a in i.keep if a.get("kind") == "text")
-                                  for i in items)
+        chars = fixed_chars + sum(
+            len(_REPLY_HELD if i.reply_held else i.stored.content)
+            + _exchange_chars(i.stored.tool_exchanges, i.tool_tier)
+            + sum(len(_marker(a)) + 2 for a in i.dropped)
+            + sum(len(_HELD_MARKER.format(name=_held_name(a))) + 2 for a in i.held)
+            + sum(int(a.get("size") or 0) for a in i.keep if a.get("kind") == "text")
+            for i in items
+        )
         attachments = fixed_attachments + sum(1 for i in items for a in i.keep if a.get("kind") != "text")
         return math.ceil(chars / 4) + attachments * cfg.attachment_token_estimate
 
@@ -300,6 +368,16 @@ def _fit_history(history: list[StoredMessage], fixed_chars: int, fixed_attachmen
         while item.keep and tokens() > budget:
             item.dropped.append(item.keep.pop(0))
             dropped_attachments += 1
+    for item in items:
+        if tokens() <= budget:
+            break
+        if item.tool_tier == "hot":
+            item.tool_tier = "cold"
+    for item in items:
+        if tokens() <= budget:
+            break
+        if item.tool_tier == "cold":
+            item.tool_tier = "none"
     dropped_messages = 0
     while items and tokens() > budget:
         items.pop(0)
@@ -341,6 +419,10 @@ class TurnInput:
     channel: str = "chat"                    # "phone" adds the phone rule (prompt.PHONE_RULE)
     diagram_fix: tuple[str, str] | None = None   # (source, error) of a diagram that failed to draw: a fenced block for the model only
     model: str = ""                          # the turn's canonical model id (the form begin_turn stores on user rows)
+    profile_mode: str = "librarian"          # profile task strategy ('librarian', 'guide', 'analyst', 'open')
+    doc_outline_map: str = ""                # single-document compact <doc_outline> index (chat/project_map.py)
+    user_context: str = ""                   # session-pinned user traits & progress (services/user_memory.py)
+    tools_supported: bool = True             # whether the active model accepts tool messages in history
 
 
 @dataclass
@@ -362,6 +444,13 @@ def prefetch_mode(cfg: ChatConfig, channel: str) -> str:
     in the project map. A real call got no fact in 10 turns; handed the app's search it answered 60/60 in one step.
     "off" stays off everywhere: the deployer's choice."""
     return "on" if cfg.prefetch == "auto" and channel == "phone" else cfg.prefetch
+
+
+def user_context_block(raw: str) -> str:
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return ""
+    return f"<{USER_CONTEXT_TAG}>\n{fence(cleaned)}\n</{USER_CONTEXT_TAG}>"
 
 
 def diagram_fix_block(source: str, error: str) -> str:
@@ -407,20 +496,24 @@ async def build_context(turn: TurnInput, cfg: ChatConfig) -> BuiltContext:
     elif pre.passages:
         volatile = _passages_block(pre.passages, list(turn.scope))
     exchange += turn.app_exchange
+    user_block = user_context_block(turn.user_context)
     rules = system_rules(turn.doc, turn.tools, has_pins=bool(turn.pins),
                          prefetch=mode == "on" and cfg.prefetch_min_score < 1.0,
                          today=today_line(turn.now, turn.timezone, turn.default_timezone), profile=turn.profile,
                          placed=turn.placed, persona=turn.persona, assistant_name=turn.assistant_name,
                          has_map=bool(turn.project_map), project=getattr(turn.tool_ctx, "project", None),
-                         spoken=turn.spoken, phone=turn.channel == "phone")
-    system = Message("system", "\n\n".join(c for c in (rules, turn.project_map, pin_text(turn.pins)) if c))
+                         spoken=turn.spoken, phone=turn.channel == "phone", mode=turn.profile_mode,
+                         has_doc_outline=bool(turn.doc_outline_map), has_user_context=bool(user_block))
+    system = Message("system", "\n\n".join(
+        c for c in (rules, turn.project_map, turn.doc_outline_map, user_block, pin_text(turn.pins)) if c))
     # The new message's text files cost their characters; only images and audio take the flat estimate.
     current_files = sum(len(_attachment_text(a)) for a in turn.attachments if a.kind == "text")
     fixed_chars = (len(system.content) + len(volatile) + 2 + len(turn.text) + current_files
                    + (len(look_it_up) + 2 if look_it_up else 0) + (len(diagram_fix) + 2 if diagram_fix else 0) + sum(len(m.content) for m in exchange))
     items, n_messages, n_attachments = _fit_history(turn.history, fixed_chars,
                                                     sum(1 for a in turn.attachments if a.kind != "text"),
-                                                    turn.window, cfg, turn.model)
+                                                    turn.window, cfg, turn.model,
+                                                    tools_supported=turn.tools_supported)
     held_names = [_held_name(a) for i in items for a in i.held]
     n_held_replies = sum(1 for i in items if i.reply_held)
     notes: list[dict[str, Any]] = [pre.note] if pre.note else []
@@ -455,7 +548,7 @@ async def build_context(turn: TurnInput, cfg: ChatConfig) -> BuiltContext:
             content = (content + "\n\n" + "\n".join(markers)).strip()
         kept = tuple(blobs[(i.stored.id, a["ordinal"])] for a in i.keep
                      if (i.stored.id, a["ordinal"]) in blobs)
-        history_messages.append(Message(i.stored.role, _REPLY_HELD if i.reply_held else content, attachments=kept))
+        history_messages.extend(_expand_item_messages(i, content, kept))
     history_messages = [inline_text_files(m) for m in _merge_same_role(history_messages)]
     # The new message: the volatile block first, then what the user typed. An
     # unanswered user turn at the end of history (its reply failed) joins it

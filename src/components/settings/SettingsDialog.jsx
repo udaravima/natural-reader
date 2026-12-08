@@ -13,6 +13,7 @@ import { SnapSlider } from '../SnapSlider';
 import { voiceSample, SAMPLE_TEXT } from '../../lib/speech/voiceSample';
 import { TalkSettingsPanel } from './TalkSettingsPanel';
 import { PhonePanel } from './PhonePanel';
+import { PersonalizationSection } from './PersonalizationSection';
 
 function Field({ theme, label, children }) {
     return (
@@ -479,6 +480,7 @@ function ChatPanel({ theme, ch }) {
                     </div>
                     <p className={`text-[9px] ${theme.textMuted} mt-1`}>Saved per model. Only the settings this model's provider supports are shown; changing an Ollama model's context window reloads it.</p>
                 </Field>
+                <PersonalizationSection theme={theme} apiHost={ch.apiHost} apiPort={ch.apiPort} canChat={ch.canChat} />
         </>
     );
 }
