@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-08
+
+### Added
+
+- **Adaptive assistant profiles with 4 task modes (`librarian`, `guide`, `analyst`, `open`), web search policies, and optional per-user learning memory (migrations 035–037).**
+  - **4 task modes:** Profiles are no longer locked into describing a book's metadata. Admins can choose **Librarian** (strict document-grounded lookup), **Guide** (teach, explain, and work through concepts from documents with examples), **Analyst** (compare, synthesize, and check across documents), or **Open** (general assistant with optional document grounding) in **Admin → Assistant profiles** and the AI character drafter. The built-in **The Librarian** stays locked plain.
+  - **Per-profile controls:** Each profile can set its web search policy (`ask`, `auto`, `off`), recommended default model, tool-round budget, and whether adaptive personalization is enabled. Non-librarian modes can read up to 6 pages per `read_document_pages` call (char-budgeted) and see compact `<doc_outline>` maps plus the new `document_outline` tool.
+  - **Cloud Privacy Envelope (`server/chat/privacy.py`):** Sticky local-only privacy enforcement. When a session carries sensitive document content (`real_values`), cloud models, cloud web search, and cloud reader models are blocked or clamped to local execution — enforced structurally in the orchestrator rather than by prompt instructions alone.
+  - **Two-tier hot/cold tool history (`tool_exchanges`, migration 036):** Recent tool calls stay hot in full detail while older rounds compact cleanly, preserving KV prefix caching and preventing context bloat across multi-step sessions. A shared `EvidencePool` deduplicates page reads and search hits across rounds (ready for future parallel 4-mode multi-agent workers).
+  - **Adaptive user memory (migration 037):** Opt-in personalization that learns a user's goals, pace, and preferences over conversations via `remember_about_user` and session consolidation, pinned per session in `<user_context>` to keep KV cache hits high. Users can toggle personalization and view, edit, or delete their memories under **Settings → Chat → Personalization & learning memory**.
+- **Log step timings: a live debug switch in Admin → Deployment (off by
+  default).** While it is on, the backend log gets INFO lines starting with
+  `timing` that say where a chat or phone turn spent its time: the context
+  build and search, the model's first output and each step, each tool, the
+  total, and for a call the moments after the caller stopped speaking. A
+  search or tool that failed is marked failed, so a fast failure doesn't read
+  as a fast answer. Whole milliseconds, ids and the model's name only, never
+  message text. No restart: a chat follows it from the next message; a call
+  reads it once, when it hangs up, and then logs all of that call's turns, so
+  keep it on until the call has hung up.
+
+### Fixed
+
+- **The admin console no longer says "You have unsaved changes" after the save has landed.** Leaving a section while its save was still running (a new phone line takes seconds to save) asked about the unsaved changes, and the question stayed up after the save finished. It now goes away by itself once nothing is unsaved, and you stay where you are.
+- **A new phone line opened before the voice list arrived saves with a voice.**
+  It used to get no voice and the save was refused ("Voice: String should have
+  at least 1 character"). The line now takes its engine's first voice when the
+  list arrives, and if the list never does, Save stays off and says why.
+- **Updated `minimatch` to `11.0.10`** (`package-lock.json`).
+
 ## [2.15.0] - 2026-12-07
 
 ### Added

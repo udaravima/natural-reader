@@ -7,7 +7,8 @@ import { SettingRow, SectionSaveBar, SourceLine } from './SettingRow';
 /**
  * Admin console: Deployment (spec §4.5). The console edits two settings here: the
  * timezone (it decides where a day, and so the token budget's reset, begins) and the
- * diagram label style (rich-markdown spec §6.6). Below them,
+ * diagram label style (rich-markdown spec §6.6), and the step-timings debug switch (no
+ * env var: it is flipped here, live, and read once per chat turn or call). Below them,
  * what the server runs with, read-only: those values belong to the deployer's
  * environment, so each says which variable to change. A secret is only ever "set" or
  * "not set"; the server never sends its value.
@@ -17,12 +18,15 @@ const TIMEZONE_HELP = "Decides when each day's token budget resets and which day
 const ID = 'deployment-timezone';
 const DIAGRAM_ID = 'deployment-diagram-labels';
 const DIAGRAM_HELP = 'Off draws labels as plain SVG text, which works everywhere. On uses HTML labels, which can wrap long text better but may show blank or cut-off labels on iPhone and in Safari.';
+const TIMINGS_ID = 'deployment-step-timings';
+const TIMINGS_HELP = 'Writes how long each step of a chat or call took to the server log; no message text. Turn off when done.';
 const sectionTitle = 'text-xs font-bold uppercase tracking-wider text-blue-500';
 
 export function DeploymentSection({ theme, apiHost, apiPort, showToast, onDirtyChange, onSaved }) {
   const s = useSectionSettings(apiHost, apiPort, 'deployment');
   const zone = s.value('timezone');
   const htmlLabels = !!s.value('diagram_html_labels');
+  const stepTimings = !!s.value('step_timings');
   // Some 400 options: built once per list, so a keystroke elsewhere doesn't re-render them all.
   const options = useMemo(() => zoneOptions(zone).map((z) => ({ value: z, label: z })), [zone]);
 
@@ -31,7 +35,7 @@ export function DeploymentSection({ theme, apiHost, apiPort, showToast, onDirtyC
   const save = async () => {
     if (!(await s.save())) return;
     // The save answered with the zone now in force, which is what the rest of the console should show.
-    showToast?.('Saved. The timezone applies from the next request, and diagram labels from the next page load.', 4000);
+    showToast?.('Saved. The timezone and chat step timings apply from the next request, a call\'s step timings when it hangs up, and diagram labels from the next page load.', 4000);
     onSaved?.(zone);
   };
 
@@ -69,6 +73,25 @@ export function DeploymentSection({ theme, apiHost, apiPort, showToast, onDirtyC
                     className="h-3 w-3 accent-blue-500"
                   />
                   Use HTML labels
+                </label>
+              </div>
+            </SettingRow>
+            <SettingRow
+              theme={theme} id={TIMINGS_ID} label="Step timings" help={TIMINGS_HELP} group warn={stepTimings}
+              source={s.source('step_timings')} envName={s.envName('step_timings')}
+              // No server setting to go back to (it has no env var): unticking is the way back.
+              canUseServer={false}
+            >
+              <div role="group" aria-labelledby={`${TIMINGS_ID}-label`} aria-describedby={`${TIMINGS_ID}-help ${TIMINGS_ID}-source`}>
+                <label className={`flex items-center gap-2 text-xs ${theme.text} cursor-pointer min-h-11 md:min-h-0`}>
+                  <input
+                    type="checkbox" checked={stepTimings} disabled={s.saving}
+                    // Off is the default, so unticking clears the stored value (the row reads "The default.")
+                    // rather than storing false.
+                    onChange={(e) => (e.target.checked ? s.set('step_timings', true) : s.useServer('step_timings'))}
+                    className="h-3 w-3 accent-blue-500"
+                  />
+                  Log step timings
                 </label>
               </div>
             </SettingRow>

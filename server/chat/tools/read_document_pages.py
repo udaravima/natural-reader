@@ -189,13 +189,25 @@ class _ReadDocumentPages:
             return {"error": "last_page must be a page number."}
         if last < first:
             return {"error": "last_page must not be before first_page."}
+        pool = getattr(ctx, "pool", None)
         async with get_pool().connection() as conn:
             count = await page_count(conn, doc)
             if first < 1 or last > count:
                 return {"error": f"This document has pages 1-{count}."}
             wanted_last = last
-            last = min(last, first + PAGES_PER_CALL - 1)
-            rows = await page_chunks(conn, doc, first, last)
+            per_call = getattr(ctx, "pages_per_call", PAGES_PER_CALL) or PAGES_PER_CALL
+            last = min(last, first + per_call - 1)
+            missing_pages = [p for p in range(first, last + 1) if pool is None or (doc.doc_id, p) not in pool.page_cache]
+            if missing_pages:
+                fetched = await page_chunks(conn, doc, min(missing_pages), max(missing_pages))
+                if pool is not None:
+                    for p_num, p_txt, p_ids in fetched:
+                        pool.page_cache[(doc.doc_id, p_num)] = (p_txt, p_ids)
+                rows = fetched if pool is None else [
+                    (p, *pool.page_cache[(doc.doc_id, p)]) for p in range(first, last + 1)
+                ]
+            else:
+                rows = [(p, *pool.page_cache[(doc.doc_id, p)]) for p in range(first, last + 1)]
 
         cap = ctx.cfg.read_pages_max_chars
         room = cap

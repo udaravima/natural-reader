@@ -431,6 +431,43 @@ describe('AdminConsole — phone lines', () => {
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('You have unsaved changes in Phone lines.');
   });
 
+  it('drops the unsaved-changes prompt once a save that was still running lands', async () => {
+    // The real server renders the line's clips before it answers, which takes seconds on a CPU: a click
+    // away meanwhile asks (the new line isn't saved yet), and the question has to go once it is.
+    let answer;
+    const created = new Promise((resolve) => { answer = resolve; });
+    const made = {
+      id: 'line-new', name: 'Front desk', enabled: false, profile: null, project: null, model: 'ollama:gemma4:e4b',
+      voice: { engine: 'kokoro', voice: 'af_heart', accent: null }, language: 'en',
+      greeting: "Hello, you've reached Front desk. I'm an automated assistant. How can I help?",
+      maxCallS: 600, maxCalls: 2, dailyTokens: null, callsToday: 0, lastCallAt: null, transcripts: 0, extension: '810',
+      access: 'anyone', projectAccess: null, attachedBy: null, attachedAt: null, managers: [], closedReason: 'off', snippet: null,
+    };
+    mount({ users: [user()], section: null, extra: (path, opts) => {
+      if (path === '/v1/admin/phone/lines' && opts?.method === 'POST') return created;
+      if (path === '/v1/inference/models') return json(200, { models: [{ id: 'ollama:gemma4:e4b', name: 'gemma4:e4b', local: true }] });
+      return phoneRoutes(path);
+    } });
+    openSection('Phone lines');
+    fireEvent.click(await screen.findByRole('button', { name: 'New line' }));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Front desk' } });
+    fireEvent.change(screen.getByLabelText('Extension'), { target: { value: '810' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save line' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Save line' }));
+    openSection('People');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('You have unsaved changes in Phone lines.');
+
+    await act(async () => { answer(json(201, made)); });
+    expect(await screen.findByRole('heading', { name: 'Edit line' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save line' })).toBeDisabled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // the question went without moving: the admin is still on the line they saved, and a click away now just goes
+    expect(screen.getByRole('tab', { name: 'Phone lines' })).toHaveAttribute('aria-selected', 'true');
+    openSection('People');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'People' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('has a Calls section that lists every line\'s calls', async () => {
     const calls = [{ id: 'c1', lineId: 'l1', lineName: 'Front desk', startedAt: '2026-11-21T14:02:00Z', endedAt: '2026-11-21T14:04:31Z',
       lengthS: 151, endReason: 'caller', turns: 2, slowestFirstSoundS: 2.9, transcript: true, inProgress: false }];

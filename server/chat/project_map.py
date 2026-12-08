@@ -39,12 +39,16 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from ..services.doc_outlines import Outline
+from ..services.doc_search import ReadableDoc
 from .project_scope import ProjectScope, ScopeDoc
-from .prompt import PROJECT_TAG, display_name
+from .prompt import OUTLINE_TAG, PROJECT_TAG, display_name
 
 SHORTENED_LINE = "Outlines are shortened: call document_outline for a document's full outline."
 # The same fact without the tool, for a turn that offers no tools: a tool is named only when it is offered.
 SHORTENED_LINE_NO_TOOL = "Outlines are shortened."
+DOC_SHORTENED_LINE = "Outline is shortened: call document_outline for the full outline."
+DOC_SHORTENED_LINE_NO_TOOL = "Outline is shortened."
+DOC_OUTLINE_BUDGET_CHARS = 800
 FAILED = "failed"
 INDEXED = "indexed"
 
@@ -148,4 +152,46 @@ def build_map(scope: ProjectScope, outlines: dict[str, Outline], budget_chars: i
         text = "\n".join([head, *body, *([note] if shortened else []), tail])
         if len(text) <= budget_chars:
             break
+    return ProjectMap(text, shortened)
+
+
+def build_doc_outline_map(doc: ReadableDoc | None, outline: Outline | None,
+                          budget_chars: int = DOC_OUTLINE_BUDGET_CHARS, *,
+                          tool_offered: bool = True) -> ProjectMap | None:
+    """Compact top-level outline index (`<doc_outline>`) for a single open,
+    indexed document (~80-200 tokens), so task profiles (`guide`, `analyst`,
+    `open`) can target `read_document_pages` directly instead of guessing blind
+    vector searches. Returns None when the document is not indexed or has no
+    headings."""
+    if doc is None or doc.state != INDEXED or outline is None or not outline.entries:
+        return None
+    all_items = _outline_items(outline, STEPS[0])
+    if not all_items:
+        return None
+    note = DOC_SHORTENED_LINE if tool_offered else DOC_SHORTENED_LINE_NO_TOOL
+    head = f'<{OUTLINE_TAG} document="{display_name(doc.name)}" note="section index only — read pages for content">'
+    tail = f"</{OUTLINE_TAG}>"
+    shortened = False
+    chosen: list[str] = all_items
+    for step in STEPS:
+        if not step.detail:
+            # Even level-1 first-8 exceeded budget: keep as many top items as fit budget_chars.
+            kept: list[str] = []
+            for item in all_items:
+                trial = "\n".join([head, " · ".join([*kept, item]), note, tail])
+                if kept and len(trial) > budget_chars:
+                    break
+                kept.append(item)
+            chosen = kept
+            shortened = chosen != all_items
+            break
+        items = _outline_items(outline, step)
+        if not items:
+            continue
+        shortened = items != all_items
+        text = "\n".join([head, " · ".join(items), *([note] if shortened else []), tail])
+        if len(text) <= budget_chars:
+            chosen = items
+            break
+    text = "\n".join([head, " · ".join(chosen), *([note] if shortened else []), tail])
     return ProjectMap(text, shortened)

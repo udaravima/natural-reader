@@ -98,6 +98,24 @@ describe('ConsoleShell', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('drops the question, and goes nowhere, when the section turns clean while it is up (a save landed)', () => {
+    const leaveRef = { current: null };
+    const run = vi.fn();
+    const props = { theme, sections, active: 'a', onSelect: vi.fn(), onBack: vi.fn(), leaveRef };
+    const { rerender } = render(<ConsoleShell {...props} dirty><p>panel body</p></ConsoleShell>);
+    act(() => leaveRef.current(run));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('You have unsaved changes in A.');
+
+    rerender(<ConsoleShell {...props} dirty={false}><p>panel body</p></ConsoleShell>);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'A' }));   // focus was on Keep editing
+    expect(run).not.toHaveBeenCalled();
+    expect(props.onSelect).not.toHaveBeenCalled();
+    act(() => leaveRef.current(run));   // asked again, it just goes
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('goes straight back when nothing is unsaved', () => {
     const { onBack } = shell();
     fireEvent.click(screen.getByRole('button', { name: /Back to reader/ }));

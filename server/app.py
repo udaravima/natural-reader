@@ -43,6 +43,7 @@ from .routers.settings import router as settings_router
 from .routers.speech import router as speech_router
 from .routers.profile import router as profile_router
 from .routers.tools import router as tools_router
+from .routers.user_memory import router as user_memory_router
 from .services import (chat_options, doc_pipeline, doc_storage, docling_convert, embedding_migration,
                        embedding_state, notifications, project_events, rebuild_queue)
 from .speech import catalogue as speech_catalogue, service as speech_service
@@ -112,6 +113,7 @@ def create_app() -> FastAPI:
     app.include_router(people_router)
     app.include_router(settings_router)
     app.include_router(profile_router)
+    app.include_router(user_memory_router)
     app.include_router(inference_router)
     app.include_router(speech_router)
     app.include_router(notifications_router)

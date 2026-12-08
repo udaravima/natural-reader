@@ -69,6 +69,7 @@ class StoredMessage:
     content: str
     attachments: list[dict[str, Any]]   # metadata with "ordinal" (C1 rows only)
     model: str | None = None            # the canonical model id the message was written for (begin_turn's model_id)
+    tool_exchanges: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -256,17 +257,19 @@ def _json_or_null(value: Any) -> Jsonb | None:
 
 
 async def save_progress(message_id: str, *, content: str, thinking: str,
-                        tool_calls: list | None, doc_context: dict | None) -> None:
+                        tool_calls: list | None, doc_context: dict | None,
+                        tool_exchanges: list | None = None) -> None:
     async with get_pool().connection() as conn:
         await conn.execute(
-            "UPDATE chat_messages SET content = %s, thinking = %s, tool_calls = %s, doc_context = %s "
-            "WHERE id = %s",
-            (content, thinking or None, _json_or_null(tool_calls), _json_or_null(doc_context), message_id))
+            "UPDATE chat_messages SET content = %s, thinking = %s, tool_calls = %s, doc_context = %s, "
+            "tool_exchanges = %s WHERE id = %s",
+            (content, thinking or None, _json_or_null(tool_calls), _json_or_null(doc_context),
+             _json_or_null(tool_exchanges), message_id))
 
 
 async def finish_turn(claim: TurnClaim, *, status: str, finish_reason: str | None, content: str,
                       thinking: str, tool_calls: list | None, doc_context: dict | None,
-                      stats: dict | None) -> None:
+                      stats: dict | None, tool_exchanges: list | None = None) -> None:
     async with get_pool().connection() as conn:
         async with conn.transaction():
             # Session before message, always — begin_turn's claim (SELECT ...
@@ -284,9 +287,10 @@ async def finish_turn(claim: TurnClaim, *, status: str, finish_reason: str | Non
             # just won't touch a claim that has since moved on.
             await conn.execute(
                 "UPDATE chat_messages SET status = %s, finish_reason = %s, content = %s, thinking = %s, "
-                "tool_calls = %s, doc_context = %s, stats = %s WHERE id = %s",
+                "tool_calls = %s, doc_context = %s, stats = %s, tool_exchanges = %s WHERE id = %s",
                 (status, finish_reason, content, thinking or None, _json_or_null(tool_calls),
-                 _json_or_null(doc_context), _json_or_null(stats), claim.assistant_message_id))
+                 _json_or_null(doc_context), _json_or_null(stats), _json_or_null(tool_exchanges),
+                 claim.assistant_message_id))
 
 
 async def add_event(session_id: str, kind: str, message: str) -> None:
@@ -309,18 +313,19 @@ async def load_turn_context(session_id: str, *, exclude: tuple[str, ...]
         row = await cur.fetchone()
         pins = (row[0] if row else None) or []
         cur = await conn.execute(
-            "SELECT id, role, content, attachments, model FROM chat_messages "
+            "SELECT id, role, content, attachments, model, tool_exchanges FROM chat_messages "
             "WHERE session_id = %s AND role IN ('user', 'assistant') AND status <> 'streaming' "
             "AND NOT (id = ANY(%s)) "
             "ORDER BY timestamp, CASE role WHEN 'user' THEN 1 ELSE 3 END, created_at, id",
             (session_id, list(exclude)))
         rows = await cur.fetchall()
     history: list[StoredMessage] = []
-    for mid, role, content, atts, model in rows:
+    for mid, role, content, atts, model, exchanges in rows:
         if role == "assistant" and not (content or "").strip():
             continue   # a failed or empty reply adds nothing the model can use
         meta = [a for a in (atts or []) if isinstance(a, dict) and "ordinal" in a]
-        history.append(StoredMessage(mid, role, content or "", meta, model))
+        ex = [e for e in (exchanges or []) if isinstance(e, dict) and isinstance(e.get("calls"), list)]
+        history.append(StoredMessage(mid, role, content or "", meta, model, ex))
     return pins, history
 
 

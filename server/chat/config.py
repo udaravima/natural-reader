@@ -48,6 +48,8 @@ class ChatConfig:
     reply_reserve_tokens: int = 2048       # kept free for the reply when trimming history
     attachment_token_estimate: int = 1500  # tokens counted per image/audio when trimming (a guess)
     max_request_mb: int = 25               # turn request body cap, in MB
+    history_tool_turns: int = 2            # recent tool-bearing turns replayed verbatim (hot tier, KV-cache friendly)
+    history_hot_chars: int = 8000          # max characters of hot tool output persisted per turn
 
 
 def load_chat_config(env: Mapping[str, str]) -> ChatConfig:
@@ -95,6 +97,8 @@ def load_chat_config(env: Mapping[str, str]) -> ChatConfig:
         attachment_token_estimate=num("CHAT_ATTACHMENT_TOKEN_ESTIMATE", d.attachment_token_estimate,
                                       int, 0, 100_000),
         max_request_mb=num("CHAT_MAX_REQUEST_MB", d.max_request_mb, int, 1, 1024),
+        history_tool_turns=num("CHAT_HISTORY_TOOL_TURNS", d.history_tool_turns, int, 0, 10),
+        history_hot_chars=num("CHAT_HISTORY_HOT_CHARS", d.history_hot_chars, int, 500, 100_000),
     )
 
 

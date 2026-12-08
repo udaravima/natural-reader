@@ -10,7 +10,8 @@ const json = (status, body) => ({ ok: status < 400, status, json: async () => bo
 
 const tz = (over = {}) => ({ value: 'UTC', source: 'default', env: 'TZ', fallback: 'UTC', fallback_source: 'default', ...over });
 const dl = (over = {}) => ({ value: false, source: 'default', env: 'DIAGRAM_HTML_LABELS', fallback: false, fallback_source: 'default', ...over });
-const view = (timezone = tz(), info = [], diagram = dl()) => ({ settings: { timezone, diagram_html_labels: diagram }, info });
+const st = (over = {}) => ({ value: false, source: 'default', env: null, fallback: false, fallback_source: 'default', ...over });
+const view = (timezone = tz(), info = [], diagram = dl(), timings = st()) => ({ settings: { timezone, diagram_html_labels: diagram, step_timings: timings }, info });
 
 const INFO = [
   { id: 'provider:cloud', label: 'Provider cloud', value: 'openai · https://llm.example.com/v1', env: 'INFERENCE_CLOUD_URL', source: 'env' },
@@ -55,7 +56,7 @@ describe('DeploymentSection', () => {
     expect(JSON.parse(puts()[0][3].body)).toEqual({ changes: { timezone: 'Asia/Colombo' } });
     expect(document.getElementById('deployment-timezone-source')).toHaveTextContent('Set here.');
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('The timezone applies from the next request'), expect.any(Number));
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('The timezone and chat step timings apply from the next request, a call\'s step timings when it hangs up'), expect.any(Number));
   });
 
   it('explains the timezone and ties the help and source to the control', async () => {
@@ -148,6 +149,74 @@ describe('DeploymentSection', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(puts()).toHaveLength(1));
       expect(JSON.parse(puts()[0][3].body)).toEqual({ changes: { diagram_html_labels: null } });
+    });
+  });
+
+  describe('step timings', () => {
+    const HELP = 'Writes how long each step of a chat or call took to the server log; no message text. Turn off when done.';
+    const box = () => screen.findByRole('checkbox', { name: 'Log step timings' });
+    const source = () => document.getElementById('deployment-step-timings-source');
+
+    it('shows the switch off, with its help, as the default', async () => {
+      mount();
+      expect(await box()).not.toBeChecked();
+      expect(screen.getByText('Step timings')).toBeInTheDocument();
+      expect(document.getElementById('deployment-step-timings-help')).toHaveTextContent(HELP);
+      expect(source()).toHaveTextContent('The default.');
+    });
+
+    it('saves the switch on and shows the saved state', async () => {
+      const { onDirtyChange } = mount({ put: () => json(200, view(tz(), INFO, dl(), st({ value: true, source: 'admin' }))) });
+      fireEvent.click(await box());
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(JSON.parse(puts()[0][3].body)).toEqual({ changes: { step_timings: true } });
+      await waitFor(() => expect(source()).toHaveTextContent('Set here.'));
+      expect(await box()).toBeChecked();
+      await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+    });
+
+    it('shows a saved switch as on and turns it off by clearing it, back to the default', async () => {
+      mount({
+        initial: view(tz(), INFO, dl(), st({ value: true, source: 'admin' })),
+        put: () => json(200, view(tz(), INFO, dl(), st())),
+      });
+      fireEvent.click(await box());
+      expect(source()).toHaveTextContent('The default.');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(JSON.parse(puts()[0][3].body)).toEqual({ changes: { step_timings: null } });
+      await waitFor(async () => expect(await box()).not.toBeChecked());
+      expect(source()).toHaveTextContent('The default.');
+    });
+
+    it('ticked and unticked again before a save has nothing to save', async () => {
+      const { onDirtyChange } = mount();
+      fireEvent.click(await box());
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      fireEvent.click(await box());
+      await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+      expect(source()).toHaveTextContent('The default.');
+    });
+
+    it('a switch stored as off (before this fix) can be ticked and unticked back to the default', async () => {
+      mount({ initial: view(tz(), INFO, dl(), st({ value: false, source: 'admin' })) });
+      expect(await box()).not.toBeChecked();
+      expect(source()).toHaveTextContent('Set here.');
+      fireEvent.click(await box());
+      fireEvent.click(await box());
+      expect(source()).toHaveTextContent('The default.');
+    });
+
+    it('has no way back to a server setting it does not have, and turns its help amber while on', async () => {
+      const help = () => document.getElementById('deployment-step-timings-help');
+      mount({ initial: view(tz(), INFO, dl(), st({ value: true, source: 'admin' })) });
+      expect(await box()).toBeChecked();
+      expect(help()).toHaveClass('text-amber-600');
+      expect(screen.queryByRole('button', { name: 'Use the server setting' })).toBeNull();
+      fireEvent.click(await box());
+      expect(help()).not.toHaveClass('text-amber-600');
     });
   });
 });
