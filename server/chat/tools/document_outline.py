@@ -14,7 +14,15 @@ from ...llm.types import ToolSpec
 from ..prompt import display_name
 from .scope import named_in_project, scope_docs
 
-_SPEC = ToolSpec(
+_DOC_SPEC = ToolSpec(
+    name="document_outline",
+    description=(
+        "The full outline of the open document: every heading of every level in reading order, each with its "
+        "page. Use it when the document outline says it is shortened and you need all sections to choose pages."),
+    parameters={"type": "object", "properties": {}},
+)
+
+_PROJECT_SPEC = ToolSpec(
     name="document_outline",
     # Names no other tool (test_no_tool_description_names_another_tool): routing between tools is the rules'.
     description=(
@@ -34,18 +42,27 @@ _SPEC = ToolSpec(
 
 class _DocumentOutline:
     name = "document_outline"
-    spec = _SPEC
+    spec = _PROJECT_SPEC
+    doc_spec = _DOC_SPEC
+    project_spec = _PROJECT_SPEC
     reads_documents = True   # headings are document text (brings the data rule)
     source = "document"
 
     def available(self, ctx) -> bool:
-        return ctx.project is not None and ctx.map_shortened
+        if ctx.project is not None:
+            return bool(ctx.map_shortened)
+        return bool(ctx.doc is not None and ctx.doc.state == "indexed" and getattr(ctx, "doc_outline_shortened", False))
 
     async def execute(self, args: dict[str, Any], ctx) -> dict[str, Any]:
         scope = scope_docs(ctx)
-        chosen = named_in_project(scope, args.get("document"), ctx, open_if_missing=True)
-        if isinstance(chosen, dict):
-            return chosen
+        if ctx.project is None:
+            if not scope:
+                return {"error": "No indexed document is open."}
+            chosen = scope[0]
+        else:
+            chosen = named_in_project(scope, args.get("document"), ctx, open_if_missing=True)
+            if isinstance(chosen, dict):
+                return chosen
         outline = ctx.outlines.get(chosen.doc.doc_id)
         entries = [{"level": e.level, "text": display_name(e.text), "page": e.page}
                    for e in (outline.entries if outline else ())]
@@ -62,6 +79,8 @@ class _DocumentOutline:
     def summarize(self, args: dict[str, Any], result: dict[str, Any], ctx) -> dict[str, Any]:
         n = result.get("_count", 0)
         text = f"Outline of {result['_doc']['docName']}: {n} heading{'' if n == 1 else 's'}."
+        if ctx.project is None:
+            return {"ok": True, "chunk_count": None, "query": None, "summary_text": text, **result["_doc"]}
         # No top-level docId: a project reply names no single document (see read_document_pages).
         return {"ok": True, "chunk_count": None, "query": None, "summary_text": text, "document": result["_doc"]}
 

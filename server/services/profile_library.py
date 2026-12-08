@@ -31,7 +31,12 @@ HOUSE_RULES_MAX_CHARS = 2000   # characters; read before every reply, as the pro
 NAME_MAX_CHARS = 60
 DESCRIPTION_MAX_CHARS = 200
 BACKSTORY_MAX_CHARS = 6000   # characters; read before every reply, as the rules are
-_COLUMNS = "id::text, name, description, text, enabled, is_default, position, builtin, backstory"
+PROFILE_MODES = ("librarian", "guide", "analyst", "open")
+WEB_MODES = ("auto", "ask", "off")
+MODEL_MAX_CHARS = 300
+MAX_TOOL_ROUNDS_LIMIT = 15
+_COLUMNS = ("id::text, name, description, text, enabled, is_default, position, builtin, backstory, "
+            "mode, web_mode, default_model, max_tool_rounds, personalize, tool_policy")
 _LOCK = "LOCK TABLE assistant_profiles IN SHARE ROW EXCLUSIVE MODE"
 LIBRARIAN_NAME = "The Librarian"
 LIBRARIAN_DESCRIPTION = "Careful answers from your documents, with page numbers."
@@ -49,6 +54,12 @@ class ProfileRow:
     position: int
     builtin: bool = False
     backstory: str = ""
+    mode: str = "librarian"
+    web_mode: str | None = None
+    default_model: str | None = None
+    max_tool_rounds: int | None = None
+    personalize: bool = False
+    tool_policy: dict | None = None
 
 
 class LibraryError(ValueError):
@@ -92,6 +103,57 @@ def _backstory(value: str) -> str:
     return backstory
 
 
+def _mode(value: str | None) -> str:
+    mode = (value or "librarian").strip().lower()
+    if mode not in PROFILE_MODES:
+        raise LibraryError("invalid", f"A profile's mode must be one of {', '.join(PROFILE_MODES)}.")
+    return mode
+
+
+def _web_mode(value: str | None) -> str | None:
+    if value is None or value == "":
+        return None
+    wm = str(value).strip().lower()
+    if wm not in WEB_MODES:
+        raise LibraryError("invalid", f"web_mode must be one of {', '.join(WEB_MODES)}, or null to inherit.")
+    return wm
+
+
+def _default_model(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = _one_line(str(value))
+    if not cleaned:
+        return None
+    if len(cleaned) > MODEL_MAX_CHARS:
+        raise LibraryError("invalid", f"A model id is at most {MODEL_MAX_CHARS} characters.")
+    return cleaned
+
+
+def _max_tool_rounds(value: int | None) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_TOOL_ROUNDS_LIMIT:
+        raise LibraryError("invalid", f"max_tool_rounds must be 1 to {MAX_TOOL_ROUNDS_LIMIT}, or null.")
+    return value
+
+
+def _tool_policy(value: dict | None) -> dict | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise LibraryError("invalid", "tool_policy must be a JSON object or null.")
+    allowed = value.get("sources")
+    if allowed is not None:
+        if not isinstance(allowed, list) or not all(isinstance(s, str) for s in allowed):
+            raise LibraryError("invalid", "tool_policy.sources must be a list of source names.")
+    tools = value.get("tools")
+    if tools is not None:
+        if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
+            raise LibraryError("invalid", "tool_policy.tools must be a list of tool names.")
+    return dict(value)
+
+
 def _uuid(profile_id: str) -> str | None:
     try:
         return str(uuid.UUID(str(profile_id)))
@@ -129,28 +191,42 @@ async def chats_using(conn, profile_id: str) -> int:
 
 
 async def create_profile(conn, *, name: str, description: str, text: str, updated_by: str | None,
-                         backstory: str = "") -> ProfileRow:
+                         backstory: str = "", mode: str = "librarian", web_mode: str | None = None,
+                         default_model: str | None = None, max_tool_rounds: int | None = None,
+                         personalize: bool = False, tool_policy: dict | None = None) -> ProfileRow:
     """Add a profile at the end of the list. The first one is the default."""
     name, description, text, backstory = _name(name), _description(description), _text(text), _backstory(backstory)
+    mode_val, web_val = _mode(mode), _web_mode(web_mode)
+    model_val, rounds_val = _default_model(default_model), _max_tool_rounds(max_tool_rounds)
+    policy_val = _tool_policy(tool_policy)
+    pers_val = bool(personalize)
     try:
         async with conn.transaction():
             await conn.execute(_LOCK)
             cur = await conn.execute(
-                f"INSERT INTO assistant_profiles (name, description, text, backstory, updated_by, is_default, position) "
-                f"SELECT %s, %s, %s, %s, %s, NOT EXISTS (SELECT 1 FROM assistant_profiles), "
+                f"INSERT INTO assistant_profiles (name, description, text, backstory, mode, web_mode, default_model, "
+                f"max_tool_rounds, personalize, tool_policy, updated_by, is_default, position) "
+                f"SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOT EXISTS (SELECT 1 FROM assistant_profiles), "
                 f"coalesce((SELECT max(position) + 1 FROM assistant_profiles), 0) RETURNING {_COLUMNS}",
-                (name, description, text, backstory, updated_by))
+                (name, description, text, backstory, mode_val, web_val, model_val, rounds_val, pers_val,
+                 Jsonb(policy_val) if policy_val is not None else None, updated_by))
             row = ProfileRow(*await cur.fetchone())
     except errors.UniqueViolation:
         raise LibraryError("name_taken", "Another profile has that name.") from None
-    logger.info("assistant profile %s added by %s (%d chars, backstory %d)", row.id, updated_by or "-", len(text),
-                len(backstory))
+    logger.info("assistant profile %s added by %s (mode=%s, %d chars, backstory %d)", row.id, updated_by or "-",
+                row.mode, len(text), len(backstory))
     return row
+
+
+_UNSET = object()
 
 
 async def update_profile(conn, profile_id: str, *, name: str | None = None, description: str | None = None,
                          text: str | None = None, enabled: bool | None = None, is_default: bool | None = None,
-                         updated_by: str | None, backstory: str | None = None) -> ProfileRow:
+                         updated_by: str | None, backstory: str | None = None, mode: str | None = None,
+                         web_mode: object = _UNSET, default_model: object = _UNSET,
+                         max_tool_rounds: object = _UNSET, personalize: bool | None = None,
+                         tool_policy: object = _UNSET) -> ProfileRow:
     """Change what is given. `is_default=True` moves the default here; the default can't be turned off, and its
     mark can't be taken away without giving it to another."""
     sets: dict[str, object] = {}
@@ -162,13 +238,35 @@ async def update_profile(conn, profile_id: str, *, name: str | None = None, desc
         sets["text"] = _text(text)
     if backstory is not None:
         sets["backstory"] = _backstory(backstory)
+    if mode is not None:
+        sets["mode"] = _mode(mode)
+    if web_mode is not _UNSET:
+        sets["web_mode"] = _web_mode(web_mode)
+    if default_model is not _UNSET:
+        sets["default_model"] = _default_model(default_model)
+    if max_tool_rounds is not _UNSET:
+        sets["max_tool_rounds"] = _max_tool_rounds(max_tool_rounds)
+    if personalize is not None:
+        sets["personalize"] = bool(personalize)
+    if tool_policy is not _UNSET:
+        pol = _tool_policy(tool_policy)
+        sets["tool_policy"] = Jsonb(pol) if pol is not None else None
+    builtin_guarded = (
+        enabled is False or text is not None or backstory is not None
+        or (mode is not None and sets.get("mode") != "librarian")
+        or (web_mode is not _UNSET and sets.get("web_mode") is not None)
+        or (default_model is not _UNSET and sets.get("default_model") is not None)
+        or (max_tool_rounds is not _UNSET and sets.get("max_tool_rounds") is not None)
+        or bool(personalize)
+        or (tool_policy is not _UNSET and tool_policy is not None)
+    )
     try:
         async with conn.transaction():
             await conn.execute(_LOCK)
             now = await get_profile(conn, profile_id)
             if now is None:
                 raise LibraryError("not_found", "That profile no longer exists.")
-            if now.builtin and (enabled is False or text is not None or backstory is not None):
+            if now.builtin and builtin_guarded:
                 raise LibraryError("builtin", _BUILTIN_REFUSED)
             will_be_on = now.enabled if enabled is None else enabled
             if now.is_default and (enabled is False or is_default is False):

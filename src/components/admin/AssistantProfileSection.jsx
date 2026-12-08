@@ -11,6 +11,7 @@ import { ProfileEditor } from './ProfileEditor';
  */
 
 const BASE = '/v1/admin/assistant';
+const MODE_BADGE = { guide: 'Tutor / Guide', analyst: 'Analyst', open: 'Open task' };
 const plural = (n, one, many) => (n === 1 ? one : many);
 
 export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, refreshKey = 0, onDirtyChange }) {
@@ -174,6 +175,8 @@ export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, re
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-bold">{p.name}</span>
                       {p.builtin && <span className={badge}>Built in</span>}
+                      {p.mode && MODE_BADGE[p.mode] && <span className={badge}>{MODE_BADGE[p.mode]}</span>}
+                      {p.personalize && <span className={badge}>Adaptive</span>}
                       {p.isDefault && <span className={badge}>Default</span>}
                       {!p.enabled && <span className={badge}>Off</span>}
                       {p.chats > 0 && (
