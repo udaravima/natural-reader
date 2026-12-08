@@ -540,6 +540,12 @@ class ProfileNewIn(BaseModel):
     description: str = Field(default="", max_length=1000)
     text: str = Field(min_length=1, max_length=assistant_profile.PROFILE_MAX_CHARS)
     backstory: str = Field(default="", max_length=2 * profile_library.BACKSTORY_MAX_CHARS)
+    mode: str = Field(default="librarian", max_length=40)
+    webMode: str | None = Field(default=None, max_length=20)
+    defaultModel: str | None = Field(default=None, max_length=300)
+    maxToolRounds: int | None = None
+    personalize: bool = False
+    toolPolicy: dict | None = None
 
 
 class ProfileChangeIn(BaseModel):
@@ -550,6 +556,12 @@ class ProfileChangeIn(BaseModel):
     backstory: str | None = Field(default=None, max_length=2 * profile_library.BACKSTORY_MAX_CHARS)
     enabled: bool | None = None
     isDefault: bool | None = None
+    mode: str | None = Field(default=None, max_length=40)
+    webMode: str | None = Field(default=None, max_length=20)
+    defaultModel: str | None = Field(default=None, max_length=300)
+    maxToolRounds: int | None = None
+    personalize: bool | None = None
+    toolPolicy: dict | None = None
 
 
 class ProfileOrderIn(BaseModel):
@@ -567,6 +579,9 @@ class ProfilePreviewIn(BaseModel):
     name: str = Field(default="", max_length=200)
     text: str = Field(default="", max_length=assistant_profile.PROFILE_MAX_CHARS)
     backstory: str = Field(default="", max_length=2 * profile_library.BACKSTORY_MAX_CHARS)
+    mode: str = Field(default="librarian", max_length=40)
+    webMode: str | None = Field(default=None, max_length=20)
+    personalize: bool = False
 
 
 def _text_warnings(text: str) -> list[str]:
@@ -597,8 +612,11 @@ async def _library_view(conn) -> dict:
     return {
         "houseRules": {"text": house, "maxChars": profile_library.HOUSE_RULES_MAX_CHARS, "warnings": _text_warnings(house)},
         "profiles": [{"id": r.id, "name": r.name, "description": r.description, "text": r.text,
-                      "backstory": r.backstory, "enabled": r.enabled,
-                      "isDefault": r.is_default, "builtin": r.builtin, "chats": chats.get(r.id, 0), "warnings": _text_warnings(r.text),
+                      "backstory": r.backstory, "mode": r.mode, "webMode": r.web_mode,
+                      "defaultModel": r.default_model, "maxToolRounds": r.max_tool_rounds,
+                      "personalize": r.personalize, "toolPolicy": r.tool_policy,
+                      "enabled": r.enabled, "isDefault": r.is_default, "builtin": r.builtin,
+                      "chats": chats.get(r.id, 0), "warnings": _text_warnings(r.text),
                       "combinedChars": len(_combined(house, r.text, r.backstory))} for r in rows],
         # While the library is empty the file at CHAT_ASSISTANT_PROFILE_FILE is the profile; its text is offered so
         # an admin can start the first profile from it.
@@ -607,6 +625,7 @@ async def _library_view(conn) -> dict:
         "backstoryMaxChars": profile_library.BACKSTORY_MAX_CHARS,
         "nameMaxChars": profile_library.NAME_MAX_CHARS, "descriptionMaxChars": profile_library.DESCRIPTION_MAX_CHARS,
         "placeholders": list(profile_text.PLACEHOLDERS),
+        "modes": list(profile_library.PROFILE_MODES),
     }
 
 
@@ -626,8 +645,12 @@ async def add_assistant_profile(
 ):
     """Add a profile; the first one becomes the default. 409 name_taken, 422 invalid."""
     try:
-        await profile_library.create_profile(conn, name=body.name, description=body.description, text=body.text,
-                                             backstory=body.backstory, updated_by=str(principal.user_id))
+        await profile_library.create_profile(
+            conn, name=body.name, description=body.description, text=body.text,
+            backstory=body.backstory, mode=body.mode, web_mode=body.webMode,
+            default_model=body.defaultModel, max_tool_rounds=body.maxToolRounds,
+            personalize=body.personalize, tool_policy=body.toolPolicy,
+            updated_by=str(principal.user_id))
     except profile_library.LibraryError as e:
         raise _library_refusal(e) from None
     return await _library_view(conn)
@@ -653,10 +676,18 @@ async def change_assistant_profile(
 ):
     """Change what is sent. 404 not_found, 409 name_taken, 409 default_required (turning the default off), 409
     builtin (turning The Librarian off or giving it text)."""
+    sent = body.model_fields_set
+    unset = profile_library._UNSET
     try:
         await profile_library.update_profile(
             conn, profile_id, name=body.name, description=body.description, text=body.text, enabled=body.enabled,
-            is_default=body.isDefault, backstory=body.backstory, updated_by=str(principal.user_id))
+            is_default=body.isDefault, backstory=body.backstory, mode=body.mode,
+            web_mode=body.webMode if "webMode" in sent else unset,
+            default_model=body.defaultModel if "defaultModel" in sent else unset,
+            max_tool_rounds=body.maxToolRounds if "maxToolRounds" in sent else unset,
+            personalize=body.personalize if "personalize" in sent else None,
+            tool_policy=body.toolPolicy if "toolPolicy" in sent else unset,
+            updated_by=str(principal.user_id))
     except profile_library.LibraryError as e:
         raise _library_refusal(e) from None
     return await _library_view(conn)
@@ -717,9 +748,11 @@ async def preview_assistant_profile(
     # The same call a real document chat makes (chat/orchestrator.py), so the preview can't show a combination
     # no turn has (web_search beside the offer sentence); a project chat's document_outline isn't offered.
     options = await chat_options.load_chat_options(conn)
-    offered = available_tools(ToolContext("", sample, web_mode=options.web_search))
+    mode_val = body.mode.strip().lower() if body.mode.strip().lower() in profile_library.PROFILE_MODES else "librarian"
+    web_val = body.webMode.strip().lower() if body.webMode and body.webMode.strip().lower() in profile_library.WEB_MODES else options.web_search
+    offered = available_tools(ToolContext("", sample, web_mode=web_val, personalize=bool(body.personalize)))
     preview = system_rules(sample, offered, has_pins=False, profile=lead.text, placed=lead.used, persona=bool(text),
-                           today=today_line(now, "UTC"))
+                           today=today_line(now, "UTC"), mode=mode_val, has_user_context=bool(body.personalize))
     return {"preview": preview, "warnings": _text_warnings(text), "combinedChars": len(combined)}
 
 
@@ -727,6 +760,7 @@ class ProfileDraftIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     description: str = Field(min_length=1, max_length=profile_draft.DESCRIPTION_MAX_CHARS)
     model: str | None = Field(default=None, max_length=300)   # a chat model to write it; None: the helper
+    mode: str = Field(default="librarian", max_length=40)
 
     @field_validator("description")
     @classmethod
@@ -745,8 +779,10 @@ async def draft_assistant_profile(
     """A whole character from the admin's notes (character profiles spec): name, description, backstory and rules,
     written by the chosen chat model or else the helper. Nothing is saved: the console puts the parts in its editor.
     409 helper_off, 422 unknown_model, 429 budget_exhausted, 502 draft_failed."""
+    mode_val = body.mode.strip().lower() if body.mode.strip().lower() in profile_library.PROFILE_MODES else "librarian"
     try:
-        got = await profile_draft.draft(conn, body.description, user_id=str(principal.user_id), model=body.model)
+        got = await profile_draft.draft(conn, body.description, user_id=str(principal.user_id), model=body.model,
+                                        mode=mode_val)
     except UnknownModel:
         raise refusal(422, "unknown_model", "That model isn't available any more. Choose another.") from None
     except helper.HelperError as e:
@@ -805,6 +841,7 @@ class ProfileSampleIn(BaseModel):
     text: str = Field(default="", max_length=assistant_profile.PROFILE_MAX_CHARS)
     question: str = Field(min_length=1, max_length=profile_sample.QUESTION_MAX_CHARS)
     model: str = Field(min_length=1, max_length=300)
+    mode: str = Field(default="librarian", max_length=40)
 
     @field_validator("question")
     @classmethod
@@ -826,7 +863,7 @@ async def sample_assistant_profile(
     try:
         reply = await profile_sample.sample(conn, name=body.name, backstory=body.backstory, text=body.text,
                                             question=body.question, model=body.model,
-                                            user_id=str(principal.user_id))
+                                            user_id=str(principal.user_id), mode=body.mode)
     except UnknownModel:
         raise refusal(422, "unknown_model", "That model isn't available any more. Choose another.") from None
     except helper.HelperError as e:

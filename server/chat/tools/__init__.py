@@ -66,6 +66,16 @@ class ToolContext:
     # Where the person is, for current_time: the browser's IANA zone (None: it sent none), else the deployment's.
     timezone: str | None = None
     default_timezone: str = "UTC"
+    # Profile capabilities & single-document outline state.
+    mode: str = "librarian"
+    doc_outline_shortened: bool = False
+    pages_per_call: int = 3
+    personalize: bool = False
+    profile_id: str | None = None
+    tool_policy: dict[str, Any] | None = field(default=None, hash=False, compare=False)
+    # Shared read-through EvidencePool (chat/evidence.py) for deduping retrieval across steps & parallel multi-agents.
+    pool: Any = field(default=None, hash=False, compare=False)
+    privacy: Any = field(default=None, hash=False, compare=False)
 
 
 class Tool(Protocol):
@@ -97,15 +107,29 @@ class ToolRun:
 
 
 from . import (current_time, document_outline, extract_from_documents, offer_web_search,  # noqa: E402 — after the shared types, by convention
-               read_document_pages, read_web_pages, search_documents, web_search)
+               read_document_pages, read_web_pages, remember_about_user, search_documents, web_search)
 
 REGISTRY: list[Tool] = [search_documents.TOOL, read_document_pages.TOOL, extract_from_documents.TOOL,
                         document_outline.TOOL, web_search.TOOL, read_web_pages.TOOL, offer_web_search.TOOL,
                         current_time.TOOL]
+OPTIONAL_TOOLS: tuple[Tool, ...] = (remember_about_user.TOOL,)
+
+
+def _policy_allows(tool: Tool, policy: dict[str, Any] | None) -> bool:
+    if not policy:
+        return True
+    sources = policy.get("sources")
+    if isinstance(sources, list) and tool.source not in sources:
+        return False
+    names = policy.get("tools")
+    if isinstance(names, list) and tool.name not in names:
+        return False
+    return True
 
 
 def available_tools(ctx: ToolContext) -> list[Tool]:
-    return [t for t in REGISTRY if t.available(ctx)]
+    policy = getattr(ctx, "tool_policy", None) if ctx is not None else None
+    return [t for t in (*REGISTRY, *OPTIONAL_TOOLS) if t.available(ctx) and _policy_allows(t, policy)]
 
 
 # What a phone call may be offered (R19.1): the search and the clock ("are you open right now?"). The tools' descriptions
@@ -125,8 +149,11 @@ def tool_spec(tool: Tool, ctx: ToolContext) -> ToolSpec:
     """The spec the model gets for `tool` this turn: a project chat's own wording when the tool has one (it
     reaches every searchable document of the project, named by the map's number or name), else the one spec.
     Each is a constant, so a chat's tool list stays the same bytes from turn to turn (the prefix cache)."""
-    project_spec = getattr(tool, "project_spec", None)
-    return project_spec if ctx.project is not None and project_spec is not None else tool.spec
+    if ctx.project is not None:
+        project_spec = getattr(tool, "project_spec", None)
+        return project_spec if project_spec is not None else tool.spec
+    doc_spec = getattr(tool, "doc_spec", None)
+    return doc_spec if doc_spec is not None else tool.spec
 
 
 async def run_tool(call: ToolCall, ctx: ToolContext, offered: list[Tool]) -> ToolRun:
