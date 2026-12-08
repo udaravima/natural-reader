@@ -15,4 +15,5 @@ async def chat_profiles(
 ):
     rows = await profile_library.list_profiles(conn, enabled_only=True)
     return {"profiles": [{"id": r.id, "name": r.name, "description": r.description, "isDefault": r.is_default,
-                          "builtin": r.builtin} for r in rows]}
+                          "builtin": r.builtin, **({"defaultModel": r.default_model} if r.default_model else {})}
+                         for r in rows]}
