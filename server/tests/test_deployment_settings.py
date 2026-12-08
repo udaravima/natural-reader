@@ -69,3 +69,15 @@ async def test_a_bad_diagram_env_value_warns_once_and_means_plain(db_conn, caplo
         for _ in range(2):
             assert await ds.diagram_html_labels(db_conn, {"DIAGRAM_HTML_LABELS": "maybe"}) is False
     assert len([r for r in caplog.records if "DIAGRAM_HTML_LABELS" in r.getMessage()]) == 1
+
+
+async def test_step_timings_are_off_with_nothing_set_and_have_no_env_var(db_conn):
+    assert ds.SECTION.get("step_timings").env is None      # a console switch only: flipped live, never in .env
+    assert await ds.step_timings(db_conn, {}) is False
+
+
+async def test_step_timings_follow_the_console(db_conn):
+    await console_settings.save(db_conn, ds.SECTION, {"step_timings": True}, updated_by=SEED_ADMIN_ID, env={})
+    assert await ds.step_timings(db_conn, {}) is True
+    await console_settings.save(db_conn, ds.SECTION, {"step_timings": None}, updated_by=SEED_ADMIN_ID, env={})
+    assert await ds.step_timings(db_conn, {}) is False

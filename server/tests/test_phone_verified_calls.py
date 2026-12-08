@@ -34,7 +34,7 @@ from server.phone.config import PhoneConfig
 from server.phone.media import Digit, HungUp
 from server.phone.verify import Check
 from server.routers import chat_sessions
-from server.services import inference_budget
+from server.services import console_settings, deployment_settings, inference_budget
 from server.tests.phone_fixtures import pool, scratch_url, seed_caller   # noqa: F401  (fixtures)
 from server.tests.test_phone_call import (CLIPS as CALL_CLIPS, FINISH, LINE as CALL_LINE, SETTINGS, FakeChat,
                                           FakeEars as CallEars, FakeLine, FakeVoice as CallVoice,
@@ -240,6 +240,32 @@ async def test_a_verified_call_is_the_callers_chat(pool, real_call, line, member
     async with sessions_client(member.user_id) as c:
         listed = (await c.get("/v1/chat/sessions")).json()
     assert [(s["id"], s["channel"], s["title"]) for s in listed] == [(sid, "phone", TITLE)]
+
+
+async def test_a_verified_call_logs_its_step_timings_without_the_pin_or_the_caller(pool, real_call, line, caplog):
+    """Admin → Deployment → Log step timings on a members-only line: the call's lines name its chat session and
+    times, never the phone id, the PIN, the caller or the line. (A long id and PIN of its own: a short PIN could turn
+    up inside a timestamp or a figure by chance, and the canary's are test_the_canary_is_nowhere's.)"""
+    async with pool.connection() as conn:
+        member = await seed_caller(conn, line.project_id, pin="59173084", phone_id="640281")
+    async def switch(on):
+        async with pool.connection() as conn:
+            await console_settings.save(conn, deployment_settings.SECTION, {"step_timings": on},
+                                        updated_by=users.SEED_ADMIN_ID)
+
+    caplog.set_level(logging.INFO)
+    await switch(True)
+    try:
+        await a_verified_call(service.PhoneService(CFG), line, member)
+    finally:
+        await switch(None)
+    [call] = await calls_of(pool, line.id)
+    timing = [r.getMessage() for r in caplog.records if r.getMessage().startswith("timing ")]
+    phone = [m for m in timing if m.startswith("timing phone turn ")]
+    assert len(phone) == len(call["stats"]) == 1
+    assert phone[0].startswith(f"timing phone turn session={call['session_id']} n=1 turn=a-")
+    for private in (member.pin, member.phone_id, member.user_id, line.id, line.service_user_id):
+        assert not [m for m in timing if private in m], private
 
 
 async def test_the_read_ahead_matches_the_callers_turn(pool, real_call):

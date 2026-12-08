@@ -9,7 +9,7 @@ const DESCRIBE_MAX = 6000;   // characters of notes
  * the helper by default or any chat model. `onDraft({name, description, backstory, text, warnings})` gets the reply;
  * the editor decides what it replaces. Nothing is saved here.
  */
-export function CharacterDraft({ theme, apiHost, apiPort, showToast, models, helperOn, onDraft }) {
+export function CharacterDraft({ theme, apiHost, apiPort, showToast, models, helperOn, mode = 'librarian', onDraft }) {
   const [notes, setNotes] = useState('');
   const [model, setModel] = useState(null);         // null: the default (the helper, else the first model)
   const [generating, setGenerating] = useState(false);
@@ -29,10 +29,13 @@ export function CharacterDraft({ theme, apiHost, apiPort, showToast, models, hel
     if (generating || !notes.trim()) return;
     setGenerating(true);
     try {
+      const payload = { description: notes };
+      if (chosen) payload.model = chosen;
+      if (mode && mode !== 'librarian') payload.mode = mode;
       const res = await apiFetch(apiHost, apiPort, '/v1/admin/assistant/draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(chosen ? { description: notes, model: chosen } : { description: notes }),
+        body: JSON.stringify(payload),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {

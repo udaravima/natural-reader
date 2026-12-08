@@ -73,10 +73,12 @@ from ..chat.config import get_chat_config
 from ..chat.orchestrator import first_request, run_turn
 from ..llm.router import get_router
 from ..llm.types import CallSettings, ProviderError, ProviderTimeout, ProviderUnavailable
-from ..services import chat_options, inference_budget, inference_limits, model_router, model_settings
+from ..services import (chat_options, deployment_settings, inference_budget, inference_limits, model_router,
+                        model_settings)
 from ..speech import service as speech_service, window
 from . import audiosocket, store, vad, verify, voice
-from .call import CallDeps, CallOutcome, CallSession, Hearing, model_keep_alive, phone_settings, turn_request
+from .call import (CallDeps, CallOutcome, CallSession, Hearing, log_step_timings, model_keep_alive, phone_settings,
+                   turn_request)
 from .clips import DEFAULT_CLIP_TEXTS, VERIFIED_KINDS, ClipCache
 from .config import PhoneConfig, load_phone_config, split_listen
 from .keypad import KeypadPhase
@@ -670,12 +672,13 @@ class PhoneService:
         session_id = new_session_id()
         reading = self._read_ahead(gate, session_id)
         try:
-            await self._call(media, live, gate, session_id)
+            stats = await self._call(media, live, gate, session_id)
         finally:
             try:
                 await self._give_up(reading)
             finally:
                 self._free_slot(line)        # even if this task is cancelled while the read goes
+        await self._log_step_timings(session_id, stats)   # the line's slot is free: this read holds nothing up
 
     async def _gate(self, line_id: str) -> _Gate:
         """Steps 1 to 4 above. The reads share one short connection; the model checks run after it is back in the
@@ -758,14 +761,14 @@ class PhoneService:
         if self._call_models[line.model_id] <= 0:
             del self._call_models[line.model_id]
 
-    async def _call(self, media: CallMedia, live: _Live, gate: _Gate, session_id: str) -> None:
+    async def _call(self, media: CallMedia, live: _Live, gate: _Gate, session_id: str) -> list[dict] | None:
+        """The call, start to end; returns its stats (None for a call that never reached a conversation)."""
         line = gate.line
         if self._stopping:
             await self._hang_up(live)
             return
         if line.access == "verified":
-            await self._verified_call(media, live, gate, session_id)
-            return
+            return await self._verified_call(media, live, gate, session_id)
         try:
             # Bounded like the gate: the keep-alive holds the caller on the line, so a stalled INSERT (a lock wait, a
             # stuck server) would otherwise be silence until they hang up. Past GATE_S (TimeoutError) it is the
@@ -793,8 +796,10 @@ class PhoneService:
         finally:
             live.stop_senders = None
         await self._close(call_id, "shutdown" if live.shutdown else outcome.end_reason, outcome.turns, outcome.stats)
+        return outcome.stats
 
-    async def _verified_call(self, media: CallMedia, live: _Live, gate: _Gate, session_id: str) -> None:
+    async def _verified_call(self, media: CallMedia, live: _Live, gate: _Gate,
+                             session_id: str) -> list[dict] | None:
         """Spec 5.2 steps 2 to 6, on a "verified users only" line. The row is written first (bounded like the gate;
         a failure is `busy`, with nothing to close), then the keypad phase runs on the call's shared media. Any
         outcome but a match hangs up and closes the row with that outcome, or `shutdown` when stop() hung up. A match
@@ -866,6 +871,7 @@ class PhoneService:
                 outcome = CallOutcome("error", 0, [])
             await self._close(call_id, "shutdown" if live.shutdown else outcome.end_reason, outcome.turns,
                               outcome.stats)
+            return outcome.stats
         finally:
             live.stop_senders = None
             await pad.quiet()              # handle() itself was cancelled: nothing may keep sending
@@ -898,6 +904,27 @@ class PhoneService:
         except Exception as exc:
             logger.warning("phone call %s: its end wasn't recorded (%s); it stays open until the listener next "
                            "starts", call_id, type(exc).__name__)
+
+    @staticmethod
+    async def _log_step_timings(session_id: str, stats: list[dict] | None) -> None:
+        """The step-timings debug switch (Admin → Deployment → Log step timings), read once per call, at its end:
+        after its row is recorded and its line's slot is free, so a slow or cancelled read costs neither. A switch
+        flipped mid-call therefore decides the whole call's lines. Unreadable is off."""
+        if not stats:
+            return
+        try:
+            async with db.get_pool().connection(timeout=DB_WAIT_S) as conn:
+                on = await deployment_settings.step_timings(conn)
+        except Exception as exc:
+            logger.warning("phone call %s: the step-timings switch couldn't be read (%s)", session_id,
+                           type(exc).__name__)
+            return
+        if not on:
+            return
+        try:
+            log_step_timings(session_id, stats)
+        except Exception:  # noqa: BLE001 — a debug line never fails the end of a call
+            logger.warning("phone call %s: its step timings couldn't be logged", session_id)
 
     def _deps(self, line: Line, gate: _Gate) -> CallDeps:
         """R10.9: the recognizer, the chat engine and the voice a call uses, as Talk and post_turn use them."""

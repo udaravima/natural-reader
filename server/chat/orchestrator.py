@@ -33,17 +33,21 @@ from ..llm.router import UnknownModel
 from ..llm.types import (Attachment, CallSettings, Capabilities, FeatureDropped, Finish, Message,
                          ProviderError, ProviderTimeout, ProviderUnavailable, ReasoningDelta,
                          TextDelta, ToolCall, ToolCallReady, ToolSpec, Usage)
-from ..services import app_identity, chat_options, deployment_settings, inference_budget, model_settings
-from ..services import doc_pipeline
+from ..services import (app_identity, chat_options, deployment_settings, doc_pipeline,
+                        inference_budget, model_settings, user_memory)
 from ..services.doc_outlines import Outline, load_outlines
 from ..services.doc_search import ReadableDoc, readable_doc
 from ..services.inference_limits import get_limits
 from . import profile_text, store, titles
+from .timings import TurnTimings
 from .config import ChatConfig
 from .context import TurnInput, build_context, history_real_values, today_text
-from .project_map import ProjectMap, build_map
+from .evidence import EvidencePool
+from .privacy import PrivacyEnvelope
+from .project_map import ProjectMap, build_doc_outline_map, build_map
 from .project_scope import ProjectScope, load_project_scope
 from .prompt import OUTLINE, document_tools_offered
+from .strategies import pages_per_call_for
 from .reader import BatchCall, ReaderConfig, get_reader_config, resolve_model
 from .sources import answer_sources, sources_by_document, web_sources
 from .store import TurnClaim, title_from_prompt
@@ -144,7 +148,12 @@ class _State:
     content: str = ""
     thinking: str = ""
     tool_calls: list[dict] = field(default_factory=list)
+    tool_exchanges: list[dict] = field(default_factory=list)
+    hot_chars_used: int = 0
     doc_context: dict | None = None
+    profile_id: str | None = None
+    personalize: bool = False
+    has_real_values: bool = False
     steps: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -283,12 +292,14 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
     started = time.monotonic()
     outcome = "error"   # complete | aborted | error
     beat = asyncio.create_task(_heartbeat(claim))
+    timings = TurnTimings(claim.session_id, claim.turn_id, req.model_id, started)
     logger.info("chat turn start user=%s session=%s model=%s", req.user_id, req.session_id, req.model_id)
     try:
         # One small read per turn: right across several workers, and an admin's edit applies from the next
         # message, with no cache to clear. Before `start`, which tells the browser which profile the turn uses.
         async with get_pool().connection() as conn:
             profile = await profile_text.resolve(conn, session_id=claim.session_id, asked_id=req.profile_id)
+            timings.on = await _step_timings(conn)
         await store.set_session_profile(claim.session_id, profile.id, profile.name)
         yield ev("start", runId=claim.turn_id, sessionId=claim.session_id,
                  userMessageId=claim.user_message_id, messageId=claim.assistant_message_id,
@@ -302,10 +313,15 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
         web_query = clean_query(req.web_query) if req.web_query else None
         if req.web_query and not web_query:
             logger.info("An approved web search was ignored: its query had nothing visible in it")   # never the query itself
-        if web_query and options.web_search == "off":
+        if web_query and (options.web_search == "off" or profile.web_mode == "off"):
             logger.info("An approved web search was ignored: web search is off")   # never the query itself
             web_query = None
-        setup = await _setup(req, router=router, cfg=cfg, options=options, history=history, web_query=web_query)
+        setup = await _setup(req, router=router, cfg=cfg, options=options, history=history, web_query=web_query,
+                             profile=profile, session_id=claim.session_id)
+        state.profile_id = profile.id
+        state.personalize = bool(setup.tool_ctx.personalize)
+        state.has_real_values = bool(setup.privacy and setup.privacy.has_real_values)
+        timings.setup_done()
         project, doc, tool_ctx, offered = setup.project, setup.doc, setup.tool_ctx, setup.offered
         max_rounds, settings, project_map = setup.max_rounds, setup.settings, setup.project_map
         app_exchange = ()
@@ -313,13 +329,18 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             # The user's yes: search before the model's first step and hand it the result as a tool exchange.
             yield ev("tool-input-available", toolCallId=APP_WEB_CALL_ID, toolName="web_search",
                      input={"query": web_query}, round=0)
+            t0 = time.monotonic()
             web_run = await app_web_search(tool_ctx, web_query)
+            timings.web_search_s = time.monotonic() - t0
+            timings.web_search_failed = not web_run.ok
             state.tool_calls.append(web_run.summary)
             yield tool_result(web_run)
             app_exchange = app_web_exchange(web_run)
         elif web_query:
             logger.info("An approved web search was not run: the model has no tools this turn, or no search engine is set up")
+        t0 = time.monotonic()
         built = await _context(req, setup, profile, pins=pins, history=history, app_exchange=app_exchange, cfg=cfg)
+        timings.context_s = time.monotonic() - t0
         tool_ctx.shown.update(built.shown_chunk_ids)
         # Document text the model already has: the web search guard's reference.
         tool_ctx.seen_text.extend(built.shown_texts)
@@ -328,9 +349,13 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
         tool_ctx.seen_text.extend(str(p.get("text") or "") for p in pins if isinstance(p, dict))
         if project_map:   # its openings and headings are document text too
             tool_ctx.seen_text.append(project_map.text)
-        # The model's earlier answers in this chat often quote the document.
+        if setup.doc_outline_map:
+            tool_ctx.seen_text.append(setup.doc_outline_map.text)
+        # The model's earlier answers and replayed hot tool results in this chat often quote the document.
         # (The user's own messages are theirs to search with.)
         tool_ctx.seen_text.extend(m.content for m in history if m.role == "assistant")
+        tool_ctx.seen_text.extend(m.content for m in built.messages if m.role == "tool")
+        _record_initial_exchanges(state, built.messages, cfg.history_hot_chars)
         turn_tools = TurnTools(tool_ctx)
         # A project reply's citations name documents: the names it was told, saved with it, are what the client
         # links against (spec 5.7).
@@ -392,6 +417,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 break
             state.steps += 1
             step = state.steps
+            timings.step(step)
             tools_now = offered if rounds < max_rounds and pending_offer is None else []
             # rounds > 0: "max-steps" means a tool round actually ran and got
             # capped, not merely that CHAT_MAX_TOOL_ROUNDS=0 kept tools off
@@ -414,6 +440,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 async with aclosing(router.stream_chat(req.model_id, messages, [tool_spec(t, tool_ctx) for t in tools_now],
                                                        settings)) as stream:
                     async for chunk in stream:
+                        timings.chunk(chunk)
                         if isinstance(chunk, ReasoningDelta):
                             if not open_reasoning:
                                 open_reasoning = True
@@ -461,6 +488,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 failed, finish = True, "error"
                 logger.warning("The answer step after an offer failed (%s): the turn ends with the offer",
                                type(e).__name__)
+            timings.step_end(finish)
             if open_reasoning:
                 yield ev("reasoning-end", id=f"r{step}")
             recovered = (None if calls or tools_dropped or not probe.held
@@ -472,6 +500,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 logger.debug("recovered text tool call name=%s", recovered.name)
                 calls.append(recovered)
                 finish = "tool_calls"
+                timings.finish(finish)
             elif not text and probe.lone_control_token():
                 # Never shown. With tool calls the step goes on to its round; without, it is asked again once.
                 dropped = probe.held
@@ -480,6 +509,8 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                                claim.turn_id, step, dropped.strip()[:CONTROL_PROBE_CHARS],
                                "its tool calls run" if calls
                                else "the reply is empty" if retried_control or failed else "retrying the step once")
+                if not calls and not failed:   # a failed step stays finish=error
+                    timings.finish("dropped")   # its own step line; a retry gets the next one
             else:
                 for e in say(probe.release()):
                     yield e
@@ -522,10 +553,13 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             last_round = rounds >= max_rounds
             runs = []
             offer = None
+            round_calls: list[dict[str, Any]] = []
             for call in calls:
                 yield ev("tool-input-available", toolCallId=call.id, toolName=call.name, input=call.arguments,
                          round=rounds)
+                t0 = time.monotonic()
                 run = await turn_tools.run(call, tools_now)
+                timings.tool(call.name, tools_now, time.monotonic() - t0, run.ok)
                 runs.append(run)
                 state.tool_calls.append(run.summary)
                 yield tool_result(run)
@@ -538,8 +572,19 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                     result = {**run.result, "note": LAST_ROUND_NOTE}
                 else:
                     result = run.result
+                raw_payload = result_text(run.result)
+                hot_payload = _cap_hot_result(state, raw_payload, cfg.history_hot_chars, max(1, len(calls)))
+                round_calls.append({
+                    "id": call.id,
+                    "name": call.name,
+                    "arguments": call.arguments,
+                    "hot_result": hot_payload,
+                    "cold_digest": _cold_digest(run),
+                })
                 messages.append(Message("tool", result_text(result),
                                         tool_call_id=call.id, name=call.name))
+            if round_calls:
+                state.tool_exchanges.append({"text": text, "calls": round_calls})
             # An offer to search the web ends the turn: the user answers it, and their yes is the next turn. With
             # the model's text before it, the turn ends here; without, after one more step that writes the answer.
             if offer and text.strip():
@@ -570,17 +615,20 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             outcome = "aborted"
         raise
     except (ProviderUnavailable, ProviderTimeout, ProviderError, UnknownModel) as e:
+        timings.cut()
         code, message = _provider_error(e)
         # The SPA must get its `error` event even if the DB that add_event
         # would write to is the very thing that's down (fix round 1, item 1).
         yield ev("error", code=code, message=message)
         await _log_event(claim.session_id, "error", message)
     except Exception:
+        timings.cut()
         logger.exception("chat turn failed user=%s session=%s", req.user_id, req.session_id)
         yield ev("error", code="internal_error", message=ERROR_TEXT["internal_error"])
         await _log_event(claim.session_id, "error", ERROR_TEXT["internal_error"])
     finally:
         beat.cancel()
+        timings.turn_end(outcome, state.steps)
         await _finalize(claim, state, outcome, req, started)
 
 
@@ -615,7 +663,8 @@ async def first_request(req: TurnRequest, *, router: Any, cfg: ChatConfig) -> Fi
     req = replace(req, text="", attachments=(), web_query=None)
     async with get_pool().connection() as conn:
         profile = await profile_text.resolve(conn, session_id=req.session_id, asked_id=req.profile_id)
-    setup = await _setup(req, router=router, cfg=cfg, options=await _chat_options(), history=[], web_query=None)
+    setup = await _setup(req, router=router, cfg=cfg, options=await _chat_options(), history=[], web_query=None,
+                         profile=profile)
     built = await _context(req, setup, profile, pins=[], history=[], app_exchange=(), cfg=cfg)
     return FirstRequest(built.messages, [tool_spec(t, setup.tool_ctx) for t in setup.first_tools], setup.settings)
 
@@ -636,6 +685,9 @@ class _Setup:
     default_timezone: str
     tool_ctx: ToolContext
     offered: list
+    privacy: PrivacyEnvelope | None = None
+    doc_outline_map: ProjectMap | None = None
+    user_context: str = ""
 
     @property
     def first_tools(self) -> list:
@@ -644,7 +696,9 @@ class _Setup:
 
 
 async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: chat_options.ChatOptions,
-                 history: list, web_query: str | None) -> _Setup:
+                 history: list, web_query: str | None,
+                 profile: profile_text.Resolved | None = None,
+                 session_id: str | None = None) -> _Setup:
     """The turn's model, scope, map, web mode and tools, read and decided once. `history` is the chat's stored
     messages (a file sent with its real values in it changes the web mode); `web_query` an approved search, cleaned."""
     caps = await _capabilities(router, req.model_id)
@@ -658,36 +712,66 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
     provider, model_name = router.resolve(req.model_id)     # the route already resolved it: never UnknownModel
     model_key = f"{provider.config.name}:{model_name}"
     settings = model_settings.sized_settings(models_cfg, router, req.model_id, req.settings, get_limits())
-    # Tools first: the system rules describe exactly the tools this turn
-    # offers (server/chat/prompt.py), so none is ever named in vain.
-    # A project chat gets a map of the project in the system message; if it had to be shortened,
-    # document_outline is offered for the turn (chat/project_map.py), and the map says to call it only
-    # when this turn offers it: tools at all, and a channel that may have it (a phone call may not, R19.1).
-    max_rounds = cfg.project_max_tool_rounds if req.project_id else cfg.max_tool_rounds
+    privacy = PrivacyEnvelope.for_turn(
+        router=router, models_cfg=models_cfg, chat_model_id=req.model_id,
+        provider=provider, model_name=model_name, real_values=req.real_values,
+        history=history, spoken=req.spoken, channel=req.channel,
+    )
+    prof_mode = profile.mode if profile is not None else "librarian"
+    prof_web = profile.web_mode if profile is not None else None
+    prof_rounds = profile.max_tool_rounds if profile is not None else None
+    prof_personalize = bool(profile.personalize) if profile is not None else False
+    prof_policy = profile.tool_policy if profile is not None else None
+
+    web_mode = privacy.clamp_web_mode(options.web_search, prof_web)
+    base_rounds = cfg.project_max_tool_rounds if req.project_id else cfg.max_tool_rounds
+    if prof_rounds is not None and base_rounds > 0:
+        max_rounds = prof_rounds
+    elif not req.project_id and base_rounds > 0 and prof_mode != "librarian" and web_mode != "off":
+        max_rounds = max(base_rounds, 5)
+    else:
+        max_rounds = base_rounds
     tools_on = caps.tools is not False and max_rounds > 0
-    project_map, outlines = (await _project_map(project, cfg, tools_on and offered_on(req.channel, OUTLINE))
+    outline_tool_ok = tools_on and offered_on(req.channel, OUTLINE)
+    project_map, outlines = (await _project_map(project, cfg, outline_tool_ok)
                              if project else (None, {}))
-    # A turn that holds a file sent with its real values never searches the web unasked: "auto" behaves as
-    # "ask", so the person sees a query before it leaves (a file's words can ride out in one). Kept files
-    # only count when this model may see them (chat/context.py); trimming is decided later, so this errs safe.
-    web_mode = options.web_search
-    if web_mode == "auto" and (req.real_values or history_real_values(history, req.model_id)):
-        web_mode = "ask"
-    if web_mode == "ask" and req.spoken:
-        web_mode = "off"   # "ask" ends the turn on a card to press, and a spoken conversation has none
-    if req.channel == "phone":
-        web_mode = "off"   # a caller can't be asked to approve a search, and nothing from the web is read down a line
+    doc_outline_map = None
+    if project is None and doc is not None and doc.state == "indexed" and prof_mode != "librarian":
+        doc_outline_map, outlines = await _single_doc_outline(doc, outline_tool_ok)
     default_timezone = await _deployment_timezone()   # the "Today" line's fallback, and current_time's
-    tool_ctx = ToolContext(req.user_id, doc, cfg=cfg, project=project, question=req.text,
-                           timezone=req.timezone, default_timezone=default_timezone,
-                           map_shortened=bool(project_map and project_map.shortened), outlines=outlines,
-                           model=req.model_id, web_mode=web_mode, web_approved=bool(web_query),
-                           charge=functools.partial(_charge_reader, req.user_id),
-                           reader_cfg=_turn_reader(router, models_cfg, req.model_id, model_key, settings))
+    pool = EvidencePool()
+    personalize_on = prof_personalize and privacy.allows_user_memory
+    user_ctx_text = ""
+    if personalize_on and session_id:
+        user_ctx_text = await _load_user_context(
+            session_id=session_id, user_id=req.user_id,
+            project_id=req.project_id, profile_id=profile.id if profile else None,
+        )
+    tool_ctx = ToolContext(
+        req.user_id, doc, cfg=cfg, project=project, question=req.text,
+        timezone=req.timezone, default_timezone=default_timezone,
+        map_shortened=bool(project_map and project_map.shortened), outlines=outlines,
+        model=req.model_id, web_mode=web_mode, web_approved=bool(web_query),
+        charge=functools.partial(_charge_reader, req.user_id),
+        reader_cfg=_turn_reader(router, models_cfg, req.model_id, model_key, settings, privacy=privacy),
+        mode=prof_mode,
+        doc_outline_shortened=bool(doc_outline_map and doc_outline_map.shortened),
+        pages_per_call=pages_per_call_for(prof_mode),
+        personalize=personalize_on,
+        profile_id=profile.id if profile else None,
+        tool_policy=prof_policy,
+        pool=pool,
+        privacy=privacy,
+        shown=pool.shown,
+        seen_text=pool.seen_text,
+        evidence=pool.evidence,
+        web_results=pool.web_results,
+    )
     # A phone call is offered the search and the clock only (tools.PHONE_TOOLS, R19.1).
     offered = [] if caps.tools is False else [t for t in available_tools(tool_ctx) if offered_on(req.channel, t.name)]
     return _Setup(caps, project, doc, models_cfg, provider, model_key, settings, max_rounds, tools_on, project_map,
-                  default_timezone, tool_ctx, offered)
+                  default_timezone, tool_ctx, offered, privacy=privacy, doc_outline_map=doc_outline_map,
+                  user_context=user_ctx_text)
 
 
 async def _context(req: TurnRequest, setup: _Setup, profile: profile_text.Resolved, *, pins: list, history: list,
@@ -706,7 +790,11 @@ async def _context(req: TurnRequest, setup: _Setup, profile: profile_text.Resolv
         assistant_name=profile.name if profile.builtin else "",
         project_map=setup.project_map.text if setup.project_map else "", app_exchange=app_exchange,
         default_timezone=setup.default_timezone,
-        model=req.model_id, spoken=req.spoken, channel=req.channel, diagram_fix=req.diagram_fix), cfg)
+        model=req.model_id, spoken=req.spoken, channel=req.channel, diagram_fix=req.diagram_fix,
+        profile_mode=profile.mode,
+        doc_outline_map=setup.doc_outline_map.text if setup.doc_outline_map else "",
+        user_context=setup.user_context,
+        tools_supported=setup.caps.tools is not False), cfg)
 
 
 def _provider_error(e: Exception) -> tuple[str, str]:
@@ -746,11 +834,19 @@ async def _finalize(claim: TurnClaim, state: _State, outcome: str, req: TurnRequ
             await _log_event(claim.session_id, "aborted", "user stopped the stream")
         await store.finish_turn(claim, status=outcome, finish_reason=finish_reason, content=state.content,
                                 thinking=state.thinking, tool_calls=state.tool_calls or None,
-                                doc_context=state.doc_context, stats=state.stats(req.model_id, started))
+                                doc_context=state.doc_context, stats=state.stats(req.model_id, started),
+                                tool_exchanges=state.tool_exchanges or None)
         if outcome == "complete":
             # The chat's first complete reply: the helper may title it (helper spec §6). The pending mark is written
             # here, before the stream's [DONE], so the browser's refresh after the reply already sees it.
             await titles.after_reply(claim.session_id, req.user_id, claim.assistant_message_id, req.model_id)
+            if state.personalize:
+                await user_memory.after_reply(
+                    claim.session_id, req.user_id, req.model_id,
+                    user_text=req.text, project_id=req.project_id, profile_id=state.profile_id,
+                    personalize=state.personalize, channel=req.channel,
+                    has_real_values=state.has_real_values,
+                )
 
     def _on_done(t: asyncio.Task) -> None:
         # Once this coroutine stops awaiting `task` below (a second
@@ -814,9 +910,99 @@ async def _log_event(session_id: str, kind: str, message: str) -> None:
         logger.warning("Logging chat event kind=%s for session=%s failed", kind, session_id, exc_info=True)
 
 
+def _cap_hot_result(state: _State, payload: str, turn_budget: int, round_count: int) -> str:
+    """Keep `payload` byte-identical when within `turn_budget` (exact KV-cache
+    hit on Turn t+1); otherwise slice cleanly to the remaining budget."""
+    left = max(0, turn_budget - state.hot_chars_used)
+    allowance = max(256, left // max(1, round_count)) if left else 256
+    if len(payload) <= allowance:
+        state.hot_chars_used += len(payload)
+        return payload
+    cut = payload[:allowance] + " …[compacted]"
+    state.hot_chars_used += len(cut)
+    return cut
+
+
+def _cold_digest(run: ToolRun) -> str:
+    """~20-token structured breadcrumb for tool calls aged out of the hot tier."""
+    rs = run.summary.get("result_summary") or {}
+    if "error" in rs:
+        return json.dumps({"error": str(rs["error"])[:120]}, ensure_ascii=False)
+    info: dict[str, Any] = {"looked_up": rs.get("summary_text") or run.name}
+    if rs.get("query"):
+        info["query"] = str(rs["query"])[:80]
+    if rs.get("pages"):
+        info["pages"] = rs["pages"][:10]
+    elif rs.get("passages"):
+        pages = sorted({p["page"] for p in rs["passages"] if isinstance(p, dict) and p.get("page") is not None})
+        if pages:
+            info["pages"] = pages[:10]
+    if rs.get("docName"):
+        info["doc"] = str(rs["docName"])[:60]
+    return json.dumps(info, ensure_ascii=False)
+
+
+def _record_initial_exchanges(state: _State, messages: list[Message], turn_budget: int) -> None:
+    """Persist trailing pre-step tool exchanges (prefetch or approved web search)
+    at the start of `state.tool_exchanges` so Turn t+1 keeps the exact KV prefix."""
+    idx = len(messages) - 1
+    trailing: list[Message] = []
+    while idx >= 0 and (messages[idx].role == "tool" or (messages[idx].role == "assistant" and messages[idx].tool_calls)):
+        trailing.append(messages[idx])
+        idx -= 1
+    trailing.reverse()
+    i = 0
+    while i < len(trailing):
+        m = trailing[i]
+        if m.role == "assistant" and m.tool_calls:
+            by_id: dict[str, str] = {}
+            j = i + 1
+            while j < len(trailing) and trailing[j].role == "tool":
+                by_id[trailing[j].tool_call_id or ""] = trailing[j].content
+                j += 1
+            round_calls = []
+            for tc in m.tool_calls:
+                raw = by_id.get(tc.id, "{}")
+                hot = _cap_hot_result(state, raw, turn_budget, len(m.tool_calls))
+                cold = json.dumps({"looked_up": tc.name, **(
+                    {"query": str(tc.arguments.get("query"))[:80]} if tc.arguments.get("query") else {}
+                )}, ensure_ascii=False)
+                round_calls.append({"id": tc.id, "name": tc.name, "arguments": tc.arguments,
+                                    "hot_result": hot, "cold_digest": cold})
+            if round_calls:
+                state.tool_exchanges.append({"text": m.content, "calls": round_calls})
+            i = j
+        else:
+            i += 1
+
+
+async def _load_user_context(*, session_id: str, user_id: str, project_id: str | None,
+                             profile_id: str | None) -> str:
+    try:
+        async with get_pool().connection() as conn:
+            return await user_memory.load_session_user_context(
+                conn, session_id=session_id, user_id=user_id, project_id=project_id, profile_id=profile_id,
+            )
+    except Exception:  # noqa: BLE001 — fail-open with empty context
+        logger.warning("User memory lookup failed for session=%s", session_id, exc_info=True)
+        return ""
+
+
+async def _single_doc_outline(doc: ReadableDoc, tools_on: bool) -> tuple[ProjectMap | None, dict[str, Outline]]:
+    """Compact top-level `<doc_outline>` map for a single open document."""
+    try:
+        async with get_pool().connection() as conn:
+            outlines = await load_outlines(conn, [doc.doc_id])
+    except Exception:  # noqa: BLE001 — missing outline falls back cleanly
+        logger.warning("Single-document outline lookup failed for %s", doc.doc_id, exc_info=True)
+        return None, {}
+    return build_doc_outline_map(doc, outlines.get(doc.doc_id), tool_offered=tools_on), outlines
+
+
 async def _save(claim: TurnClaim, state: _State) -> None:
     await store.save_progress(claim.assistant_message_id, content=state.content, thinking=state.thinking,
-                              tool_calls=state.tool_calls or None, doc_context=state.doc_context)
+                              tool_calls=state.tool_calls or None, doc_context=state.doc_context,
+                              tool_exchanges=state.tool_exchanges or None)
 
 
 async def _log_sent(claim: TurnClaim, req: TurnRequest) -> None:
@@ -924,17 +1110,13 @@ async def _chat_options() -> chat_options.ChatOptions:
 
 
 def _turn_reader(router, models_cfg: model_settings.ModelsSettings, chat_id: str, chat_key: str,
-                 chat_settings: CallSettings) -> ReaderConfig:
+                 chat_settings: CallSettings, *, privacy: PrivacyEnvelope | None = None) -> ReaderConfig:
     """The reader's settings for this turn, fixed once: the knobs from the environment, the model from the Models
-    settings ("chat" is the turn's own model), and the context size it is loaded with. That size is the chat's
-    when the reader is the chat model, so one model is loaded once; the reader model's own (num_ctx_for, with
-    none of the person's value: it is their chat's) when it is another model. Both only for a model that needs one
-    named (any Ollama you host); none for any other (Ollama cloud and openai-kind send none, even when the person
-    set a size for a cloud chat). A reader model the router
-    can't place keeps its name and gets no size: its calls fail as the reader's own provider_error result,
-    never the turn. A model the router can place is named by its canonical `provider:name` on every path, so the
-    usage rows count `gemma4:e4b` and `ollama:gemma4:e4b` as one model."""
-    cfg = replace(get_reader_config(), model=models_cfg.reader)
+    settings ("chat" is the turn's own model), and the context size it is loaded with. When `privacy` indicates
+    real secret values were agreed only for `chat_id`, reader calls are clamped to `chat_id` so secret values
+    never cross to a different `READER_MODEL`."""
+    reader_model = privacy.clamp_reader_model(models_cfg.reader) if privacy is not None else models_cfg.reader
+    cfg = replace(get_reader_config(), model=reader_model)
     named = resolve_model(cfg, chat_id)
     cfg = replace(cfg, model=named)
     try:
@@ -960,6 +1142,16 @@ async def _models_settings() -> model_settings.ModelsSettings:
     except Exception:  # noqa: BLE001 — see above
         logger.warning("The model settings couldn't be read: using the environment's", exc_info=True)
         return model_settings.from_env()
+
+
+async def _step_timings(conn) -> bool:
+    """The step-timings debug switch (chat/timings.py), read once per turn on the turn's first connection.
+    Fail-closed: unreadable is off."""
+    try:
+        return await deployment_settings.step_timings(conn)
+    except Exception:  # noqa: BLE001 — a debug switch never fails a turn
+        logger.warning("The step-timings switch couldn't be read: off for this turn", exc_info=True)
+        return False
 
 
 async def _deployment_timezone() -> str:

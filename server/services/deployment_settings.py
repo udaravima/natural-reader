@@ -1,4 +1,5 @@
-"""The deployment's own settings (admin console v2 spec §4.5), its timezone and the diagram label style.
+"""The deployment's own settings (admin console v2 spec §4.5): its timezone, the diagram label style and the
+step-timings debug switch.
 
 The timezone decides where a day starts and ends for the daily token budget, the usage days the console shows,
 and the "Today is …" line a chat falls back to when the browser sends no usable zone. It resolves like every
@@ -44,6 +45,10 @@ SECTION = Section("deployment", (
     # which every browser draws; on is HTML labels, which can show blank or cut-off labels on iPhone and in Safari.
     Setting("diagram_html_labels", env="DIAGRAM_HTML_LABELS", default=False, parse=parse_switch,
             parse_env=parse_switch_env),
+    # Debug timings (Admin → Deployment → Log step timings): while on, each chat step and turn, and each phone turn
+    # at the hang-up, writes one INFO "timing ..." line (ms only, never text). No env var: it is flipped live, read
+    # once per turn, and meant to be turned off again.
+    Setting("step_timings", env=None, default=False, parse=parse_switch, parse_env=parse_switch_env),
 ))
 
 
@@ -57,3 +62,7 @@ async def deployment_zone(conn, env: Mapping[str, str] = os.environ) -> ZoneInfo
 
 async def diagram_html_labels(conn, env: Mapping[str, str] = os.environ) -> bool:
     return (await console_settings.load(conn, SECTION, env))["diagram_html_labels"].value
+
+
+async def step_timings(conn, env: Mapping[str, str] = os.environ) -> bool:
+    return (await console_settings.load(conn, SECTION, env))["step_timings"].value

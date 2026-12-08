@@ -226,6 +226,33 @@ describe('PhoneLinesSection', () => {
     expect(welcome.value).toBe('Welcome to the spa.');
   });
 
+  it('a new line opened before the voices arrive takes the first voice when they do, and saves with it', async () => {
+    let release;
+    const late = new Promise((resolve) => { release = () => resolve(json(200, VOICES)); });
+    const { state } = mount({ extra: (path) => (path === '/v1/admin/phone/voices' ? late : undefined) });
+    fireEvent.click(await screen.findByRole('button', { name: 'New line' }));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Spa' } });
+    await waitFor(() => expect(within(screen.getByLabelText('Model')).getByRole('option', { name: 'Gemma' })).toBeTruthy());
+    // No voice yet: Save waits, and says why, instead of sending a line the server refuses.
+    expect(screen.getByText(/Pick a voice/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save line' }).disabled).toBe(true);
+    release();
+    await waitFor(() => expect(screen.getByLabelText('Voice').value).toBe('af_heart'));
+    expect(screen.queryByText(/Pick a voice/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save line' }));
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+    expect(state.sent[0].body.voice).toEqual({ engine: 'kokoro', voice: 'af_heart' });
+  });
+
+  it('a new line whose voices never arrive cannot be saved, and says why', async () => {
+    mount({ extra: (path) => (path === '/v1/admin/phone/voices' ? json(500, {}) : undefined) });
+    fireEvent.click(await screen.findByRole('button', { name: 'New line' }));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Spa' } });
+    await waitFor(() => expect(within(screen.getByLabelText('Model')).getByRole('option', { name: 'Gemma' })).toBeTruthy());
+    expect(screen.getByText(/Pick a voice/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save line' }).disabled).toBe(true);
+  });
+
   it('creates a line with an extension and managers, and no project picker', async () => {
     const { state } = mount();
     fireEvent.click(await screen.findByRole('button', { name: 'New line' }));

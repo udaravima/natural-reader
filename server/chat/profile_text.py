@@ -50,6 +50,12 @@ class Resolved:
     source: Literal["library", "file", "none"]
     builtin: bool = False          # The Librarian with no file text: the app's first line carries its name
     backstory: str = ""
+    mode: str = "librarian"
+    web_mode: str | None = None
+    default_model: str | None = None
+    max_tool_rounds: int | None = None
+    personalize: bool = False
+    tool_policy: dict | None = None
 
     @property
     def combined(self) -> str:
@@ -96,7 +102,10 @@ async def resolve(conn, *, session_id: str | None, asked_id: str | None) -> Reso
         text = "" if await _has_own_profiles(conn) else assistant_profile._from_file()
         return Resolved(row.id, row.name, text, house, "file" if text else "library", builtin=not text)
     if row is not None:
-        return Resolved(row.id, row.name, row.text, house, "library", backstory=row.backstory)
+        return Resolved(row.id, row.name, row.text, house, "library", backstory=row.backstory,
+                        mode=row.mode, web_mode=row.web_mode, default_model=row.default_model,
+                        max_tool_rounds=row.max_tool_rounds, personalize=row.personalize,
+                        tool_policy=row.tool_policy)
     cur = await conn.execute("SELECT EXISTS (SELECT 1 FROM assistant_profiles)")
     text = "" if (await cur.fetchone())[0] else assistant_profile._from_file()
     return Resolved(None, "", text, house, "file" if text else "none")

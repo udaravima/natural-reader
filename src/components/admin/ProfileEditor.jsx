@@ -9,6 +9,12 @@ const PREVIEW_DELAY_MS = 300;   // after the last keystroke, while the preview i
 const BACKSTORY_MAX = 6000;     // characters, when the server doesn't say
 // The label the server puts before a backstory (chat/profile_text.BACKSTORY_LABEL), counted with it.
 const BACKSTORY_LABEL_CHARS = 96;
+const MODE_LABELS = [
+  ['librarian', 'Librarian — strict document QA & verbatim citations'],
+  ['guide', 'Tutor / Guide — teach, explain step by step & scaffold'],
+  ['analyst', 'Analyst / Reviewer — compare, critique & synthesize'],
+  ['open', 'Open Task — flexible goal & custom workflow'],
+];
 
 /**
  * One profile of the library, new (`initial.id` null) or saved (profile library spec, "For an admin"): its name,
@@ -29,14 +35,23 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
   const [description, setDescription] = useState(initial.description);
   const [text, setText] = useState(initial.text);
   const [backstory, setBackstory] = useState(initial.backstory ?? '');
+  const [mode, setMode] = useState(initial.mode ?? 'librarian');
+  const [webMode, setWebMode] = useState(initial.webMode ?? '');
+  const [personalize, setPersonalize] = useState(Boolean(initial.personalize));
+  const [defaultModel, setDefaultModel] = useState(initial.defaultModel ?? '');
   const [describing, setDescribing] = useState(false);
   const models = useChatModels(apiHost, apiPort);
   const [warnings, setWarnings] = useState([]);      // from the last draft or preview, until the text is edited
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState(null);
 
+  const initMode = initial.mode ?? 'librarian';
+  const initWeb = initial.webMode ?? '';
+  const initPersonalize = Boolean(initial.personalize);
+  const initModel = initial.defaultModel ?? '';
   const dirty = name !== initial.name || description !== initial.description || text !== initial.text
-    || backstory !== (initial.backstory ?? '');
+    || backstory !== (initial.backstory ?? '') || mode !== initMode || webMode !== initWeb
+    || personalize !== initPersonalize || defaultModel !== initModel;
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   // What the fields hold now, for a reply that arrives after the admin kept typing.
   const now = useRef({ name, description, text, backstory });
@@ -47,10 +62,14 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
+        const previewBody = { name, backstory, text };
+        if (mode !== 'librarian') previewBody.mode = mode;
+        if (webMode) previewBody.webMode = webMode;
+        if (personalize) previewBody.personalize = true;
         const res = await apiFetch(apiHost, apiPort, '/v1/admin/assistant/preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, backstory, text }),
+          body: JSON.stringify(previewBody),
         });
         if (!res.ok || cancelled) return;
         const body = await res.json();
@@ -60,7 +79,7 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
       } catch { /* the preview stays as it was */ }
     }, PREVIEW_DELAY_MS);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [previewOpen, name, backstory, text, refreshKey, apiHost, apiPort]);
+  }, [previewOpen, name, backstory, text, mode, webMode, personalize, refreshKey, apiHost, apiPort]);
 
   // Generate's reply: the backstory and rules replace what is there (unsaved text only after a confirm); the name
   // and description fill only empty fields, so a saved name stays.
@@ -129,8 +148,42 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
         )}
       </div>
       {!builtin && (
-        <CharacterDraft theme={theme} apiHost={apiHost} apiPort={apiPort} showToast={showToast} models={models}
-          helperOn={Boolean(helperOn)} onDraft={applyDraft} />
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
+            <label className="flex flex-col gap-1">
+              <span className={`font-bold ${theme.textSecondary}`}>Task mode</span>
+              <select aria-label="Task mode" value={mode} onChange={(e) => setMode(e.target.value)} className={field}>
+                {MODE_LABELS.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className={`font-bold ${theme.textSecondary}`}>Web search</span>
+              <select aria-label="Profile web search" value={webMode} onChange={(e) => setWebMode(e.target.value)} className={field}>
+                <option value="">Use deployment default</option>
+                <option value="auto">Auto (search &amp; read related pages)</option>
+                <option value="ask">Ask before searching</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className={`font-bold ${theme.textSecondary}`}>Recommended model</span>
+              <select aria-label="Recommended model" value={defaultModel} onChange={(e) => setDefaultModel(e.target.value)} className={field}>
+                <option value="">User&apos;s current model</option>
+                {models.map((m) => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="min-h-11 md:min-h-0 flex items-center gap-2 text-xs">
+            <input type="checkbox" aria-label="Learn and adapt to each person" checked={personalize}
+              onChange={(e) => setPersonalize(e.target.checked)} />
+            <span>
+              <strong>Learn and adapt to each person</strong> — remembers preferences and progress across chats (stays
+              local whenever the chat model is local).
+            </span>
+          </label>
+          <CharacterDraft theme={theme} apiHost={apiHost} apiPort={apiPort} showToast={showToast} models={models}
+            helperOn={Boolean(helperOn)} mode={mode} onDraft={applyDraft} />
+        </>
       )}
       {builtin ? (
         <p className={`text-xs ${theme.textMuted}`}>
@@ -165,7 +218,18 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
       </>)}
       <div className="flex items-center justify-end gap-3 text-xs">
         <button onClick={cancel} className={link}>Cancel</button>
-        <button onClick={() => onSave(builtin ? { name, description } : { name, description, backstory, text })}
+        <button onClick={() => {
+          if (builtin) {
+            onSave({ name, description });
+            return;
+          }
+          const out = { name, description, backstory, text };
+          if (mode !== initMode || mode !== 'librarian') out.mode = mode;
+          if (webMode !== initWeb || webMode !== '') out.webMode = webMode || null;
+          if (personalize !== initPersonalize || personalize) out.personalize = personalize;
+          if (defaultModel !== initModel || defaultModel !== '') out.defaultModel = defaultModel || null;
+          onSave(out);
+        }}
           disabled={busy || !dirty || !name.trim() || (!builtin && !text.trim())} className={`font-bold ${link}`}>
           Save profile
         </button>
