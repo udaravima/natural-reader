@@ -4,7 +4,26 @@
 
 ---
 
-## 2026-12-07 — v2.15.0: phone lines, rich Markdown, a reader that no longer stalls (START HERE)
+## 2026-12-08 — v2.16.0: adaptive profiles, cloud privacy guards, and step timings (START HERE)
+
+**State.** v2.16.0 is released: release commit on `development`, merged into `master`, annotated tag `v2.16.0`, GitHub release "v2.16.0 — Adaptive profiles, cloud privacy guards, and step timings". Notes: `docs/Release_notes/RELEASE_NOTES_v2.16.0.md`. New since v2.15.0:
+
+- 4-mode adaptive assistant profiles (`librarian`, `guide`, `analyst`, `open`), per-profile web/model/tool-round controls, `<doc_outline>` maps, `document_outline` tool, and 6-page char-budgeted reads (migration 035);
+- sticky Cloud Privacy Envelope (`server/chat/privacy.py`), `EvidencePool` (`server/chat/evidence.py`), and two-tier hot/cold `tool_exchanges` compaction (migration 036);
+- opt-in adaptive user memory (`remember_about_user`, session consolidation, session-pinned `<user_context>`, and **Settings → Chat → Personalization & learning memory**, migration 037);
+- Admin → Deployment → Log step timings debug switch;
+- admin unsaved-changes dialog fix, phone-line empty-voice fix, and `minimatch` 11.0.10 update.
+
+Gates on the release tree:
+
+- frontend: 214 files / 2,732 tests pass (`vitest`), 0 ESLint errors, `vite build` passes;
+- backend: 4,609 passed, 19 skipped (2 deselected) on `00bc1a2` (`server/` is byte-identical in the release commit).
+
+**Deploy reminder** (in the owner's window): follow the backup → `./startup.sh rebuild` → `npm run build` → `sudo rsync` procedure below, and verify migrations 035, 036, and 037 apply cleanly in the backend log (plus 034 if still pending from v2.15.0).
+
+---
+
+## 2026-12-07 — v2.15.0: phone lines, rich Markdown, a reader that no longer stalls
 
 **State.** v2.15.0 is released: the release commit on `development`, merged into `master`, annotated tag `v2.15.0`, GitHub release "v2.15.0 — Phone lines, rich Markdown, and a reader that no longer stalls". Notes: `docs/Release_notes/RELEASE_NOTES_v2.15.0.md`. New since v2.14.0:
 
