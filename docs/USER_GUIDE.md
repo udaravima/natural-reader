@@ -49,7 +49,7 @@ Use the view switcher near the top left to move between Reader, Chat and
 Library. On narrow screens, tap the current view’s icon to see the choices.
 Your profile stays at the top right. On phones, open it to reach **Settings**.
 
-**On development since v2.17.0**, long sidebar lists have a search box.
+**Since v2.17.1**, long sidebar lists have a search box.
 **Find a chat** searches saved session titles. **Find a chapter** searches
 the PDF outline. Both appear when there are more than eight entries.
 Clear the search to see the full list again.
@@ -567,7 +567,7 @@ For a sized model the size is the first of these that is set, then clamped to
 A bigger size reserves more memory when the model loads, so on a machine short
 of RAM lower it here rather than leaving 16,384.
 
-**On development after v2.17.0**, personal inference settings no longer apply.
+**Since v2.17.1**, personal inference settings no longer apply.
 The context meter uses the server’s size. If you used a personal context
 window, ask your administrator to set the required size under **Per-model
 sizes**. Setting a larger window can increase memory use.
@@ -899,7 +899,7 @@ file, upload the original file again.
 | What you want to do | Where to go |
 |---|---|
 | Reopen a file on this device | Reader home → **Recently opened** |
-| Find a saved file by name | Reader home → **From Library** (on development since v2.17.0) |
+| Find a saved file by name | Reader home → **From Library** (since v2.17.1) |
 | Search names, descriptions or tags and filter by project | **Library → Documents** |
 | Filter one project by name, tag or description | **Library → Projects** → select a project → **Documents** |
 | Ask AI about content across files | Open the project and choose [Ask about this project](#asking-a-whole-project) |

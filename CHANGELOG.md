@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.17.1] - 2026-12-12
+
 ### Added
 
 - Open a saved server document directly from Reader home with **From Library**.

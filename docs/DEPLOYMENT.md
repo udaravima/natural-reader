@@ -685,7 +685,7 @@ Full `.env.example` block: [`../.env.example`](../.env.example), just after
 
 ### Context sizes, windows and the Models section
 
-On development after v2.17.0, the server controls inference parameters.
+Since v2.17.1, the server controls inference parameters.
 Older clients may send their saved settings but the server ignores them.
 For self-hosted Ollama, chat and the document reader use the first available
 size below, capped by `INFERENCE_NUM_CTX_MAX` (default 32,768 tokens).

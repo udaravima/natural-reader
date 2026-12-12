@@ -599,7 +599,7 @@ each indexed document gets up to 5 tags and a one-line description.
 
 ## Frontend
 
-**Reader home** (development since v2.17.0) offers **From Library** even
+**Reader home** (since v2.17.1) offers **From Library** even
 without local history. `WelcomeScreen` mounts `LibraryPicker` on demand.
 It requests `GET /v1/docs` and filters filenames locally with `FilterList`
 above eight rows. Selecting a row passes its document ID and filename to
