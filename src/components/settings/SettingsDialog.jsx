@@ -18,7 +18,7 @@ import { PersonalizationSection } from './PersonalizationSection';
 function Field({ theme, label, children }) {
     return (
         <div className="flex flex-col gap-1.5">
-            <span className={`text-[10px] font-bold uppercase tracking-wider ${theme.textMuted}`}>{label}</span>
+            <span className={`text-xs font-semibold ${theme.textMuted}`}>{label}</span>
             {children}
         </div>
     );
@@ -164,7 +164,7 @@ export default function SettingsDialog({ theme, tab, onTab, onClose, profile = n
     );
 }
 
-const VOICE_OPTIONS = KOKORO_VOICES.map((x) => ({ value: x.id, label: x.name, group: x.group }));
+const VOICE_OPTIONS = KOKORO_VOICES.map((x) => ({ value: x.id, label: x.description ? `${x.name} · ${x.description}` : x.name, group: x.group }));
 const SLIDER = 'flex-1 h-2 appearance-none bg-slate-300 dark:bg-slate-600 rounded-full cursor-pointer accent-blue-500';
 const speedText = (speed) => `${Number(speed).toFixed(2)}×`;
 const volumeText = (volume) => `${Math.round(volume * 100)}%`;
@@ -182,7 +182,7 @@ function VoicePanel({ theme, v }) {
                         <SearchableSelect
                             theme={theme}
                             findLabel="Find a voice"
-                            wrapperClassName="flex-1"
+                            wrapperClassName="flex-1 min-w-0"
                             aria-label="Voice"
                             value={v.selectedVoice}
                             onChange={(id) => { v.setSelectedVoice(id); v.clearCache(); }}
@@ -198,7 +198,7 @@ function VoicePanel({ theme, v }) {
                         </button>
                     </div>
                     {currentVoice?.sampleText && (
-                        <p className={`text-[10px] leading-relaxed ${theme.textMuted} italic mt-1`}>"{currentVoice.sampleText}"</p>
+                        <p className={`text-xs leading-relaxed ${theme.textMuted} italic mt-1`}>"{currentVoice.sampleText}"</p>
                     )}
                 </Field>
 
@@ -512,9 +512,11 @@ function AppearancePanel({ theme, a }) {
                 <button
                     onClick={() => a.setDarkMode((x) => !x)}
                     aria-label="Dark mode"
+                    aria-pressed={a.darkMode}
                     className={`w-full flex items-center justify-between p-2 rounded-lg border ${theme.border} ${theme.bgTertiary} ${theme.hover} text-xs font-bold transition-colors`}
                 >
-                    <span className="flex items-center gap-2">{a.darkMode ? <Sun size={14} /> : <Moon size={14} />} {a.darkMode ? 'Light mode' : 'Dark mode'}</span>
+                    <span className="flex items-center gap-2">{a.darkMode ? <Moon size={16} /> : <Sun size={16} />} Dark mode</span>
+                    <span>{a.darkMode ? 'On' : 'Off'}</span>
                 </button>
 
                 <Field theme={theme} label="Layout mode">

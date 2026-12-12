@@ -21,57 +21,62 @@ export default function MobileBottomNav({
     if (!effectiveIsMobile || !hasDocument) return null;
 
     return (
-        <nav className={`fixed bottom-0 left-0 right-0 z-50 ${theme.bgSecondary} border-t ${theme.border} px-2 py-2 safe-area-pb`}>
+        <nav aria-label="Reading controls" className={`mobile-playback shrink-0 ${theme.bgSecondary} border-t ${theme.border} px-2`}>
             <div className="flex items-center justify-around gap-1">
                 {/* Previous Page */}
                 <button
+                    aria-label="Previous page"
                     onClick={goToPrevPage}
                     disabled={currentPage <= 1}
                     className={`p-3 rounded-xl transition-all ${currentPage <= 1 ? 'opacity-30' : theme.hover + ' ' + theme.textSecondary}`}
                 >
-                    <ChevronLeft size={24} />
+                    <ChevronLeft size={18} />
                 </button>
 
                 {/* Previous Sentence */}
                 <button
+                    aria-label="Previous sentence"
                     onClick={skipToPrevSentence}
                     className={`p-3 rounded-xl ${theme.hover} ${theme.textSecondary}`}
                 >
-                    <SkipBack size={22} />
+                    <SkipBack size={18} />
                 </button>
 
                 {/* Play/Pause */}
                 <button
+                    aria-label={isPlaying ? 'Pause reading' : 'Read aloud'}
                     onClick={handlePlayPause}
-                    className={`p-4 rounded-2xl flex items-center justify-center transition-all ${isPlaying
-                        ? 'bg-amber-500 text-white shadow-lg shadow-amber-500/30'
-                        : 'bg-gradient-to-r from-blue-500 to-cyan-600 text-white shadow-lg shadow-blue-500/30'
+                    className={`p-3 rounded-full flex items-center justify-center transition-all ${isPlaying
+                        ? 'bg-amber-700 text-white'
+                        : 'bg-blue-600 text-white shadow-sm'
                         }`}
                 >
-                    {isPlaying ? <Pause size={28} /> : <Play size={28} className="ml-1" />}
+                    {isPlaying ? <Pause size={20} /> : <Play size={20} className="ml-1" />}
                 </button>
 
                 {/* Next Sentence */}
                 <button
+                    aria-label="Next sentence"
                     onClick={skipToNextSentence}
                     className={`p-3 rounded-xl ${theme.hover} ${theme.textSecondary}`}
                 >
-                    <SkipForward size={22} />
+                    <SkipForward size={18} />
                 </button>
 
                 {/* Next Page */}
                 <button
+                    aria-label="Next page"
                     onClick={goToNextPage}
                     disabled={currentPage >= numPages}
                     className={`p-3 rounded-xl transition-all ${currentPage >= numPages ? 'opacity-30' : theme.hover + ' ' + theme.textSecondary}`}
                 >
-                    <ChevronRight size={24} />
+                    <ChevronRight size={18} />
                 </button>
             </div>
 
             {/* Progress Indicator */}
-            <div className={`mt-2 mx-4 text-center text-[10px] font-bold ${theme.textMuted}`}>
-                Page {currentPage}/{numPages} • Sentence {currentSentenceIndex + 1}/{textItems.length}
+            <div className={`mt-0.5 mx-4 text-center text-xs font-semibold ${theme.textMuted}`}>
+                Page {currentPage}/{numPages} {currentSentenceIndex >= 0 && `· Sentence ${currentSentenceIndex + 1}/${textItems.length}`}
             </div>
         </nav>
     );

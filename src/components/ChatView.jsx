@@ -1,3 +1,4 @@
+import SoundBook from "./SoundBook";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Send,
@@ -5,7 +6,7 @@ import {
   Bot,
   User,
   Loader2,
-  MessageSquare,
+  Pause, Play,
   Brain,
   ChevronDown,
   ChevronRight,
@@ -86,6 +87,8 @@ export default function ChatView({
   sendMessage,
   stopStream,
   speakingMessageId,
+  chatPaused,
+  toggleChatPause,
   speakMessage,
   stopSpeaking,
   downloadingMessageId,
@@ -192,7 +195,7 @@ export default function ChatView({
     if (!ta) return;
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
-  }, [draft]);
+  }, [draft, effectiveIsMobile, compact]);
 
   // ------ Speak a message ------
   // The transcript goes into the box at the caret as it is when the answer
@@ -540,7 +543,7 @@ export default function ChatView({
 
   return (
     <section
-      className={`flex-1 flex flex-col overflow-hidden ${theme.viewportBg} transition-colors duration-300 relative`}
+      className={`flex-1 flex flex-col overflow-hidden ${theme.bg} transition-colors duration-300 relative @container`}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -566,7 +569,7 @@ export default function ChatView({
       <div
         ref={listRef}
         onScroll={handleListScroll}
-        className={`flex-1 overflow-y-auto custom-scrollbar ${compact ? "px-3 py-3" : "px-4 md:px-8 py-4 md:py-6"} ${effectiveIsMobile ? "pb-28" : ""}`}
+        className={`flex-1 overflow-y-auto custom-scrollbar ${compact ? "px-3 py-3" : "px-4 md:px-8 py-4 md:py-6"}`}
       >
         {messages.length === 0 ? (
           <EmptyState
@@ -593,6 +596,8 @@ export default function ChatView({
                   isSpeaking={speakingMessageId === m.id}
                   onSpeak={() => speakMessage(m.id)}
                   onStopSpeak={stopSpeaking}
+                  chatPaused={chatPaused}
+                  onPauseSpeak={toggleChatPause}
                   onCopy={() => copyMessage(m.content)}
                   isDownloading={downloadingMessageId === m.id}
                   onDownloadAudio={
@@ -622,9 +627,9 @@ export default function ChatView({
 
       {/* INPUT BAR */}
       <div
-        className={`border-t ${theme.border} ${theme.bgSecondary} ${compact ? "px-3 py-2" : "px-4 py-3"} ${effectiveIsMobile ? "pb-20" : ""}`}
+        className={`chat-input max-h-[55%] overflow-y-auto ${theme.bg} ${compact ? "px-3 py-2" : "px-4 py-3"}`}
       >
-        <div className="max-w-3xl mx-auto flex flex-col gap-2">
+        <div className={`chat-box max-w-3xl mx-auto flex flex-col gap-2 p-3 rounded-2xl border ${theme.border} ${theme.bgSecondary} focus-within:border-blue-400`}>
           {ctxTokens > 0 && (
             <div
               data-testid="context-meter"
@@ -722,7 +727,25 @@ export default function ChatView({
                 </div>
               )}
 
-              <div className="flex items-end gap-2">
+                <textarea
+                  aria-label="Message"
+                  ref={textareaRef}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  onPaste={handlePaste}
+                  placeholder={
+                    reachable === false
+                      ? "Can't reach the model server."
+                      : !selectedModel
+                        ? (compact ? "Pick a model above to start." : "Pick a model in the sidebar to start.")
+                        : "Ask the model or attach an image or a text file…"
+                  }
+                  rows={narrowComposer ? 1 : 2}
+                  className={`w-full min-w-0 resize-none px-2 py-2 ${theme.text} text-base leading-relaxed outline-none`}
+                  style={{ maxHeight: "min(200px, 24dvh)" }}
+                />
+              <div className={`chat-tools sticky bottom-0 flex flex-wrap items-center gap-2 ${theme.bgSecondary}`}>
                 {/* Paperclip — opens the picker for images and text files (audio
                     files are refused; speaking is the microphone beside it) */}
                 <button
@@ -744,23 +767,7 @@ export default function ChatView({
                   className="hidden"
                 />
 
-                <textarea
-                  ref={textareaRef}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  onPaste={handlePaste}
-                  placeholder={
-                    reachable === false
-                      ? "Can't reach the model server."
-                      : !selectedModel
-                        ? (compact ? "Pick a model above to start." : "Pick a model in the sidebar to start.")
-                        : "Ask the model, drop / paste / attach an image or a text file…  (Enter to send)"
-                  }
-                  rows={1}
-                  className={`flex-1 min-w-0 resize-none p-3 rounded-xl border ${theme.border} ${theme.bgTertiary} ${theme.text} text-sm leading-relaxed outline-none focus:ring-2 focus:ring-blue-500 transition-colors`}
-                  style={{ maxHeight: "200px" }}
-                />
+                <div className="flex-1" />
                 {talk && (
                   <TalkButton theme={theme} status={talk.status} selectedModel={reachable === false ? '' : selectedModel}
                     busy={isStreaming || voice.phase !== 'idle'} onStart={speech.start} />
@@ -804,6 +811,8 @@ function MessageBubble({
   isSpeaking,
   onSpeak,
   onStopSpeak,
+  chatPaused,
+  onPauseSpeak,
   onCopy,
   isDownloading,
   onDownloadAudio,
@@ -933,7 +942,17 @@ function MessageBubble({
           </div>
         )}
         {hasContent && (
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
+            {!isUser && isSpeaking && onPauseSpeak && (
+              <button
+                onClick={onPauseSpeak}
+                className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-semibold text-blue-500"
+                title={chatPaused ? "Resume reading" : "Pause reading"}
+              >
+                {chatPaused ? <Play size={14} /> : <Pause size={14} />}
+                {chatPaused ? "Resume" : "Pause"}
+              </button>
+            )}
             {!isUser && (
               <button
                 onClick={isSpeaking ? onStopSpeak : onSpeak}
@@ -1586,17 +1605,13 @@ function EmptyState({ theme, darkMode, reachable, selectedModel, profiles = [], 
     // "Safe" centring: centred while it fits, top-aligned once the profile cards make it taller than the list, so
     // its top stays within scroll's reach on a phone.
     <div className="min-h-full flex flex-col items-center justify-center-safe text-center gap-4 px-6">
-      <div
-        className={`w-20 h-20 shrink-0 ${theme.bgTertiary} rounded-2xl flex items-center justify-center ${theme.textMuted} border-2 border-dashed ${theme.border}`}
-      >
-        <MessageSquare size={36} />
-      </div>
+      <SoundBook className="w-20 shrink-0 text-blue-500" />
       <div>
-        <p className={`${theme.textSecondary} font-semibold mb-2 text-lg`}>
+        <p className="reader-title mb-3">
           Chat with a model
         </p>
         <p className={`text-sm ${theme.textMuted} max-w-md`}>
-          Talk to a model and have its replies read aloud through Kokoro.
+          Type a question or use the microphone. You can listen to replies.
         </p>
       </div>
       {onPickProfile && <ProfileCards theme={theme} profiles={profiles} profileId={profileId} onPick={onPickProfile} />}
