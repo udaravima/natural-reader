@@ -1454,6 +1454,7 @@ export default function App() {
             fileInputRef={fileInputRef}
             recentBooks={recentBooks}
             openFromLibrary={openFromLibrary}
+            onOpenLibraryDoc={handleOpenLibraryDoc}
             removeFromLibrary={removeFromLibrary}
             markdownPageData={markdownPageData}
             onAskAboutPage={handleAskAboutPage}

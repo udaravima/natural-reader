@@ -6,15 +6,15 @@ import {
 import { useMenuDismiss } from '../hooks/useMenuDismiss';
 
 /**
- * Overflow menu for the Header — visible at any viewport narrower than `lg`
- * (1024 px), i.e. phones AND tablets / squeezed-down desktop windows.
+ * Overflow menu for the Header — visible at any viewport narrower than `xl`
+ * (1280 px), i.e. phones AND tablets / squeezed-down desktop windows.
  *
  * The Header has ~10 buttons on full desktop. The secondary ones are gated
- * with `hidden lg:*` so they don't crowd a narrow layout — without this
+ * with `hidden xl:*` so they don't crowd a narrow layout — without this
  * menu they'd just vanish, leaving the user with no way to toggle dark
  * mode, change TTS backend, download audio, see shortcuts, etc. This
- * component (`lg:hidden`) surfaces all of those actions in a small
- * dropdown. At `lg` and wider the dropdown is hidden because the inline
+ * component (`xl:hidden`) surfaces all of those actions in a small
+ * dropdown. At `xl` and wider the dropdown is hidden because the inline
  * buttons handle everything.
  *
  * Each `actions` entry is `{ key, label, icon: Icon, onClick, disabled?,
@@ -117,7 +117,7 @@ export default function HeaderOverflowMenu({
     if (actions.length === 0) return null;
 
     return (
-        <div ref={wrapRef} data-own-keys className="relative lg:hidden">
+        <div ref={wrapRef} data-own-keys className="relative xl:hidden">
             <button
                 ref={openerRef}
                 onClick={() => setOpen(v => !v)}
@@ -131,7 +131,7 @@ export default function HeaderOverflowMenu({
             {open && (
                 <div
                     role="menu"
-                    className={`absolute right-0 mt-2 w-64 max-h-[70dvh] overflow-y-auto rounded-xl shadow-2xl border ${theme.border} ${theme.bgSecondary} z-40`}
+                    className={`max-sm:fixed max-sm:right-2 max-sm:top-11 sm:absolute sm:right-0 mt-2 w-64 max-h-[70dvh] overflow-y-auto rounded-xl shadow-2xl border ${theme.border} ${theme.bgSecondary} z-40`}
                 >
                     {actions.map(({ key, label, sublabel, Icon, onClick, disabled, tone }) => (
                         <button

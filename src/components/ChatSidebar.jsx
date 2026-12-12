@@ -1,3 +1,4 @@
+import FilterList from './FilterList';
 import SidebarFrame from './SidebarFrame';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -131,7 +132,8 @@ export default function ChatSidebar({
                             {sessions.length === 0 ? (
                                 <p className={`text-xs ${theme.textMuted} italic`}>No saved sessions yet.</p>
                             ) : (
-                                sessions.map((s) => {
+                                <FilterList items={sessions} label="Find a chat" theme={theme}>
+                                {matches => matches.map((s) => {
                                     const isActive = s.id === activeSessionId;
                                     const isRenaming = renamingId === s.id;
                                     return (
@@ -239,7 +241,8 @@ export default function ChatSidebar({
                                             )}
                                         </div>
                                     );
-                                })
+                                })}
+                                </FilterList>
                             )}
                         </div>
                 </Section>
