@@ -10,6 +10,12 @@ Natural Reader is a Chrome extension that reads selected text or entire web page
 4. Navigate to the `extension/` directory in this repo and select it
 5. The extension will appear in your extensions list; pin it to the toolbar for easy access
 
+### Updating to 0.3.0
+
+Replace the files in the existing unpacked extension folder, then choose **Reload** on `chrome://extensions`. Refresh open tabs before starting another read. Keeping the same folder preserves the extension ID and settings. No new permissions are required.
+
+The player follows the system theme. Pause works while a part loads and during playback. Voice and speed changes apply from the next part. Completed audio is released as you go.
+
 ## Requirement: a Natural Reader server
 
 The extension needs a running Natural Reader server. For one on this machine:
@@ -45,8 +51,7 @@ toolbar turns red with *"not signed in"*. To connect:
    email.
 
 The token is kept in `chrome.storage.local` on this computer only (not Chrome
-sync), and only the extension's service worker sends it. Web pages never see
-it. Revoke it in **Settings → Access tokens** to cut the extension off. A
+sync), and is tied to the configured server URL. On upgrade the extension binds an existing token to the current address. Changing servers requires a token for the new address. Set the URL before pasting the token. The popup and settings check the connection, and the service worker requests speech. Web pages never see the token. Revoke it in **Settings → Access tokens** to cut the extension off. A
 single-user server (`AUTH_ENABLED=false`) needs no token.
 
 **A server that isn't on `localhost`** (e.g. `https://reader.example.com`):
@@ -57,7 +62,7 @@ whether the extension may reach that site; allow it, or every read fails with
 ## Usage
 
 - **Read Selection:** Select text → right-click → **"Read selection aloud"** (toolbar pops up with playback controls; the selection is read as it is, in chunks like a page)
-- **Read Whole Page:** Right-click on the page → **"Read whole page aloud"** (text is chunked automatically; a toolbar shows the progress, e.g., "chunk 3 / 10")
+- **Read Whole Page:** Right-click on the page → **"Read whole page aloud"** (text is chunked automatically; a toolbar shows the progress, e.g., "Reading · 3/10")
   - The first chunk is about 100 characters (at most 400), so speech starts within a few seconds. Each later chunk holds up to twice the characters of the one before it (at most 3,000) and renders while that one plays. Kokoro renders about 5× faster than speech plays, at any speed, so there's no gap. The exception is a single sentence much longer than the one before it, which can still leave a short silence.
   - A highlighted code block is announced ("A code block, 12 lines.") and a Mermaid diagram as "A diagram.", instead of being read. A plain `<pre>` with no code markup, such as a man page or an RFC, is read as prose. A data table (one with header cells) is read as its column names, then one row at a time, skipping hidden rows. List items and headings are read separately. Toolbar buttons ("Copy"), hidden text, icons and scripts are skipped. FAQ or accordion buttons in headings are read. A closed `<details>` is read as its summary only.
 - **Playback Controls:** Play/Pause, Stop, and seek bar in the toolbar
@@ -116,7 +121,7 @@ still fail on:
 - [ ] Whole page → chunked queue; "chunk N / M"; starts after first chunk.
 - [ ] On github.com (strict CSP), both reads play audio, not a silent "reading".
 - [ ] Play/Pause, Stop, seek, drag, close all work.
-- [ ] Voice/speed change mid-read applies to a later chunk (not the one already being fetched).
+- [ ] Voice/speed change mid-read applies to the next part.
 - [ ] Backend down → toolbar shows error (red), popup dot red, no hang.
 - [ ] Empty selection/page → "nothing to read" notice.
 - [ ] Options: change voice/speed/URL persists; Test connection ✓ / ✗.

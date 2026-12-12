@@ -23,7 +23,7 @@ async function errorMessage(res) {
     try { detail = (await res.json())?.detail ?? null; } catch { /* body not JSON */ }
     if (res.status === 401) {
         return 'not signed in: add an access token in the extension settings '
-            + '(create one in Natural Reader under Settings → Account)';
+            + '(create one in Natural Reader under Settings → Access tokens)';
     }
     if (detail && typeof detail === 'object') {
         if (detail.error === 'missing_capability') {
@@ -78,7 +78,8 @@ export async function checkConnection({ baseUrl, token, fetchImpl = globalThis.f
     if (res.status === 401) return { ok: false, reason: token ? 'bad_token' : 'no_token' };
     if (res.status === 403) return { ok: false, reason: 'account_inactive' };
     if (!res.ok) return { ok: false, reason: 'unreachable' };
-    const me = await res.json();
+    const me = await res.json().catch(() => null);
+    if (!me || typeof me !== 'object') return { ok: false, reason: 'unreachable' };
     // read_aloud is the server's own answer (2.3+), and the only right one for a
     // token scoped to read-aloud, which carries no reader capability of its own.
     const canRead = typeof me.read_aloud === 'boolean'

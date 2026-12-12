@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULTS, getSettings, setSettings, getToken, setToken, originPattern } from './settings.js';
+import { DEFAULTS, getSettings, setSettings, getToken, setToken, bindLegacyToken, originPattern } from './settings.js';
 import { VOICES, DEFAULT_VOICE } from './voices.js';
 
 function fakeStorage(initial = {}) {
@@ -33,14 +33,22 @@ describe('settings', () => {
 
 describe('access token', () => {
     it('is empty until set', async () => {
-        expect(await getToken(fakeStorage())).toBe('');
+        expect(await getToken('https://reader', fakeStorage())).toBe('');
     });
     it('is stored trimmed, and an empty value removes it', async () => {
         const s = fakeStorage();
-        await setToken('  nrp_abc \n', s);
-        expect(await getToken(s)).toBe('nrp_abc');
-        await setToken('   ', s);
-        expect(await getToken(s)).toBe('');
+        await setToken('  nrp_abc \n', 'https://reader', s);
+        expect(await getToken('https://reader', s)).toBe('nrp_abc');
+        await setToken('   ', 'https://reader', s);
+        expect(await getToken('https://reader', s)).toBe('');
+    });
+    it('binds an existing token once and never follows a synced server change', async () => {
+        const s = fakeStorage({ token: 'old' });
+        await bindLegacyToken('https://reader', s);
+        await bindLegacyToken('https://other', s);
+        expect(await getToken('https://reader', s)).toBe('old');
+        expect(await getToken('https://other', s)).toBe('');
+        expect(await getToken('https://reader:8080', s)).toBe('');
     });
     it('is not part of the synced settings', async () => {
         const s = fakeStorage({ token: 'nrp_abc' });
@@ -60,7 +68,11 @@ describe('originPattern', () => {
 });
 
 describe('voices', () => {
-    it('has 27 well-formed entries', () => {
+    it('matches the Reader voice catalog', async () => {
+        const { KOKORO_VOICES } = await import('../../src/constants.js');
+        expect(KOKORO_VOICES).toMatchObject(VOICES);
+    });
+    it('has 50 well-formed entries', () => {
         expect(VOICES).toHaveLength(50);
         for (const v of VOICES) {
             expect(typeof v.id).toBe('string');
