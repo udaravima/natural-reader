@@ -1,6 +1,7 @@
 # v2.17.1 — Library shortcuts and shared model settings
 
-Open a saved document directly from Reader home with **From Library**.
+Choose **From Library** on Reader home, then a project and a file.
+Personal uploads and shared files have their own folder.
 Search appears when a list has more than eight filenames, chat titles or PDF
 chapter titles. Navigation and account controls stay in place across views.
 Browser tabs, home screen icons and the Keycloak login page now share the book icon.

@@ -904,8 +904,8 @@ file, upload the original file again.
 | Filter one project by name, tag or description | **Library → Projects** → select a project → **Documents** |
 | Ask AI about content across files | Open the project and choose [Ask about this project](#asking-a-whole-project) |
 
-**From Library** works even when **Recently opened** is empty. It loads the
-list when you press the button. With more than eight documents, use **Find a
+**From Library** works even when **Recently opened** is empty. Choose a project first, then a file. Use **Projects** to switch folders.
+**My uploads and shared files** contains personal entries, including shares. With more than eight documents, use **Find a
 document** to narrow the list by filename. Choose a result to open it directly
 in Reader. Opening a server file saves a local copy for this account on this
 device. Removing that local copy leaves the server file in place.

@@ -8,7 +8,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Open a saved server document directly from Reader home with **From Library**.
+- Choose a project and then a document from **From Library** on Reader home.
 - Search by filename, chat title or PDF chapter title in lists with more than eight entries.
 
 ### Changed
