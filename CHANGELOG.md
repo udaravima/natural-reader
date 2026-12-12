@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-12
+
 ### Changed
 
 - Redesigned the reader, chat, library, onboarding and admin console for desktop and narrow screens.

@@ -4,7 +4,18 @@
 
 ---
 
-## 2026-12-08 — v2.16.0: adaptive profiles, cloud privacy guards, and step timings (START HERE)
+## 2026-12-12 — v2.17.0 redesign (START HERE)
+
+See [release notes](docs/Release_notes/RELEASE_NOTES_v2.17.0.md) for the
+reader, Chat Read Aloud, library, onboarding and Keycloak changes.
+Existing realms need explicit login and account theme selection after
+the theme directory is installed. No server runtime changes.
+
+Local checks passed with 2,744 frontend tests and 4,612 backend tests
+(17 skipped and 2 deselected). Chromium verified in-place chat pause and
+resume at 360 and 1280 CSS pixels with a Kokoro audio clip.
+
+## 2026-12-08 — v2.16.0: adaptive profiles, cloud privacy guards, and step timings
 
 **State.** v2.16.0 is released: release commit on `development`, merged into `master`, annotated tag `v2.16.0`, GitHub release "v2.16.0 — Adaptive profiles, cloud privacy guards, and step timings". Notes: `docs/Release_notes/RELEASE_NOTES_v2.16.0.md`. New since v2.15.0:
 
