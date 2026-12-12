@@ -21,3 +21,17 @@ describe('ProjectsTab', () => {
     expect(screen.getByText('No projects yet. Create one with New project.')).toBeTruthy();
   });
 });
+
+it('finds a project by description and clears a missing match', () => {
+  render(<ProjectsTab theme={theme} projects={[
+    { id: 'one', name: 'Reports', description: 'Summer survey', member_count: 1, doc_count: 1 },
+    { id: 'two', name: 'Recipes', member_count: 1, doc_count: 2 },
+  ]} />);
+  const search = screen.getByLabelText('Search projects');
+  fireEvent.change(search, { target: { value: 'SUMMER' } });
+  expect(screen.getByText('Reports')).toBeVisible();
+  expect(screen.queryByText('Recipes')).toBeNull();
+  fireEvent.change(search, { target: { value: 'winter' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(screen.getByText('Recipes')).toBeVisible();
+});

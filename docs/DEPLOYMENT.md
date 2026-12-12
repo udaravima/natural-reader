@@ -135,6 +135,39 @@ the compose Keycloak. `auto` means yes when `OIDC_ISSUER` is
 configures the compose Keycloak. A live site fronting it as
 `https://auth.example.com` therefore still gets it. Use `false` for an external IdP.
 
+#### Natural Reader sign-in and account theme
+
+Compose mounts `deploy/themes/natural-reader` read-only at
+`/opt/keycloak/themes/natural-reader`. For an external Keycloak, install the
+same directory under `themes/` on each instance. The theme inherits the
+Keycloak 26.8 login and account templates and follows the system color scheme.
+It leaves admin pages and email templates alone. The realm display name is
+independent of the app's branding settings.
+
+Fresh imports of the bundled realm select both themes automatically. The
+seeded demo user gets the account client's `view-profile` and `manage-account`
+roles for self-service. Never use the demo credentials in production.
+
+**Existing installations** skip realm import at startup. Keep the realm and
+its users in place.
+
+1. Back up PostgreSQL, record both current theme selections and keep a
+   separate admin session open. Confirm the same project, environment and
+   persistent database will be used.
+2. Recreate the Keycloak service with the updated Compose mount during a
+   maintenance window. Rebuilding only the app leaves the old mount in place.
+3. In the **natural-reader** realm, open **Realm settings → Themes**. Choose
+   **natural-reader** for both **Login theme** and **Account theme**, then save.
+4. In a private window, sign in, open account settings, check the mobile menu
+   and sign out. Check password recovery and registration only where enabled.
+   If a legacy demo account returns 401, review its account client roles.
+   Existing role assignments stay unchanged.
+
+**Rollback** by restoring both saved theme selections before removing the
+mount. For an application rollback, rebuild the previous release with its
+matching frontend and backend, keeping the same environment and volumes.
+See the [Keycloak theme guide](https://www.keycloak.org/ui-customization/themes).
+
 ### Docling
 
 `DOCLING_ENABLED` in `.env` also selects the image variant: `start` and `rebuild`

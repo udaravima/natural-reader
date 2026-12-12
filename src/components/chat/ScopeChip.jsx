@@ -117,7 +117,7 @@ export default function ScopeChip({
             {p.name}
         </Item>
     );
-    const accent = scope.kind === 'project' ? 'text-blue-500' : scope.kind === 'document' ? 'text-purple-500' : theme.textMuted;
+    const accent = ['project', 'document'].includes(scope.kind) ? 'text-blue-500' : theme.textMuted;
     const Icon = scope.kind === 'project' ? Folder : scope.kind === 'document' ? FileText : FileX;
     const oldVersion = openDocVersion != null ? ` · v${openDocVersion} (old version)` : '';
 

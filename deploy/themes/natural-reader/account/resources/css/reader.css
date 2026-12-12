@@ -1,0 +1,29 @@
+/* Keep the account console's native routing, sessions and credential controls. */
+body .pf-v5-c-page {
+  --pf-v5-global--primary-color--100: #007368;
+  --pf-v5-global--primary-color--200: #005d55;
+  --pf-v5-global--link--Color: #006c61;
+  --pf-v5-global--link--Color--hover: #005d55;
+  font-family: system-ui, sans-serif;
+}
+.pf-v5-theme-dark body .pf-v5-c-page {
+  --pf-v5-global--link--Color: #77d9c7;
+  --pf-v5-global--link--Color--hover: #abe8da;
+}
+body .pf-v5-c-masthead { background: #13232e; }
+body .pf-v5-c-masthead .pf-v5-c-brand { height: 2.4rem; }
+body .pf-v5-c-page__main h1 { font: 500 clamp(1.7rem, 4vw, 2.3rem)/1.2 Georgia, serif; }
+body .pf-v5-c-page .pf-v5-c-button { border-radius: .65rem; }
+body .pf-v5-c-page .pf-v5-c-button.pf-m-primary { background: #007368; color: white; }
+body .pf-v5-c-page .pf-v5-c-button.pf-m-primary:hover { background: #005d55; }
+@media (max-width: 767px) {
+  body .pf-v5-c-page :is(button, select, input:not([type=checkbox],[type=radio],[type=hidden])) { min-height: 44px; }
+  body .pf-v5-c-page :is(input, select) { font-size: 1rem; }
+}
+body .pf-v5-c-masthead .pf-v5-c-toolbar { background: transparent; }
+@media (max-width: 767px) {
+  body .pf-v5-c-masthead { display: flex; align-items: center; padding-inline: .75rem; gap: .5rem; }
+  body .pf-v5-c-masthead__content { flex: 1; min-width: 0; margin: 0; }
+  body .pf-v5-c-page .pf-v5-c-button { min-width: 44px; }
+  body .pf-v5-c-masthead .pf-v5-c-menu-toggle { min-width: 44px; }
+}

@@ -32,14 +32,14 @@ const openView = (viewMode) => (['chat', 'library', 'admin'].includes(viewMode) 
 export default function ViewSwitcher({ theme, viewMode, setViewMode, isAdmin, canReader = true, canChat = true, className = 'flex' }) {
     const open = openView(viewMode);
     const btn = (active) =>
-        `px-2.5 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition-colors ${
+        `px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
             active ? 'bg-blue-600 text-white shadow' : `${theme.textSecondary} hover:text-blue-500`
         }`;
     return (
         <div className={`${className} p-1 rounded-xl border ${theme.border} ${theme.bgTertiary}`}>
             {viewsFor({ isAdmin, canReader, canChat }).map(({ id, label, title, Icon }) => (
-                <button key={id} onClick={() => setViewMode(id)} className={btn(open === id)} title={title}>
-                    <Icon size={12} />
+                <button key={id} aria-pressed={open === id} onClick={() => setViewMode(id)} className={btn(open === id)} title={title}>
+                    <Icon size={15} />
                     <span className="hidden sm:inline">{label}</span>
                 </button>
             ))}
@@ -69,14 +69,15 @@ export function ViewMenu({ theme, viewMode, setViewMode, isAdmin, canReader = tr
                 aria-label={`View: ${current.label}`}
                 className={`flex items-center justify-center gap-0.5 p-2.5 rounded-xl ${theme.bgTertiary} ${theme.hover} transition-all text-blue-500`}
             >
-                <CurrentIcon size={20} aria-hidden="true" />
+                <CurrentIcon size={18} aria-hidden="true" />
+                <span className="sm:hidden mx-1 text-sm font-semibold">{current.label}</span>
                 <ChevronDown size={12} aria-hidden="true" className={theme.textSecondary} />
             </button>
             {menuOpen && (
                 // Opens to the right of the button: on a phone the button sits about 160 px from the left edge, and a
                 // menu 192 px wide anchored on its right would run off the screen.
                 <div role="menu" aria-label="Views"
-                    className={`absolute left-0 mt-2 w-48 rounded-xl shadow-2xl border ${theme.border} ${theme.bgSecondary} overflow-hidden z-40`}>
+                    className={`absolute left-0 max-sm:fixed max-sm:left-2 max-sm:top-11 mt-2 w-48 rounded-xl shadow-2xl border ${theme.border} ${theme.bgSecondary} overflow-hidden z-40`}>
                     {views.map(({ id, label, Icon }) => (
                         <button
                             key={id}

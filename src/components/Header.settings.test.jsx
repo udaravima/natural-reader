@@ -30,12 +30,22 @@ describe('Header — notifications', () => {
     expect(bell.compareDocumentPosition(gear) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('below 360 px the reader drops the Settings gear (the profile menu has Settings), so the bell fits a 320 px phone', () => {
-    const { unmount } = render(<Header {...baseProps({ viewMode: 'reader', notifications: { count: 0, action: 0, refresh: vi.fn() } })} />);
-    expect(screen.getByRole('button', { name: /^settings$/i }).className).toContain('max-[359px]:hidden');
-    unmount();
-    render(<Header {...baseProps({ viewMode: 'chat', notifications: { count: 0, action: 0, refresh: vi.fn() } })} />);
-    expect(screen.getByRole('button', { name: /^settings$/i }).className).not.toContain('max-[359px]:hidden');
+  it.each(['reader', 'chat'])('keeps Settings in Account on phones in %s', viewMode => {
+    const onOpenSettings = vi.fn();
+    render(<Header {...baseProps({ viewMode, onOpenSettings })} />);
+    expect(screen.getByTitle('Settings')).toHaveClass('hidden', 'md:block');
+    fireEvent.click(screen.getByTitle('Account'));
+    fireEvent.click(screen.getByText('Settings'));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+
+  it('opens the file picker from More on phones', () => {
+    const fileInputRef = { current: null };
+    render(<Header {...baseProps({ fileInputRef })} />);
+    const click = vi.spyOn(fileInputRef.current, 'click').mockImplementation(() => {});
+    fireEvent.click(screen.getByTitle('More actions'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open file' }));
+    expect(click).toHaveBeenCalledOnce();
   });
 
   it('shows no bell without notifications (nobody signed in)', () => {

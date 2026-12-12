@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { MousePointer2, Loader2, Square, MessageSquare } from 'lucide-react';
 
 const NEEDS_IN_CHAT = "ReadSelectionButton needs inChat={true or false}: without it the button floats over the Chat view's Send button.";
 
 export default function ReadSelectionButton({
     hasDocument,
+    selectionOnly = false,
     isReadingSelection,
     darkMode,
     onReadSelection,
@@ -27,6 +28,17 @@ export default function ReadSelectionButton({
     // blank page for the person using the app.
     inChat,
 }) {
+    const [selected, setSelected] = useState(false);
+    useEffect(() => {
+        if (!selectionOnly) return;
+        const update = () => {
+            const selection = window.getSelection();
+            setSelected(Boolean(selection?.anchorNode?.parentElement?.closest('main') && selection.toString().trim()));
+        };
+        update();
+        document.addEventListener('selectionchange', update);
+        return () => document.removeEventListener('selectionchange', update);
+    }, [selectionOnly, hasDocument]);
     const missing = typeof inChat !== 'boolean';
     // Once per mount, not per render: the app re-renders this constantly.
     useEffect(() => {
@@ -60,14 +72,14 @@ export default function ReadSelectionButton({
         );
     }
 
-    if (chat) return null;
+    if (chat || (selectionOnly && !selected)) return null;
 
     // Read Selection (TTS) + optional Ask AI (chat) — paired floating actions.
     return (
-        <div className={`fixed bottom-24 md:bottom-6 ${right} z-[150] flex items-center gap-2`}>
+        <div className={`fixed bottom-32 md:bottom-6 ${right} z-[150] flex items-center gap-2`}>
             <button
                 onClick={onReadSelection}
-                className={`px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 transition-all hover:scale-105 ${darkMode ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white' : 'bg-gradient-to-r from-blue-500 to-cyan-500 text-white'}`}
+                className={`px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 transition-colors hover:underline bg-blue-600 text-white`}
                 title="Select text and click to read it aloud"
             >
                 <MousePointer2 size={18} />
@@ -76,7 +88,7 @@ export default function ReadSelectionButton({
             {onAskAboutSelection && (
                 <button
                     onClick={onAskAboutSelection}
-                    className={`px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 transition-all hover:scale-105 ${darkMode ? 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white' : 'bg-gradient-to-r from-purple-500 to-fuchsia-500 text-white'}`}
+                    className={`px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 transition-colors hover:underline bg-slate-800 text-white border border-slate-400`}
                     title="Select text and click to ask the model about it"
                 >
                     <MessageSquare size={18} />
