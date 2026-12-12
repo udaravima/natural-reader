@@ -59,7 +59,7 @@ class _RememberAboutUser:
         where = str(args.get("scope") or "global").strip().lower()
         scope_kind, scope_id = "global", ""
         if where == "current":
-            if getattr(ctx, "project", None) is not None:
+            if getattr(ctx, "project", None) is not None and ctx.project.project_id is not None:
                 scope_kind, scope_id = "project", str(ctx.project.project_id)
             elif getattr(ctx, "profile_id", None):
                 scope_kind, scope_id = "profile", str(ctx.profile_id)

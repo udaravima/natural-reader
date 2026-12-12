@@ -619,6 +619,7 @@ export function useChatEngine({
             // the chat's scope, null clears it (C2.1 spec §5.1).
             context: {
                 doc_id: (from.project || from.docEnabled) ? (currentDocId || null) : null,
+                ...(from.library ? { library: true } : {}),
                 project_id: from.project ? from.project.id : null,
                 timezone: browserTimezone(),
                 profile_id: askedProfileRef.current,

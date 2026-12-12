@@ -152,6 +152,9 @@ def _project_line(project: ProjectScope) -> str:
     n = len(project.docs)
     listed = "its 1 document is" if n == 1 else f"its {n} documents are"
     line = f'The user is asking about the project "{display_name(project.name)}": {listed} listed in <{PROJECT_TAG}> below.'
+    if project.project_id is None:
+        line = (f"The user is asking about their library ({n} documents). "
+                f"<{PROJECT_TAG}> below lists library files. Search covers all indexed library files.")
     open_doc = next((d for d in project.docs if d.open_in_reader), None)
     if open_doc is not None:
         # The scope's name as it is, already inert (ScopeDoc): the one the map shows and the scope note saves.

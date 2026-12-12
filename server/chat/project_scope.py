@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..auth.authz import visible_projects_params, visible_projects_where
+from ..auth.authz import (listed_docs_params, listed_docs_where, visible_projects_params,
+                          visible_projects_where)
 from ..services import doc_pipeline, doc_versions, embedding_state
 from ..services.doc_search import ReadableDoc
 from .prompt import NAME_CAP, display_name
@@ -35,7 +36,7 @@ class ScopeDoc:
 
 @dataclass(frozen=True)
 class ProjectScope:
-    project_id: str
+    project_id: str | None  # None for a library-wide turn, never a synthetic project id
     name: str             # the project's own name, as stored (make it inert before showing it)
     docs: tuple[ScopeDoc, ...]
 
@@ -90,6 +91,28 @@ async def load_project_scope(conn, user_id: str, project_id: str, *,
         "SELECT doc_id, state, page_count, embedding_profile, embedding_model FROM documents "
         "WHERE doc_id = ANY(%s)", ([d["doc_id"] for d in listed],))
     content = {r[0]: r for r in await cur.fetchall()}
+    return await _build_scope(conn, str(project_id), row[0], listed, content, open_doc_id)
+
+
+async def load_library_scope(conn, user_id: str, *, open_doc_id: str | None) -> ProjectScope:
+    """Use Library → Documents visibility and naming on every turn. A project
+    membership grants only its current versions here. A verified personal
+    copy still counts even when the same bytes are historical in a project.
+    The open file can mark a matching row but cannot add one.
+    """
+    cur = await conn.execute(
+        "SELECT d.doc_id, d.state, d.page_count, d.embedding_profile, d.embedding_model, "
+        f"{doc_versions.display_name_sql('d', '_mine')} "
+        "FROM documents d LEFT JOIN library_entries _mine ON _mine.doc_id = d.doc_id "
+        "AND _mine.user_id = %s AND _mine.verified "
+        f"WHERE {listed_docs_where('d')} ORDER BY d.doc_id",
+        [*doc_versions.display_name_params(user_id), user_id, *listed_docs_params(user_id)])
+    rows = await cur.fetchall()
+    listed = [{"doc_id": r[0], "name": r[5]} for r in rows]
+    return await _build_scope(conn, None, "My library", listed, {r[0]: r[:5] for r in rows}, open_doc_id)
+
+
+async def _build_scope(conn, project_id, scope_name, listed, content, open_doc_id) -> ProjectScope:
     names = unique_names([display_name(d["name"]) for d in listed])
     embedder = await embedding_state.current(conn)   # once for the scope, not per document
     docs = []
@@ -100,4 +123,4 @@ async def load_project_scope(conn, user_id: str, project_id: str, *,
         doc = await doc_pipeline.ensure_current(
             conn, ReadableDoc(d["doc_id"], d["name"], state, page_count, profile, model), embedder)
         docs.append(ScopeDoc(ref, doc, name, d["doc_id"] == open_doc_id, d.get("description") or ""))
-    return ProjectScope(str(project_id), row[0], tuple(docs))
+    return ProjectScope(project_id, scope_name, tuple(docs))

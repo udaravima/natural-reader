@@ -4,7 +4,13 @@
 
 ---
 
-## 2026-12-12 — v2.17.1 (START HERE)
+## Unreleased project workflows
+
+The project controls require migration 038. Existing data is retained. Snapshots record a manifest and never pin files. Review the [project controls](docs/LIBRARY.md#current-capabilities-and-limits) before deployment.
+
+## 2026-12-12 — v2.17.1
+
+[Stable release](https://github.com/udaravima/natural-reader/releases/tag/v2.17.1) at `10f6602` includes project-first file selection. The Samsung A12 ran a Talk turn with prerecorded input and test responses. Physical microphone capture and live inference remain unverified.
 
 Commit `582c297` adds the Reader home Library picker, long-list search,
 stable header positions and updated icons. This release also moves model settings to the server. See the [upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.17.1.md).

@@ -12,6 +12,7 @@ from psycopg import errors as pg_errors
 from server.auth import deps
 from server.http_errors import install_handlers
 from server.routers import project_documents as pd_router
+from server.routers import project_history
 from server.routers import projects as projects_router
 from server.services import doc_versions
 from server.tests import seed
@@ -32,6 +33,7 @@ def _client(db_conn, principal):
     app.dependency_overrides[deps.get_current_user] = lambda: principal
     app.include_router(projects_router.router)
     app.include_router(pd_router.router)
+    app.include_router(project_history.router)
     return httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://t")
 
 
@@ -116,3 +118,57 @@ async def test_note_length_is_the_services_rule_not_pydantics(db_conn, proj):
                          json={"doc_id": C2, "note": "n" * 501})
     assert r.status_code == 422
     assert r.json()["detail"]["error"] == "note_too_long"
+
+
+async def test_project_history_controls(db_conn, proj):
+    alice, pid, x = proj
+    bob = await member(db_conn, "review-bob", caps=("reader",))
+    base = f"/v1/projects/{pid}/history"
+    add = f"/v1/projects/{pid}/documents/{x}/versions/from-library"
+    async with _client(db_conn, alice) as a, _client(db_conn, bob) as b:
+        assert (await b.get(base)).status_code in (403, 404)
+        await seed.add_member(db_conn, pid, bob.user_id)
+        await db_conn.execute("INSERT INTO library_entries(user_id,doc_id,added_via,verified) VALUES (%s,%s,'upload',true)", (bob.user_id, C2))
+        name = {"name": "renamed.pdf", "version": 1}
+        assert (await b.patch(f"{base}/{x}/name", json=name)).status_code == 403
+        assert (await a.patch(f"{base}/{x}/name", json=name)).status_code == 204
+        sid = (await a.post(base+"/snapshots", json={"name": "first"})).json()["id"]
+        policy = {"review_required": True, "max_versions": 1, "max_bytes": None}
+        assert (await a.put(base+"/policy", json=policy)).status_code == 204
+        assert (await b.post(add, json={"doc_id": C2})).status_code == 409
+        rid = (await b.post(f"{base}/{x}/reviews", json={"doc_id": C2})).json()["id"]
+        assert (await b.get(base)).json()["reviews"][0]["mine"]
+        review = base+"/reviews/"+rid
+        assert (await b.post(review, json={"approve": True})).status_code == 403
+        assert "version_limit" in (await a.post(review, json={"approve": True})).text
+        await a.put(base+"/policy", json=dict(policy, max_versions=None, max_bytes=1))
+        assert "storage_limit" in (await a.post(review, json={"approve": True})).text
+        await a.put(base+"/policy", json=dict(policy, max_versions=None))
+        for doc, text in [(C1, "old"), (C2, "new")]:
+            await db_conn.execute("INSERT INTO doc_chunks(doc_id,ord,page,chunk_type,text,text_hash,embedding_model) "
+                                  "VALUES (%s,0,1,'page',%s,%s,'m')", (doc, text, doc))
+        diff = (await a.get(review+"/changes")).json()
+        assert "+new" in diff["lines"]
+        assert (await a.post(review, json={"approve": True})).status_code == 204
+        assert (await b.get(f"{base}/{x}/compare?before=1&after=2")).json() == diff
+        assert (await a.patch(f"{base}/{x}/name", json=name)).status_code == 409
+        assert (await b.get(base+"/snapshots/"+sid)).json()[0]["name"] == "renamed.pdf"
+        assert (await a.delete(base+"/snapshots/"+sid)).status_code == 204
+
+
+async def test_proposal_requires_another_reviewer_and_matching_base(db_conn, proj):
+    alice, pid, x = proj
+    bob = await member(db_conn, "review-maintainer", caps=("reader",))
+    await seed.add_member(db_conn, pid, bob.user_id, role="maintainer")
+    base = f"/v1/projects/{pid}/history"
+    async with _client(db_conn, alice) as a, _client(db_conn, bob) as b:
+        rid = (await a.post(f"{base}/{x}/reviews", json={"doc_id": C2})).json()["id"]
+        review = base+"/reviews/"+rid
+        assert "self_review" in (await a.post(review, json={"approve": True})).text
+        assert (await a.post(f"/v1/projects/{pid}/documents/{x}/versions/from-library",
+                             json={"doc_id": C3})).status_code == 201
+        assert (await b.get(base)).json()["reviews"][0]["stale"]
+        assert (await b.get(review+"/changes")).status_code == 409
+        assert "stale_version" in (await b.post(review, json={"approve": True})).text
+        assert (await a.post(review, json={"approve": False})).status_code == 204
+        assert (await b.get(base)).json()["reviews"] == []
