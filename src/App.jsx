@@ -1256,8 +1256,8 @@ export default function App() {
       />
 
       <ReadSelectionButton
-        hasDocument={hasDocument && !settingsOpen}
-        selectionOnly={effectiveIsMobile}
+        hasDocument={hasDocument && !settingsOpen && (viewMode === "reader" || isReadingSelection)}
+        selectionOnly={effectiveIsMobile || distractionFree}
         isReadingSelection={isReadingSelection}
         darkMode={darkMode}
         onReadSelection={readSelection}
@@ -1447,6 +1447,8 @@ export default function App() {
             canvasRef={canvasRef}
             textLayerRef={textLayerRef}
             pdfContainerRef={pdfContainerRef}
+            playbackSpeed={playbackSpeed}
+            onSpeed={speed => { setPlaybackSpeed(speed); clearCache(); }}
             fileInputRef={fileInputRef}
             recentBooks={recentBooks}
             openFromLibrary={openFromLibrary}
@@ -1523,6 +1525,7 @@ export default function App() {
         <MobileBottomNav
           theme={theme}
           effectiveIsMobile={effectiveIsMobile}
+          remaining={calculateEstimatedTimeRemaining(playbackSpeed)}
           hasDocument={hasDocument && !inChat && !inAdmin && !inLibrary && !inPhone}
           currentPage={currentPage} setCurrentPage={setCurrentPage}
           numPages={numPages}

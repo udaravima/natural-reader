@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef } from 'react';
+import { followNarration } from './followNarration';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { remarkCallouts } from '../utils/callouts';
@@ -159,7 +160,7 @@ export default function MarkdownPageRenderer({
     pageData,
     currentSentenceIndex,
     scale,
-    effectiveIsMobile,
+    follow = true,
 }) {
     // Fetch the code-colouring chunk once this surface is on screen (idempotent).
     useEffect(() => { loadHighlighter(); }, []);
@@ -171,17 +172,17 @@ export default function MarkdownPageRenderer({
     useEffect(() => {
         if (activeBlock < 0 || !containerRef.current) return;
         const el = containerRef.current.querySelector(`[data-block-index="${activeBlock}"]`);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, [activeBlock]);
+        if (follow) followNarration(el);
+    }, [activeBlock, follow, pageData]);
 
     const components = useMemo(() => buildComponents(darkMode, pageData), [darkMode, pageData]);
 
     if (!pageData || (pageData.blocks?.length ?? 0) === 0) {
         return (
             <div
-                className={`${darkMode ? 'bg-slate-900' : 'bg-white'} ${theme.text} px-6 md:px-12 py-8 md:py-12 leading-relaxed`}
+                className={`${darkMode ? 'bg-slate-900' : 'bg-white'} ${theme.text} reading-page`}
                 style={{
-                    width: effectiveIsMobile ? '100%' : 'min(1200px, 95vw)',
+                    width: '100%',
                     minHeight: '60vh',
                 }}
             >
@@ -195,18 +196,20 @@ export default function MarkdownPageRenderer({
     return (
         <div
             ref={containerRef}
-            className={`${darkMode ? 'bg-slate-900' : 'bg-white'} ${theme.text} px-6 md:px-12 py-8 md:py-12 leading-relaxed`}
+            className={`${darkMode ? 'bg-slate-900' : 'bg-white'} ${theme.text} reading-page`}
             style={{
                 fontSize: `${fontSize}px`,
-                width: effectiveIsMobile ? '100%' : 'min(1200px, 95vw)',
+                width: '100%',
                 minHeight: '60vh',
             }}
         >
+            <div className="reading-column">
             <ActiveBlockContext.Provider value={activeBlock}>
                 <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={[rehypeSlug]} components={components}>
                     {pageData.rawMarkdown}
                 </ReactMarkdown>
             </ActiveBlockContext.Provider>
+            </div>
         </div>
     );
 }

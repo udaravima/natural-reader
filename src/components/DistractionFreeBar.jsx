@@ -27,8 +27,8 @@ export default function DistractionFreeBar({
 }) {
     const showPlayback = !inChat && hasDocument;
     return (
-        <div className="fixed inset-x-0 bottom-3 z-50 flex justify-center pointer-events-none">
-            <div className="pointer-events-auto flex items-center gap-1 px-2 py-1.5 rounded-full bg-slate-900/80 text-white shadow-2xl backdrop-blur-md border border-white/10">
+        <div className="fixed inset-x-0 bottom-[max(.75rem,env(safe-area-inset-bottom))] z-50 flex justify-center pointer-events-none">
+            <div className="pointer-events-auto flex flex-wrap max-w-full justify-center items-center gap-1 px-2 py-1.5 rounded-full bg-slate-900/95 text-white shadow-2xl backdrop-blur-md border border-white/10">
                 {showPlayback && (
                     <>
                         <button
@@ -59,7 +59,7 @@ export default function DistractionFreeBar({
                             jump pages without leaving distraction-free mode. */}
                         <div className="flex items-center gap-1 px-2 text-xs font-bold">
                             <input
-                                type="number"
+                                aria-label="Page number" type="number"
                                 min="1"
                                 max={numPages || 1}
                                 value={currentPage}
@@ -77,12 +77,12 @@ export default function DistractionFreeBar({
                 )}
 
                 <button
-                    onClick={onExit}
-                    className="px-2.5 py-1.5 rounded-full hover:bg-white/10 transition-colors flex items-center gap-1.5 text-xs font-bold"
+                    aria-label="Exit distraction-free mode" onClick={onExit}
+                    className="px-2 md:px-2.5 py-1.5 rounded-full hover:bg-white/10 transition-colors flex items-center gap-1.5 text-xs font-bold"
                     title="Exit distraction-free mode (F)"
                 >
                     <X size={14} />
-                    <span>Exit</span>
+                    <span className="hidden sm:inline">Exit</span>
                 </button>
             </div>
         </div>

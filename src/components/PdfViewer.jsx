@@ -1,3 +1,5 @@
+import ReadingControls from './ReadingControls';
+import { usePersistedState } from '../hooks/usePersistedState';
 import { useState } from 'react';
 import {
     ChevronLeft, ChevronRight, ZoomIn, ZoomOut,
@@ -27,6 +29,7 @@ export default function PdfViewer({
     canvasRef,
     textLayerRef,
     pdfContainerRef,
+    playbackSpeed, onSpeed,
     fileInputRef,
     recentBooks,
     openFromLibrary,
@@ -63,6 +66,9 @@ export default function PdfViewer({
     canChat,
     banner = null, // in-flow notice above the toolbar (e.g. the old-version banner); shown in distraction-free too
 }) {
+    const [reading, setReading] = usePersistedState('readingStyle', {
+        face: 'book', spacing: '1.75', width: '66', follow: true,
+    });
     const [toolsOpen, setToolsOpen] = useState(false);
     const isText = fileType === 'text';
     const isMarkdown = fileType === 'markdown';
@@ -127,7 +133,7 @@ export default function PdfViewer({
             {hasDoc && !distractionFree && (
                 <div className={`flex flex-wrap items-center justify-start md:justify-between gap-2 px-2 md:px-4 py-0.5 md:py-2 ${theme.bgSecondary} border-b ${theme.border} shrink-0`}>
                     {/* LEFT: Page Navigation + Workspace Back/Forward */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1 md:gap-2">
                         <WorkspaceNav />
                         <button
                             onClick={goToPrevPage}
@@ -137,7 +143,7 @@ export default function PdfViewer({
                         >
                             <ChevronLeft size={18} />
                         </button>
-                        <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg ${theme.bgTertiary} border ${theme.border}`}>
+                        <div className={`flex items-center gap-1 px-1.5 md:px-3 py-1.5 rounded-lg ${theme.bgTertiary} border ${theme.border}`}>
                             <input
                                 aria-label="Page number"
                                 type="number"
@@ -162,6 +168,9 @@ export default function PdfViewer({
                         </button>
                     </div>
 
+                    {onSpeed && <ReadingControls theme={theme} reflow={isText || isMarkdown}
+                        style={reading} setStyle={setReading} speed={playbackSpeed} onSpeed={onSpeed}
+                        scale={scale} setScale={setScale} />}
                     <button className={`md:hidden ml-auto px-2 font-semibold rounded-lg ${theme.bgTertiary}`}
                         aria-expanded={toolsOpen} onClick={() => setToolsOpen(open => !open)}>
                         Tools
@@ -374,6 +383,10 @@ export default function PdfViewer({
             {!showingBoth && (
             <div
                 ref={pdfContainerRef}
+                data-reading-pane=""
+                data-focus-mode={distractionFree || undefined}
+                data-face={reading.face}
+                style={{ '--reading-width': reading.width + 'ch', '--reading-spacing': reading.spacing }}
                 tabIndex={0}
                 role="region"
                 aria-label={hasDoc ? 'Document pages' : 'Open a document'}
@@ -384,13 +397,15 @@ export default function PdfViewer({
                     style={{
                         height: hasDoc ? 'fit-content' : undefined,
                         maxWidth: effectiveIsMobile ? '100%' : undefined,
+                        width: isText || isMarkdown ? '100%' : undefined,
+                        maxInlineSize: isText || isMarkdown ? '68rem' : undefined,
                     }}
                 >
                     {hasDoc ? (
                         showingMdView ? (
                             mdReader
                         ) : isMarkdown ? (
-                            <MarkdownPageRenderer
+                            <MarkdownPageRenderer follow={reading.follow}
                                 theme={theme}
                                 darkMode={darkMode}
                                 pageData={markdownPageData}
@@ -399,7 +414,7 @@ export default function PdfViewer({
                                 effectiveIsMobile={effectiveIsMobile}
                             />
                         ) : isText ? (
-                            <TextPageRenderer
+                            <TextPageRenderer follow={reading.follow}
                                 theme={theme}
                                 darkMode={darkMode}
                                 sentences={textItems}

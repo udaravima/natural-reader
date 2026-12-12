@@ -8,6 +8,7 @@ export default function MobileBottomNav({
     effectiveIsMobile,
     hasDocument,
     currentPage,
+    remaining,
     numPages,
     currentSentenceIndex,
     textItems,
@@ -76,7 +77,8 @@ export default function MobileBottomNav({
 
             {/* Progress Indicator */}
             <div className={`mt-0.5 mx-4 text-center text-xs font-semibold ${theme.textMuted}`}>
-                Page {currentPage}/{numPages} {currentSentenceIndex >= 0 && `· Sentence ${currentSentenceIndex + 1}/${textItems.length}`}
+                Page {currentPage}/{numPages} {currentSentenceIndex >= 0 && `· ${currentSentenceIndex + 1}/${textItems.length} sentences`}
+                {remaining && <span> · {remaining} left on page</span>}
             </div>
         </nav>
     );
