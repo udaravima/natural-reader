@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.17.1] - 2026-12-12
+
+### Added
+
+- Choose a project and then a document from **From Library** on Reader home.
+- Search by filename, chat title or PDF chapter title in lists with more than eight entries.
+
+### Changed
+
+- Moved chat inference settings to the server. Personal context, keep-alive, thinking and reply-length overrides are ignored. [Upgrade guidance for shared models](docs/DEPLOYMENT.md#context-sizes-windows-and-the-models-section).
+- Let the helper reuse a running self-hosted Ollama context within the server limit when no size is configured.
+- Kept navigation, notifications and account controls in consistent positions when changing views. Reader actions move into **More actions** below 1280 px.
+- Updated the browser, Apple touch and Keycloak sign-in icons to the sound-wave book design.
+
 ## [2.17.0] - 2026-12-12
 
 ### Changed

@@ -62,6 +62,21 @@ async def _one(conn, sql, params=()):
 SPOKEN = {**BODY, "context": {"timezone": "UTC", "spoken": True}}
 
 
+@pytest.mark.parametrize("spoken,expected", [(False, "low"), (True, "off")])
+async def test_legacy_turn_settings_cannot_override_server_policy(db_conn, app, monkeypatch, spoken, expected):
+    from server.services import user_defaults
+    from server.llm.types import CallSettings
+
+    _, fake, _ = app
+    alice = await member(db_conn, "alice", caps=("chat", "talk"))
+    await user_defaults.save(db_conn, {"think": "low"}, updated_by=None)
+    monkeypatch.setenv("INFERENCE_LOCAL_NUM_CTX", "8192")
+    legacy = {"think": "high", "num_ctx": 128000, "keep_alive": -1, "num_predict": 99999}
+    body = {**(SPOKEN if spoken else BODY), "settings": legacy}
+    assert (await _post(app, alice, body=body)).status_code == 200
+    assert fake.calls[0]["settings"] == CallSettings(think=expected, num_ctx=8192)
+
+
 async def test_a_spoken_turn_asks_for_a_short_plain_reply(db_conn, app):
     _, fake, _ = app
     alice = await member(db_conn, "alice", caps=("chat", "talk"))

@@ -308,7 +308,7 @@ def window_for(model: ModelInfo, loaded: dict[str, int], ms: model_settings.Mode
                           "admin": "The deployment's context size, set in Models.",
                           "env": "The deployment's context size, from INFERENCE_LOCAL_NUM_CTX."}[where]
         window = clamp(model_settings.DEFAULT_LOCAL_NUM_CTX, None, limits)[0]
-        return window, f"{window:,} tokens unless a person sets their own in Settings (no deployment size is set)."
+        return window, f"{window:,} tokens (server default)."
     if model.kind == "ollama" and is_ollama_cloud(model.name) and maximum:
         return maximum, "The model's maximum (Ollama cloud)."
     if maximum:

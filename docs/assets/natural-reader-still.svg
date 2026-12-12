@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="286" viewBox="0 0 1040 286" role="img" aria-labelledby="title desc">
+  <title id="title">Natural Reader</title>
+  <desc id="desc">A sound wave leads from an open book towards a lighthouse at sunset. Read, listen and ask questions.</desc>
+  <!-- Adapted from the built-in story illustration in src/components/crossing.svg. -->
+  <defs>
+    <clipPath id="frame"><rect width="1040" height="286" rx="22"/></clipPath>
+    <linearGradient id="shade">
+      <stop stop-color="#072c37"/><stop offset=".29" stop-color="#08343e"/>
+      <stop offset=".43" stop-color="#08343e" stop-opacity=".9"/>
+      <stop offset=".62" stop-color="#08343e" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#0a3549"/><stop offset=".54" stop-color="#298a91"/><stop offset=".83" stop-color="#ffcb91"/>
+    </linearGradient>
+    <linearGradient id="beam"><stop stop-color="#fffac9" stop-opacity="0"/><stop offset="1" stop-color="#fff5bd" stop-opacity=".95"/></linearGradient>
+    <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#43a6a0"/><stop offset="1" stop-color="#0d495c"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#fff4bb"/><stop offset="1" stop-color="#ffe998" stop-opacity="0"/></radialGradient>
+    <pattern id="stars" width="139" height="72" patternUnits="userSpaceOnUse">
+      <path d="M22 12h1M129 41h1M60 52h1M85 32h1" stroke="#def1ee" stroke-linecap="round"/>
+    </pattern>
+  </defs>
+  <g clip-path="url(#frame)">
+  <g transform="translate(260 0) scale(1.3)">
+  <path fill="url(#sky)" d="M0 0h600v220H0z"/>
+  <path fill="url(#stars)" d="M0 0h600v120H0z"/>
+  <g transform="translate(84 0)">
+  <circle fill="#ffe4ad" cx="136" cy="117" r="42"/>
+  <path fill="#ffebcd" opacity=".6" d="M35 122l82-4 36 4zm79 11 50-3 50 3zm108-30 80-5 51 5z"/>
+  </g>
+  <path fill="#357380" d="M0 116l52 14 25 12 52 6 38-7 50 12 33-3 75-31 82 22 86-23 107 12v40H0z"/>
+  <path fill="#135263" d="M0 120l69 20 25 15 105 6 128-9 50-14 27 5 113-25 83-11v71H0z"/>
+  <path fill="url(#sea)" d="M0 159h600v61H0z"/>
+  <path transform="translate(84 0)" stroke="#ffe8af" stroke-width="2" d="M94 161h88m-70 4h48m-32 5h51m-75 6h49m-29 5h41m-52 7h26m-10 10h39m-39 7h10"/>
+  <path stroke="#8bccc5" d="M20 174h63m-32 12h19m130-19h80m-41 16h89m-133 10h38m28 16h92m-36-36h106M12 200h75"/>
+  <path fill="#0b3143" d="M0 179l87 29 22 12H0zm300 41 67-33 23-21 38-14 64-8 56-24 52-6v106z"/>
+  <path fill="#176064" d="M321 210l53-28 16-18 54-17 37-4 43-19 76-14v19l-77 8-38 25-74 5z"/>
+  <path fill="#ffe0aa" d="M427 154l8-83h22l9 81z"/>
+  <path fill="#618984" d="M447 73h10l9 79h-17z"/>
+  <path fill="#c35639" d="M433 91h14v16h-16z"/>
+  <path fill="#763e37" d="M447 91h12l2 16h-14z"/>
+  <path fill="#0c3442" d="M426 69h40l-6 7h-29zm6-3V48h28v19zm-5-18 18-12v-9h2v9l18 12zm12 85h6v20h-6zm2-21h4v8h-4z"/>
+  <g class="signal">
+  <path fill="url(#beam)" d="M445 54L98 5v83l347-27z"/>
+  <circle cx="445" cy="58" r="33" fill="url(#glow)"/>
+  </g>
+  <path fill="#fff9ca" d="M436 51h19v13h-19z"/>
+  <g transform="translate(55 0)">
+  <path fill="#0b3143" d="M211 174h48l-8 6h-34z"/>
+  <path fill="#fff2d1" d="M236 140v31h-21zm4 6 13 25h-13z"/>
+  </g>
+  <path stroke="#103b46" fill="none" stroke-width="2" d="M270 86q7-2 11 4 4-7 11-6m8-13q5-1 8 3 3-5 8-4M246 76q4-1 6 2 2-4 6-3"/>
+  <path fill="#082937" d="M495 220l38-32 22-4 16-28 29-7v71zM538 148l11-42 12 42zm25-12 15-58 14 58z"/>
+  </g>
+  <rect width="1040" height="286" fill="url(#shade)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M57 68v19q12 0 22 7 10-7 22-7V68" stroke="#fffaf0" stroke-width="5"/>
+    <path d="M66 58v20m26-20v20" stroke="#79efcf" stroke-width="6"/>
+    <path d="M75 64v19m8-19v19" stroke="#fffaf0" stroke-width="5"/>
+  </g>
+  <g fill="#80e3cd">
+    <rect class="wave early" x="130" y="71" width="4" height="6" rx="2"/>
+    <rect class="wave late" x="139" y="68" width="4" height="12" rx="2"/>
+    <rect class="wave early" x="148" y="64" width="4" height="20" rx="2"/>
+    <rect class="wave late" x="157" y="69" width="4" height="10" rx="2"/>
+    <rect class="wave early" x="166" y="61" width="4" height="26" rx="2"/>
+    <rect class="wave late" x="175" y="56" width="4" height="36" rx="2"/>
+    <rect class="wave early" x="184" y="65.5" width="4" height="17" rx="2"/>
+    <rect class="wave late" x="193" y="70" width="4" height="8" rx="2"/>
+    <rect class="wave early" x="202" y="66.5" width="4" height="15" rx="2"/>
+    <rect class="wave late" x="211" y="62" width="4" height="24" rx="2"/>
+    <rect class="wave early" x="220" y="67" width="4" height="14" rx="2"/>
+    <rect class="wave late" x="229" y="70" width="4" height="8" rx="2"/>
+    <rect class="wave early" x="238" y="71.5" width="4" height="5" rx="2"/>
+    <rect class="wave late" x="247" y="68" width="4" height="12" rx="2"/>
+    <rect class="wave early" x="256" y="63" width="4" height="22" rx="2"/>
+    <rect class="wave late" x="265" y="68.5" width="4" height="11" rx="2"/>
+    <rect class="wave early" x="274" y="71" width="4" height="6" rx="2"/>
+  </g>
+  <text x="50" y="170" font-family="Georgia, 'Times New Roman', serif" textLength="427" lengthAdjust="spacingAndGlyphs" font-size="74" letter-spacing="-2" fill="#fffaf0">Natural Reader</text>
+  <text x="54" y="222" font-family="Arial, sans-serif" textLength="408" lengthAdjust="spacingAndGlyphs" font-size="29" fill="#a5efde">Read, listen and ask questions.</text>
+  </g>
+</svg>

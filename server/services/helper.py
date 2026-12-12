@@ -46,6 +46,8 @@ class HelperConfig:
     num_ctx: int | None     # tokens the model is loaded with; None = send none (cloud, openai-kind, unknown)
     local: bool             # runs on hardware the deployer controls (model_settings.is_local)
 
+    reuse_loaded: bool = False  # self-hosted Ollama without an administrator or environment size
+
     @property
     def on(self) -> bool:
         return bool(self.model)
@@ -79,9 +81,12 @@ def _placed(ms, model_id: str, timeout_s: float, input_chars: int) -> HelperConf
     key = f"{provider.config.name}:{name}"
     local = model_settings.is_local(provider.config, name, ms.provider_locality)
     num_ctx = None
+    reuse_loaded = False
     if model_settings.sizes_context(provider.config, name):
-        num_ctx = model_settings.num_ctx_for(ms, key, local=True, user_value=None, limits=get_limits())
-    return HelperConfig(key, timeout_s, input_chars, num_ctx, local)
+        limits = get_limits()
+        num_ctx = model_settings.num_ctx_for(ms, key, local=True, limits=limits)
+        reuse_loaded = model_settings.deployment_num_ctx(ms, key, limits)[0] is None
+    return HelperConfig(key, timeout_s, input_chars, num_ctx, local, reuse_loaded)
 
 
 def _limits(env: Mapping[str, str]) -> tuple[float, int]:
@@ -151,6 +156,24 @@ async def _charge(user_id: str, model: str, messages: list[Message], received: R
         logger.warning("Helper usage accounting failed (fail-open)", exc_info=True)
 
 
+async def _context_for_call(cfg: HelperConfig) -> int | None:
+    """Probe only for real generation, never while reading settings or checking availability."""
+    if not cfg.reuse_loaded:
+        return cfg.num_ctx
+    try:
+        provider, name = get_router().resolve(cfg.model)
+        loaded = await asyncio.wait_for(provider.loaded_context_lengths(), timeout=1.0)
+        size = model_settings.lookup(loaded, name)
+        ceiling = get_limits().num_ctx_max
+        if type(size) is int and model_settings.NUM_CTX_RANGE[0] <= size <= model_settings.NUM_CTX_RANGE[1] \
+                and (ceiling is None or size <= ceiling):
+            return size
+    except Exception as exc:
+        # A slow or unavailable status endpoint must not disable the helper.
+        logger.debug("Helper context check failed (%s)", type(exc).__name__)
+    return cfg.num_ctx
+
+
 async def ask(cfg: HelperConfig, system: str, user: str, *, max_output_chars: int, user_id: str | None,
               temperature: float = TEMPERATURE, timeout_s: float | None = None) -> str:
     """One helper call. `user_id` is charged for it and held to their daily budget; None (a job nobody asked for)
@@ -161,7 +184,7 @@ async def ask(cfg: HelperConfig, system: str, user: str, *, max_output_chars: in
     if user_id and await _over_budget(user_id):
         raise HelperError("over_budget")
     messages = [Message(role="system", content=system), Message(role="user", content=user)]
-    settings = CallSettings(think="off", num_ctx=cfg.num_ctx, temperature=temperature,
+    settings = CallSettings(think="off", num_ctx=await _context_for_call(cfg), temperature=temperature,
                             num_predict=math.ceil(max_output_chars / CHARS_PER_OUTPUT_TOKEN))
     received = Received()
     finished = False

@@ -49,12 +49,3 @@ def test_no_limits_pass_everything_but_zero_through():
 def test_the_limits_as_the_browser_reads_them():
     assert limits_json(LIMITS) == {"numCtxMax": 32768, "keepAliveMaxS": 1800}
     assert limits_json(InferenceLimits(None, None)) == {"numCtxMax": None, "keepAliveMaxS": None}
-
-
-def test_the_turn_settings_are_clamped(monkeypatch):
-    from server.routers import chat_turns
-    monkeypatch.delenv("INFERENCE_NUM_CTX_MAX", raising=False)
-    monkeypatch.delenv("INFERENCE_KEEP_ALIVE_MAX", raising=False)
-    s = chat_turns.SettingsIn(think="off", num_ctx=65536, keep_alive=-1, num_predict=None)
-    got = chat_turns.call_settings(s)
-    assert (got.num_ctx, got.keep_alive) == (32768, 1800)

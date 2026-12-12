@@ -35,7 +35,7 @@ from ..http_body import read_capped_body
 from ..http_errors import refusal
 from ..llm.router import get_router
 from ..llm.types import Attachment, CallSettings, Capabilities
-from ..services import inference_budget, inference_limits, model_router, model_settings
+from ..services import inference_budget, model_router, model_settings, user_defaults
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/chat/sessions", tags=["chat-turns"])
@@ -75,18 +75,12 @@ class MessageIn(BaseModel):
 
 
 class SettingsIn(BaseModel):
+    """Legacy wire format. Validated for compatibility, never forwarded to a provider."""
     model_config = ConfigDict(extra="forbid")
     think: Literal["off", "on", "low", "medium", "high"] = "off"
     num_ctx: int | None = Field(default=None, ge=256, le=2_097_152)
     keep_alive: str | int | None = None
     num_predict: int | None = Field(default=None, ge=1, le=1_000_000)
-
-
-def call_settings(s: SettingsIn) -> CallSettings:
-    """The turn's settings, with the context size and keep-alive clamped to the
-    deployment's limits (v2.4 Task F: on a shared server they are everyone's RAM)."""
-    num_ctx, keep_alive = inference_limits.clamp(s.num_ctx, s.keep_alive, inference_limits.get_limits())
-    return CallSettings(think=s.think, num_ctx=num_ctx, keep_alive=keep_alive, num_predict=s.num_predict)
 
 
 class WebIn(BaseModel):
@@ -196,15 +190,23 @@ async def _budget_state_if_over(user_id: str, budget: int | None) -> dict | None
     return None
 
 
-async def _models_settings() -> model_settings.ModelsSettings:
+async def _turn_settings(spoken: bool) -> tuple[model_settings.ModelsSettings, CallSettings]:
     """The admin's model settings, read once per turn on a short connection of its own (this route streams, so it
     holds none). Fail-open: if the row can't be read, the environment's values apply."""
     try:
         async with get_pool().connection() as conn:
-            return await model_settings.load_models_settings(conn, os.environ)
+            models = await model_settings.load_models_settings(conn, os.environ)
+            if spoken:
+                return models, CallSettings(think="off")
+            try:
+                defaults = await user_defaults.effective(conn)
+                return models, CallSettings(think=defaults["values"]["think"])
+            except Exception:
+                logger.warning("Unable to read thinking policy, using off", exc_info=True)
+                return models, CallSettings()
     except Exception:  # noqa: BLE001 — chat must survive a Postgres hiccup here
         logger.warning("The model settings couldn't be read: using the environment's", exc_info=True)
-        return model_settings.from_env()
+        return model_settings.from_env(), CallSettings()
 
 
 async def _check_project(session_id: str, principal: Principal, project_id: str, session_exists: bool) -> None:
@@ -371,7 +373,8 @@ async def post_turn(session_id: SessionId, request: Request,
         raise refusal(422, "empty_message", "Type a message or attach something first.")
     # The environment's list, the console's narrowing of it, then the provider's own list: the checks a phone call
     # and a line's save make too (model_settings.model_refusal, R10.10).
-    why = await model_settings.model_refusal(await _models_settings(), body.model, llm)
+    models, settings = await _turn_settings(body.context.spoken)
+    why = await model_settings.model_refusal(models, body.model, llm)
     if why == "not_listed":
         raise refusal(422, "model_not_allowed", "This model isn't available.")
     if why is not None:
@@ -407,7 +410,7 @@ async def post_turn(session_id: SessionId, request: Request,
         attachments=tuple(Attachment(a.kind, a.mime, base64.b64encode(a.data).decode("ascii"), a.name)
                           for a in attachments),
         real_values=any(a.real_values for a in attachments),
-        settings=call_settings(body.settings),
+        settings=settings,
         doc_id=body.context.doc_id, timezone=body.context.timezone, project_id=project_id,
         web_query=body.context.web.query if body.context.web else None, spoken=body.context.spoken,
         diagram_fix=(body.context.diagram_fix.source, body.context.diagram_fix.error)

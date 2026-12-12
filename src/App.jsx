@@ -18,7 +18,7 @@ import { makePin } from './hooks/pins';
 import { migrateModelId } from './lib/modelIds';
 
 // Constants
-import { INFERENCE_DEFAULTS, resolveForModel, patchForModel, migrateLegacyThinking, forgetKnob } from './hooks/inference';
+import { serverContextSize } from './lib/inferenceLimits';
 import { useDeploymentDefaults } from './hooks/useDeploymentDefaults';
 import { useDiagramSettings } from './hooks/useDiagramSettings';
 
@@ -113,14 +113,9 @@ export default function App() {
   const refreshNoticesSoon = useCallback(() => { setTimeout(() => refreshNoticesRef.current?.(), 1500); }, []);
   // A notice asked the admin console for a section: {id, n}; cleared once the console has opened it.
   const [adminOpenRequest, setAdminOpenRequest] = useState(null);
-  // Per-model Ollama inference settings (context window, keep-alive, thinking
-  // level, max reply tokens). Keyed by model name because a 9.7B and a 3B want
-  // different context sizes on the same machine.
-  const [inferenceByModel, setInferenceByModel] = usePersistedState('inferenceByModel', {});
   // Admin → Defaults: what a setting the user hasn't chosen follows.
   const deploymentDefaults = useDeploymentDefaults({
     active: auth.state === 'active', apiHost, apiPort,
-    onResetThink: () => setInferenceByModel((m) => forgetKnob(m, 'think')),
   });
   // How diagrams draw their labels (Admin -> Deployment); the diagrams read it from the renderer.
   useDiagramSettings(apiHost, apiPort, auth.state === 'active');
@@ -159,34 +154,6 @@ export default function App() {
   // pill remain. Persisted across reloads (some users prefer the immersive
   // layout as their default).
   const [distractionFree, setDistractionFree] = usePersistedState('distractionFree', false);
-
-  // One-time seed: carry the old global `enableThinking` boolean into this
-  // model's `think` setting the first time we see the model, so upgrading
-  // users keep the thinking behaviour they had. Read straight from
-  // localStorage rather than from React state — the `enableThinking` state is
-  // deleted in Task 4 and this effect must keep working after that. Only an
-  // old "on" is a choice worth carrying: seeding "off" stored it for every
-  // model ever selected, so a deployment thinking default could never apply.
-  useEffect(() => {
-    if (!selectedModel) return;
-    setInferenceByModel(prev => {
-      if (prev[selectedModel]) return prev;
-      let legacy;
-      try {
-        legacy = JSON.parse(localStorage.getItem('neural-pdf-enableThinking') || 'false');
-      } catch { legacy = false; }
-      return legacy ? patchForModel(prev, selectedModel, { think: migrateLegacyThinking(legacy) }) : prev;
-    });
-  }, [selectedModel, setInferenceByModel]);
-
-  const inferenceBase = useMemo(
-    () => ({ ...INFERENCE_DEFAULTS, think: deploymentDefaults.think }),
-    [deploymentDefaults.think]
-  );
-  const inference = useMemo(
-    () => resolveForModel(inferenceByModel, selectedModel, inferenceBase),
-    [inferenceByModel, selectedModel, inferenceBase]
-  );
 
   // --- TRANSIENT UI STATE ---
   const [status, setStatus] = useState('Initializing PDF Engine...');
@@ -406,7 +373,7 @@ export default function App() {
 
   const chatEngine = useChatEngine({
     selectedModel,
-    chatTtsMode, chatAutoTts, inference,
+    chatTtsMode, chatAutoTts,
     isLocalhost, selectedVoice, playbackSpeed, requestTimeout,
     apiHost, apiPort,
     currentDocId,
@@ -460,16 +427,16 @@ export default function App() {
     setViewMode('chat');
   }, [chatStartProjectChat, setViewMode]);
 
+  const modelContext = serverContextSize(availableModels.find((model) => model.id === selectedModel));
+
   // Model ids became `provider:name` in C1. Carry a saved pre-C1 selection
-  // ("qwen2.5:7b") and its per-model settings over to the matching id once.
+  // ("qwen2.5:7b") over to the matching id once.
   useEffect(() => {
     if (!availableModels.length) return;
     const next = migrateModelId(selectedModel, availableModels);
     if (next === selectedModel) return;
-    setInferenceByModel((prev) => (prev[selectedModel] && !prev[next]
-      ? { ...prev, [next]: prev[selectedModel] } : prev));
     setSelectedModel(next);
-  }, [availableModels, selectedModel, setSelectedModel, setInferenceByModel]);
+  }, [availableModels, selectedModel, setSelectedModel]);
 
   // A reply keeps streaming, and keeps being read aloud, whichever view is
   // open: the chat engine lives here, not in ChatView. One voice at a time:
@@ -1192,7 +1159,7 @@ export default function App() {
     showToast,
     pins: chatPins,
     onRemovePin: chatRemovePin,
-    numCtx: inference.numCtx,
+    numCtx: modelContext?.fixedNumCtx ?? modelContext?.autoNumCtx ?? null,
     draft: chatDraft,
     setDraft: setChatDraft,
     pendingAttachments: chatPendingAttachments,
@@ -1329,7 +1296,7 @@ export default function App() {
             onUserChanged={auth.patchUser} showToast={showToast} />
         ) : null}
         voiceSettings={{ selectedVoice, setSelectedVoice, playbackSpeed, setPlaybackSpeed, volume, setVolume, isLocalhost, setIsLocalhost, requestTimeout, setRequestTimeout, unlimitedBatchTimeout, setUnlimitedBatchTimeout, isPreviewingVoice, previewVoice, stopVoicePreview, clearCache }}
-        chatSettings={{ chatTtsMode, setChatTtsMode, chatAutoTts, setChatAutoTts, speechLanguage, setSpeechLanguage, googleVoice, setGoogleVoice, googleAccent, setGoogleAccent, playbackSpeed, apiHost, apiPort, canChat, inferenceByModel, setInferenceByModel, inferenceBase, availableModels, selectedModel }}
+        chatSettings={{ chatTtsMode, setChatTtsMode, chatAutoTts, setChatAutoTts, speechLanguage, setSpeechLanguage, googleVoice, setGoogleVoice, googleAccent, setGoogleAccent, playbackSpeed, apiHost, apiPort, canChat }}
         talkSettings={canTalk ? { defaults: speechStatus?.window ?? null, choices: talkChoices, setChoices: setTalkChoices } : null}
         connectionSettings={{ apiHost, setApiHost, apiPort, setApiPort, backendAvailable }}
         appearanceSettings={{ darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
@@ -1454,6 +1421,7 @@ export default function App() {
             fileInputRef={fileInputRef}
             recentBooks={recentBooks}
             openFromLibrary={openFromLibrary}
+            onOpenLibraryDoc={handleOpenLibraryDoc}
             removeFromLibrary={removeFromLibrary}
             markdownPageData={markdownPageData}
             onAskAboutPage={handleAskAboutPage}

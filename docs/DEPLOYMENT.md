@@ -685,27 +685,32 @@ Full `.env.example` block: [`../.env.example`](../.env.example), just after
 
 ### Context sizes, windows and the Models section
 
-Ollama loads a model at **4,096 tokens** on a machine with under 24 GiB of VRAM
-unless the request names a size, and quietly cuts the start of a longer prompt.
-So the server names a size on every request to a **self-hosted Ollama model**
-(any `kind=ollama` provider, whatever its host, except `-cloud` / `:cloud` models
-and the ollama.com host; the admin's Local/Cloud mark in **Models → Providers**
-affects cost labelling only, never the size). It is the first of these
-that is set, clamped to `INFERENCE_NUM_CTX_MAX` (32768 tokens unless set):
+Since v2.17.1, the server controls inference parameters.
+Older clients may send their saved settings but the server ignores them.
+For self-hosted Ollama, chat and the document reader use the first available
+size below, capped by `INFERENCE_NUM_CTX_MAX` (default 32,768 tokens).
 
-1. the admin's size for that model (**Admin console → Models → Per-model sizes**);
-2. the deployment's size: **Models → Context size for local Ollama models**, else
-   `INFERENCE_LOCAL_NUM_CTX` (2048-2097152 tokens);
-3. the person's own **Settings → Chat → Context window**;
-4. 16384 tokens.
+1. **Admin → Models → Per-model sizes** for that model.
+2. **Context size for local Ollama models**, then `INFERENCE_LOCAL_NUM_CTX`.
+3. 16,384 tokens.
 
-Chat history is trimmed to that same number, and the reader uses it too (next
-section). A larger size reserves more memory when the model loads, and a model
-already loaded at another size reloads once on the next message, so size it down
-on a machine short of RAM. Nothing is sent for Ollama cloud models (the only
-Ollama models without a size: they get the window their provider reports) and
-`kind=openai` providers (`num_ctx` is an Ollama option); a person's own value
-for an Ollama cloud model is still passed on.
+The helper follows the same overrides. With neither set, just before generation
+it checks the configured Ollama provider’s `/api/ps` for that model. A reported
+size between 2,048 and 2,097,152 within the server ceiling is reused. If the
+model is absent, the size is invalid or above the ceiling, or the check takes
+more than one second, the helper uses the capped 16,384 default. The status
+check does not load a model. Cloud Ollama and OpenAI-compatible calls receive
+no `num_ctx`. The provider’s Local/Cloud cost label has no effect on sizing.
+
+**Upgrading a shared model.** If 128,000 tokens for `gemma4:e4b` was only a
+personal preference, set the model’s size to 128000 in Admin and ensure the
+server ceiling permits it before switching clients. An existing administrator
+setting continues to work. Check available memory first. Larger windows
+reserve more memory, and changing a loaded size can cause a reload.
+
+**Admin → Defaults → Thinking** applies to typed chats. Talk requests
+thinking off. Chat leaves keep-alive and reply length to the provider.
+Phone line keep-alive and internal task output limits remain separate.
 
 A model whose provider reports no context window (most OpenAI-compatible
 servers) is never trimmed until a window is declared:
@@ -730,12 +735,8 @@ has the screen.
   `READER_MODEL`, `SUMMARIZE_MODEL` or `WEB_SEARCH_SUMMARY_MODEL`. It used to be
   `llama3.2:3b`. With a cloud chat model, reader calls count against its quota;
   choose a local reader under **Models → Reader** to keep them off it.
-- Self-hosted Ollama models get 16384 tokens instead of Ollama's 4096 (on under
-  24 GiB of VRAM), unless a person or the admin sets a size. A larger context
-  reserves more memory when the model loads: size it down under **Models**, or
-  with `INFERENCE_LOCAL_NUM_CTX`, on a machine short of RAM.
-- A person's own context size stops applying to those models once the admin
-  sets one.
+- Browser preferences no longer control model loading. Check **Admin → Models**
+  for the shared sizes before an upgrade.
 
 ### Embeddings: provider, model and re-embedding
 
@@ -1057,12 +1058,8 @@ them are in [`../.env.example`](../.env.example).
 A reader on a self-hosted Ollama model is loaded at the size described under
 [Context sizes](#context-sizes-windows-and-the-models-section), the same for
 every call of the turn. When the reader is the chat model it uses the chat's
-size (steps 1-4 there: the per-model size, else the deployment's, else the
-person's own value if they chose one rather than Auto, else 16384, clamped), so
-Ollama doesn't reload it between chat and reader calls. A different
-model gets the same steps without the person's value (its per-model size, else
-the deployment's, else 16384, clamped). A reader on a model that isn't sized
-(Ollama cloud, `kind=openai`) sends no size.
+size. A different reader uses its own deployment settings. Cloud Ollama and
+OpenAI-compatible readers receive no Ollama context option.
 Batches are cut to fit.
 
 **The reader is the chat model unless you say otherwise.** With none of

@@ -177,6 +177,7 @@ button:enabled { cursor: pointer; }
 }
 .welcome-layout { display: grid; align-items: center; gap: clamp(2rem, 6cqi, 5rem); }
 .welcome-intro h2 { font-size: clamp(2.5rem, 5.6cqi, 4.8rem); line-height: 1.04; }
+.welcome-intro { min-width: 0; }
 .welcome-intro p { margin: 1.35rem 0 1.8rem; font-size: clamp(1rem, 1.6cqi, 1.2rem); max-width: 38ch; line-height: 1.6; }
 .welcome-intro button, .sample-open {
   display: inline-flex;
@@ -245,12 +246,12 @@ button:enabled { cursor: pointer; }
 .chat-input:has([aria-haspopup][aria-expanded="true"]) { overflow: visible; }
 .mobile-playback { padding-block: .25rem max(.25rem, env(safe-area-inset-bottom)); }
 @media (max-width: 767px) {
-  .reader-header > div:first-child > button[aria-expanded],
+  .reader-header > div:first-child > div > button[aria-expanded],
   .header-actions > [data-own-keys] > button {
     padding: .5rem;
     background: transparent;
   }
-  .reader-header > div:first-child > button[aria-expanded] svg,
+  .reader-header > div:first-child > div > button[aria-expanded] svg,
   .header-actions > [data-own-keys] > button > svg:first-child {
     width: 18px;
     height: 18px;
