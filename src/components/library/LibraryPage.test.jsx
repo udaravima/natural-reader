@@ -404,7 +404,8 @@ describe('LibraryPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open project Project B' }));
     fireEvent.change(await screen.findByLabelText('File a document into this project'), { target: { value: 'd1' } });
     await waitFor(() => expect(filed).toBe(true));
-    fireEvent.click(screen.getAllByRole('tab', { name: 'Documents' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
     const row = await screen.findByTestId('doc-row-d1');
     await waitFor(() => expect(within(row).queryByText('No project')).toBeNull());
   });
@@ -565,4 +566,24 @@ describe('LibraryPage — New project', () => {
     expect(screen.queryByLabelText('Project name')).toBeNull();
     expect(postCalls()).toHaveLength(0);
   });
+});
+
+it('distinguishes unavailable projects from an empty library and retries', async () => {
+  let offline = true;
+  apiFetch.mockImplementation(async (_, __, path) => {
+    if (path === '/v1/projects') return offline ? json(503, {}) : json(200, projects);
+    return json(200, []);
+  });
+  render(<LibraryPage theme={theme} apiHost="" apiPort="" showToast={vi.fn()} />);
+  const retry = await screen.findByRole('button', { name: 'Retry projects' });
+  expect(screen.queryByText(/No projects yet/)).toBeNull();
+  offline = false;
+  fireEvent.click(retry);
+  expect(await screen.findByText('Project A')).toBeVisible();
+});
+
+it('switches tabs with arrow keys and keeps focus on the new tab', () => {
+  mount({ tab: 'Projects' });
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Projects' }), { key: 'ArrowRight' });
+  expect(screen.getByRole('tab', { name: 'Documents', selected: true })).toHaveFocus();
 });

@@ -1140,6 +1140,7 @@ export default function App() {
   if (auth.state !== 'active' || !hasAccess(auth.user)) {
     return (
       <AuthGate
+        darkMode={darkMode}
         state={auth.state}
         user={auth.user}
         onLogin={auth.login}
@@ -1153,9 +1154,9 @@ export default function App() {
   // --- LOADING STATE ---
   if (!isLibLoaded) {
     return (
-      <div className={`h-screen w-full flex flex-col items-center justify-center ${theme.bg} gap-4`}>
+      <div className={`h-dvh w-full flex flex-col items-center justify-center ${theme.bg} gap-4`}>
         <Loader2 className="animate-spin text-blue-600" size={48} />
-        <p className={`${theme.textSecondary} font-medium`}>Booting Neural Engine...</p>
+        <p className={`${theme.textSecondary} font-medium`} role="status">Preparing your reader…</p>
       </div>
     );
   }
@@ -1282,6 +1283,7 @@ export default function App() {
           isDownloading={isDownloading}
           textItems={textItems}
           showHeaderControlsOnMobile={showHeaderControlsOnMobile}
+          appName={appIdentity.name}
           sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen}
           showShortcuts={showShortcuts} setShowShortcuts={setShowShortcuts}
           fileInputRef={fileInputRef}

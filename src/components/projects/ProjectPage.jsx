@@ -1,3 +1,4 @@
+import SectionTabs from '../SectionTabs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Pencil, Loader2, MessageSquare } from 'lucide-react';
 import { projectsApi } from '../../lib/projectsApi';
@@ -21,7 +22,7 @@ const TABS = [['documents', 'Documents'], ['members', 'Members'], ['activity', '
  * no `my_role` (the page still shows them admin controls), and the server
  * refuses a project chat for a non-member, so they don't get the button.
  */
-export default function ProjectPage({ theme, apiHost, apiPort, projectId, currentUserId, showToast, onBack, onChanged, onOpenDoc, onAskProject, isAdmin = false }) {
+export default function ProjectPage({ theme, apiHost, apiPort, projectId, currentUserId, showToast, onBack, backLabel = 'Projects', onChanged, onOpenDoc, onAskProject, isAdmin = false }) {
   const api = useMemo(() => projectsApi(apiHost, apiPort), [apiHost, apiPort]);
   const [project, setProject] = useState(null);
   const [tab, setTab] = useState('documents');
@@ -35,6 +36,7 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
     try {
       const fresh = await api.get(projectId);
       setProject(fresh);
+      if (!fresh.can.phone) setTab(previous => previous === 'phone' ? 'documents' : previous);
       if (!fresh.can.edit) setEditing(false); // lost the right to edit: leave the form
     } catch (e) {
       cb.current.showToast(e.message, 5000);
@@ -92,8 +94,8 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
       {/* The name keeps at least 15rem; where the buttons don't fit beside that, they go below it. */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex flex-col gap-1 min-w-0 flex-1 basis-60">
-          <button onClick={onBack} className="self-start text-xs underline text-blue-500 flex items-center gap-1">
-            <ArrowLeft size={12} /> Projects
+          <button onClick={onBack} className="self-start text-sm underline text-blue-600 flex items-center gap-1">
+            <ArrowLeft size={16} /> {backLabel}
           </button>
           {editing ? (
             <form onSubmit={save} className="flex flex-col gap-2">
@@ -113,10 +115,10 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
             </form>
           ) : (
             <>
-              <h2 className="text-base font-bold flex items-center gap-2">
-                <span className="truncate">{project.name}</span>
+              <h2 className="text-2xl font-semibold flex flex-wrap items-center gap-2">
+                <span className="wrap-anywhere">{project.name}</span>
                 {project.my_role && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-500">{roleLabel(project.my_role)}</span>
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-700">{roleLabel(project.my_role)}</span>
                 )}
               </h2>
               {project.description && <p className={`text-xs ${theme.textSecondary}`}>{project.description}</p>}
@@ -126,7 +128,7 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {onAskProject && project.my_role && (
             <button onClick={() => onAskProject({ id: project.id, name: project.name })} aria-label="Ask about this project"
-              className="flex items-center gap-1 px-2 py-1 rounded bg-blue-500 text-white hover:bg-blue-600">
+              className="flex items-center gap-2 px-3 py-2 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-600">
               <MessageSquare size={12} /> Ask about this project
             </button>
           )}
@@ -143,7 +145,7 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
       </div>
 
       {confirm && (
-        <div className={`flex flex-wrap items-center gap-2 p-2 text-[11px] rounded border ${theme.border}`}>
+        <div className={`flex flex-wrap items-center gap-2 p-2 text-sm rounded border ${theme.border}`}>
           <span className={theme.textSecondary}>
             {confirm === 'leave'
               ? `Leave ${project.name}? You lose access to its documents unless they're in your library.`
@@ -156,15 +158,8 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
         </div>
       )}
 
-      <div role="tablist" aria-label="Project sections" className={`flex gap-4 border-b ${theme.border}`}>
-        {TABS.filter(([key]) => key !== 'phone' || can.phone).map(([key, label]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-            className={`pb-1 text-xs ${tab === key ? 'border-b-2 border-blue-500 text-blue-500' : theme.textSecondary}`}>
-            {label}
-          </button>
-        ))}
-      </div>
-
+      <SectionTabs label="Project sections" theme={theme}
+        tabs={TABS.filter(([key]) => key !== 'phone' || can.phone)} active={tab} onSelect={setTab}>
       {tab === 'documents' && (
         <ProjectDocsTab theme={theme} api={api} project={project} showToast={showToast} onOpenDoc={onOpenDoc}
           onRefused={reload} onChanged={changed} />
@@ -177,6 +172,7 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
       {tab === 'phone' && can.phone && (
         <PhoneTab theme={theme} apiHost={apiHost} apiPort={apiPort} project={project} showToast={showToast} />
       )}
+      </SectionTabs>
     </div>
   );
 }

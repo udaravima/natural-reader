@@ -137,7 +137,7 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
   const untagged = (docs || []).filter((d) => d.state === 'indexed' && !d.generated && !d.describing).length;
   const docsWord = (n) => (n === 1 ? '1 document' : `${n} documents`);
   const writeTags = () => run(() => api.describeMissing(project.id), (out) => `Writing tags for ${docsWord(out.queued)}.`);
-  const pickButton = `px-2 py-1 text-xs rounded border disabled:opacity-50 ${theme.border} ${theme.bg}`;
+  const pickButton = `px-3 py-2 text-sm font-medium rounded-lg border disabled:opacity-50 ${theme.border} ${theme.bg}`;
   return (
     <div role="region" aria-label={`Documents in ${project.name}`} {...dropTarget}
       className={`relative flex flex-col gap-2 ${dragging ? 'outline-dashed outline-2 outline-blue-500 rounded' : ''}`}>
@@ -158,7 +158,7 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
                 }}
                 disabled={busy || filing.busy}
                 aria-label="File a document into this project"
-                className={`self-start px-2 py-1 text-xs rounded border ${theme.border} ${theme.bg}`}
+                className={`self-start max-w-full px-3 py-2 text-sm rounded-lg border ${theme.border} ${theme.bg}`}
               >
                 <option value="">File a document…</option>
                 {unfiled.map((d) => <option key={d.doc_id} value={d.doc_id}>{d.file_name}</option>)}
@@ -170,7 +170,7 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
               aria-label="Files to upload" onChange={picked} />
             <input ref={folderInput} type="file" multiple hidden aria-label="Folder to upload" onChange={picked} />
           </div>
-          <span className={`text-[10px] ${theme.textMuted}`}>…or drop files or a folder anywhere on this tab</span>
+          <span className={`text-xs ${theme.textMuted}`}>You can also drop files or a folder here.</span>
         </div>
       )}
       <BulkUploadPanel theme={theme} project={project} batch={batch} helperOn={helperOn} />
@@ -192,7 +192,7 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
               className={`min-w-0 flex-1 px-2 py-1 text-xs rounded border ${theme.border} ${theme.bg}`} />
             {activeTag && (
               <button onClick={() => setActiveTag(null)} aria-label={`Stop showing only ${activeTag}`}
-                className="px-1.5 py-0.5 text-[10px] rounded bg-blue-500 text-white">{activeTag} ×</button>
+                className="px-1.5 py-0.5 text-xs rounded bg-blue-500 text-white">{activeTag} ×</button>
             )}
             {can.file_docs && helperOn && untagged > 0 && (
               <button onClick={writeTags} disabled={busy} className={pickButton}>Write tags for {docsWord(untagged)}</button>

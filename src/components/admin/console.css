@@ -1,0 +1,22 @@
+.admin-shell .admin-heading { font-size: clamp(1.25rem, 3vw, 2.15rem); }
+.admin-shell #admin-panel { container-type: inline-size; }
+.admin-shell #admin-panel :where(button, input, select, textarea) { min-height: 2rem; }
+.admin-shell #admin-panel :where(input[type="checkbox"], input[type="radio"]) { min-height: 0; }
+.admin-check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .5rem .75rem;
+  align-items: center;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.admin-check > :is(p, button) { grid-column: 1 / -1; }
+@container (min-width: 36rem) {
+  .admin-check { grid-template-columns: 6.5rem 1fr auto; gap: .25rem .75rem; }
+  .admin-check > p { grid-column: 2; }
+  .admin-check > button { grid-area: 1 / 3 / 3; }
+}
+@media (max-width: 767px) {
+  .admin-shell #admin-panel :where(button, input:not([type="checkbox"], [type="radio"]), select) { min-height: 44px; }
+  .admin-shell #admin-panel :where(input, select, textarea) { font-size: 1rem; }
+}

@@ -335,3 +335,68 @@ button:enabled { cursor: pointer; }
   .chat-empty .reader-title { font-size: 1.5rem; margin: 0; }
 }
 [data-reading-pane][data-focus-mode] { padding-bottom: 6rem; }
+
+/* Account screens inherit this installation's name and saved colour preference. */
+.access-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(.8rem, 4vw, 3rem);
+  color: var(--color-slate-900);
+  background: var(--color-slate-50);
+}
+.access-panel {
+  width: min(100%, 29rem);
+  min-width: 0;
+  background: white;
+  border-radius: 1.4rem;
+  box-shadow: 0 18px 58px -25px #0a354955;
+}
+.access-body {
+  display: flex;
+  align-items: center;
+  text-align: center;
+  flex-direction: column;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+  padding: 1.75rem;
+}
+.access-body h1 { font-size: clamp(1.7rem, 7vw, 2.45rem); }
+.access-body :is(p, footer) { color: var(--color-slate-500); }
+.access-body button {
+  background: var(--color-blue-600);
+  border-radius: .75rem;
+  padding: .7rem 1.5rem;
+  font-weight: 600;
+  color: white;
+  min-height: 44px;
+}
+.access-body > button { width: 100%; }
+.access-body button:hover { background: var(--color-blue-700); }
+.access-body button.secondary { background: transparent; color: inherit; border: 1px solid currentColor; }
+.reader-dark .access-screen { background: var(--color-slate-900); color: white; }
+.reader-dark .access-panel { background: var(--color-slate-800); }
+.reader-dark .access-body :is(p, footer) { color: var(--color-slate-400); }
+.library-search {
+  display: flex;
+  gap: .65rem;
+  align-items: center;
+  border-width: 1px;
+  border-radius: .75rem;
+  min-height: 44px;
+  padding-inline: .85rem;
+}
+.library-search input { background: transparent; padding-block: .5rem; }
+.library-empty { display: grid; justify-items: center; gap: .85rem; text-align: center; margin: 3rem auto; max-width: 42ch; }
+.library-page :where(button, select, input) { min-height: 32px; }
+.library-page :where(button, input, select, textarea) { max-width: 100%; }
+.library-page :where(button) { min-width: 28px; }
+.library-page .project-entry { min-width: 0; }
+@media (max-width: 767px) {
+  .library-page :where(button, select, input) { min-height: 44px; }
+  .library-page :where(input, select, textarea) { font-size: 1rem; }
+  .library-page :where([role="tabpanel"]) { overflow-wrap: anywhere; }
+}
+.library-page .text-red-500 { color: var(--color-red-700); }
+.reader-dark .library-page .text-red-500 { color: var(--color-red-300); }
+.reader-dark .library-page :is(.text-blue-500, .text-blue-700) { color: var(--color-blue-300); }

@@ -1,3 +1,4 @@
+import SectionTabs from '../SectionTabs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, FolderOpen, FolderPlus, Share2, X, Check, Trash2, Loader2, BookOpen, Plus, Sparkles } from 'lucide-react';
 import { apiFetch } from '../../utils/apiFetch';
@@ -46,11 +47,11 @@ function TagEditor({ doc, theme, onSave }) {
       {tags.map((t) => (
         <span
           key={t}
-          className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] ${theme.bgTertiary} ${theme.textSecondary}`}
+          className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-xs ${theme.bgTertiary} ${theme.textSecondary}`}
         >
           {t}
           <button onClick={() => removeTag(t)} aria-label={`Remove tag ${t}`} className="hover:text-red-500">
-            <X size={10} />
+            <X size={14} />
           </button>
         </span>
       ))}
@@ -60,14 +61,14 @@ function TagEditor({ doc, theme, onSave }) {
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }}
         placeholder="add tag"
         aria-label={`Add tag to ${doc.file_name}`}
-        className={`px-1.5 py-0.5 text-[10px] rounded border ${theme.border} ${theme.bg} w-20`}
+        className={`px-1.5 py-0.5 text-xs rounded border ${theme.border} ${theme.bg} w-20`}
       />
       <button
         onClick={addTag}
         aria-label={`Confirm add tag to ${doc.file_name}`}
         className={`hover:text-blue-500 ${theme.textSecondary}`}
       >
-        <Check size={10} />
+        <Check size={14} />
       </button>
     </div>
   );
@@ -82,11 +83,11 @@ function SuggestedTags({ doc, theme, onKeep }) {
     <div className="flex flex-wrap items-center gap-1">
       {tags.map((t) => (onKeep ? (
         <button key={t} onClick={() => onKeep(t)} aria-label={`Keep the suggested tag ${t}`} title="Keep as my tag"
-          className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] border border-dashed ${theme.border} ${theme.textMuted} hover:text-blue-500`}>
+          className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded text-xs border border-dashed ${theme.border} ${theme.textMuted} hover:text-blue-500`}>
           <Plus size={9} /> {t}
         </button>
       ) : (
-        <span key={t} className={`px-1.5 py-0.5 rounded text-[10px] border border-dashed ${theme.border} ${theme.textMuted}`}>{t}</span>
+        <span key={t} className={`px-1.5 py-0.5 rounded text-xs border border-dashed ${theme.border} ${theme.textMuted}`}>{t}</span>
       )))}
     </div>
   );
@@ -108,7 +109,7 @@ function ProjectChips({ doc, projects, theme, onLink, onUnlink, onOpenProject, b
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-1">
-        <FolderOpen size={10} className={theme.textSecondary} />
+        <FolderOpen size={14} className={theme.textSecondary} />
         {linked.length === 0 && <span className={theme.textSecondary}>No project</span>}
         {linked.map((p) => (
           <span key={p.id} className={`flex items-center gap-1 px-1.5 py-0.5 rounded ${theme.bgTertiary} ${theme.textSecondary}`}>
@@ -123,7 +124,7 @@ function ProjectChips({ doc, projects, theme, onLink, onUnlink, onOpenProject, b
                 disabled={busy}
                 className="-m-1 p-[7px] hover:text-red-500 disabled:opacity-50 disabled:cursor-default"
               >
-                <X size={10} />
+                <X size={14} />
               </button>
             )}
           </span>
@@ -134,7 +135,7 @@ function ProjectChips({ doc, projects, theme, onLink, onUnlink, onOpenProject, b
             onChange={(e) => { if (e.target.value) onLink(doc, e.target.value); }}
             aria-label={`Add ${doc.file_name} to project`}
             disabled={busy}
-            className={`max-w-[10rem] px-1.5 py-0.5 text-[10px] rounded border ${theme.border} ${theme.bg}`}
+            className={`max-w-[10rem] px-1.5 py-0.5 text-xs rounded border ${theme.border} ${theme.bg}`}
           >
             <option value="">+ project</option>
             {addable.map((p) => (
@@ -174,6 +175,7 @@ function NewProjectForm({ theme, busy, onCreate, onCancel }) {
       aria-label="New project"
       className={`flex flex-col gap-2 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary}`}
     >
+      <h2 className="text-lg font-semibold">Create a project</h2>
       <div className="flex flex-wrap gap-2">
         <input
           value={name}
@@ -194,9 +196,9 @@ function NewProjectForm({ theme, busy, onCreate, onCancel }) {
           className={`flex-[2] min-w-[200px] px-2 py-1.5 text-xs rounded-lg border ${theme.border} ${theme.bg} ${theme.text}`}
         />
       </div>
-      <div className="flex items-center justify-between gap-2">
-        <p className={`text-[10px] ${theme.textMuted}`}>
-          You'll own it. File your documents into it from their rows below.
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className={`text-xs ${theme.textMuted}`}>
+          You’ll own this project. Add files from the Documents tab.
         </p>
         <div className="flex items-center gap-2 shrink-0">
           <button
@@ -238,6 +240,8 @@ function NewProjectForm({ theme, busy, onCreate, onCancel }) {
  * A project shows only its current version; a row of mine that a project has moved past says so (V1 §6).
  */
 export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProjectsChanged, onOpen, onAskProject, currentUserId, isAdmin = false }) {
+  const [docsFailed, setDocsFailed] = useState(false);
+  const [projectsFailed, setProjectsFailed] = useState(false);
   const [docs, setDocs] = useState(null);
   const [projects, setProjects] = useState(null);
   const [search, setSearch] = useState('');
@@ -270,9 +274,13 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
       const res = await apiFetch(apiHost, apiPort, buildDocsPath({ q, projectId }));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (reqId === reqIdRef.current) setDocs(data);
+      if (reqId === reqIdRef.current) {
+        setDocsFailed(false);
+        setDocs(data);
+      }
     } catch (e) {
       if (reqId !== reqIdRef.current) return; // a newer request superseded this one
+      setDocsFailed(true);
       setDocs([]);
       showToast(`Could not load documents: ${e.message}`, 5000);
     }
@@ -283,9 +291,11 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
       const res = await apiFetch(apiHost, apiPort, '/v1/projects');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const list = await res.json();
+      setProjectsFailed(false);
       setProjects(list);
       return list;
     } catch (e) {
+      setProjectsFailed(true);
       setProjects([]);
       showToast(`Could not load projects: ${e.message}`, 5000);
     }
@@ -430,14 +440,14 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
   };
 
   return (
-    <div className={`h-full w-full overflow-y-auto ${theme.bg} ${theme.text}`}>
-      <div className="max-w-4xl mx-auto px-4 md:px-8 py-6 flex flex-col gap-6">
-        <div className="flex items-center justify-between">
+    <div className={`library-page min-w-0 h-full w-full overflow-y-auto ${theme.bg} ${theme.text}`}>
+      <div className="max-w-6xl mx-auto px-4 md:px-8 py-5 md:py-9 flex flex-col gap-4">
+        <div className="flex flex-wrap gap-2 items-center justify-between">
           <h1 className="reader-title flex items-center gap-2">
             <FolderOpen size={26} className="text-blue-500" />
             Library
           </h1>
-          {!creatingProject && (
+          {!creatingProject && !openProjectId && (
             <button
               onClick={() => setCreatingProject(true)}
               className={`flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700`}
@@ -447,7 +457,7 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
           )}
         </div>
 
-        {creatingProject && (
+        {creatingProject && !openProjectId && (
           <NewProjectForm
             theme={theme}
             busy={projectBusy}
@@ -456,46 +466,43 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
           />
         )}
 
-        <div role="tablist" aria-label="Library sections" className={`flex gap-4 border-b ${theme.border}`}>
-          {[['projects', 'Projects'], ['documents', 'Documents']].map(([key, label]) => (
-            <button key={key} role="tab" aria-selected={view === key && !openProjectId}
-              onClick={() => { setView(key); setOpenProjectId(null); }}
-              className={`pb-1 text-xs ${view === key ? 'border-b-2 border-blue-500 text-blue-500' : theme.textSecondary}`}>
-              {label}
-            </button>
-          ))}
-        </div>
-
         {openProjectId ? (
           <ProjectPage
             theme={theme} apiHost={apiHost} apiPort={apiPort} projectId={openProjectId}
             currentUserId={currentUserId} showToast={showToast} isAdmin={isAdmin}
             onBack={() => setOpenProjectId(null)}
+            backLabel={view === 'projects' ? 'Projects' : 'Documents'}
             onChanged={projectsChanged}
             onOpenDoc={onOpen ? openDoc : undefined}
             onAskProject={onAskProject}
           />
+        ) : (
+        <SectionTabs label="Library sections" theme={theme}
+          tabs={[['projects', 'Projects'], ['documents', 'Documents']]}
+          active={view} onSelect={setView}>
+        {view === 'projects' && projectsFailed ? (
+          <div role="alert">Projects could not be loaded. <button className="underline" onClick={loadProjects}>Retry projects</button></div>
         ) : view === 'projects' ? (
           <ProjectsTab theme={theme} projects={projects} onOpenProject={setOpenProjectId} />
         ) : (
           <>
         {/* Search + project filter */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border ${theme.border} ${theme.bgTertiary} flex-1 min-w-[200px]`}>
+          <div className={`library-search ${theme.border} ${theme.bgSecondary} flex-1 min-w-[200px]`}>
             <Search size={14} className={theme.textSecondary} />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search documents…"
               aria-label="Search documents"
-              className={`flex-1 bg-transparent text-xs outline-none ${theme.text}`}
+              className={`flex-1 min-w-0 bg-transparent ${theme.text}`}
             />
           </div>
           <select
             value={projectFilter}
             onChange={(e) => setProjectFilter(e.target.value)}
             aria-label="Filter by project"
-            className={`max-w-full px-2 py-1.5 text-xs rounded-lg border ${theme.border} ${theme.bg}`}
+            className={`max-w-full px-3 min-h-11 text-sm rounded-xl border ${theme.border} ${theme.bg}`}
           >
             <option value="">All projects</option>
             {(projects || []).map((p) => (
@@ -505,10 +512,18 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
         </div>
 
         {/* Document rows */}
-        {docs === null ? (
+        {docsFailed ? (
+          <div role="alert">Documents could not be loaded. <button className="underline" onClick={() => loadDocs(search, projectFilter)}>Retry documents</button></div>
+        ) : docs === null ? (
           <p className={`text-xs ${theme.textMuted}`}>Loading…</p>
         ) : docs.length === 0 ? (
-          <p className={`text-xs ${theme.textMuted}`}>No documents found.</p>
+          <div className={`library-empty ${theme.textSecondary}`}>
+            <BookOpen size={34} className="text-blue-500" aria-hidden="true" />
+            <p role="status" className={`font-semibold ${theme.text}`}>No documents found.</p>
+            {search || projectFilter
+              ? <button className="underline" onClick={() => { setSearch(''); setProjectFilter(''); }}>Clear filters</button>
+              : <p>Documents you index in the reader and files shared with you will appear here.</p>}
+          </div>
         ) : (
           <div className="flex flex-col gap-2">
             {docs.map((doc) => {
@@ -519,31 +534,31 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
                   data-testid={`doc-row-${doc.doc_id}`}
                   className={`flex flex-col gap-2 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary}`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-bold truncate">{doc.file_name}</span>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded ${theme.bgTertiary} ${theme.textSecondary}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 basis-72">
+                      <span className="text-base font-semibold wrap-anywhere">{doc.file_name}</span>
+                      <span className={`text-xs px-1.5 py-0.5 rounded ${theme.bgTertiary} ${theme.textSecondary}`}>
                         {docStateLabel(doc)}
                       </span>
                       {doc.added_via === 'shared' && (
-                        <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-500">
-                          <Share2 size={10} /> shared by {doc.shared_by?.name || 'someone'}
+                        <span className="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-500">
+                          <Share2 size={14} /> shared by {doc.shared_by?.name || 'someone'}
                         </span>
                       )}
                       {!doc.in_library && (
-                        <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-500">
-                          <FolderOpen size={10} /> via project
+                        <span className="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600">
+                          <FolderOpen size={14} /> via project
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex flex-wrap items-center gap-3 min-w-0">
                       {doc.added_via === 'upload' && (
                         <button
                           onClick={() => setShareDocId(shareDocId === doc.doc_id ? null : doc.doc_id)}
                           aria-label={`Share ${doc.file_name}`}
-                          className={`flex items-center gap-1 text-[10px] hover:text-blue-500 ${theme.textSecondary}`}
+                          className={`flex items-center gap-1 text-xs hover:text-blue-500 ${theme.textSecondary}`}
                         >
-                          <Share2 size={10} /> Share
+                          <Share2 size={14} /> Share
                         </button>
                       )}
                       {onOpen && (
@@ -551,33 +566,33 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
                           onClick={() => openDoc(doc)}
                           disabled={openingId !== null}
                           aria-label={`Open ${doc.file_name}`}
-                          className="flex items-center gap-1 px-2 py-0.5 text-[10px] rounded bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-default"
+                          className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-default"
                         >
                           {openingId === doc.doc_id
-                            ? <Loader2 size={10} className="animate-spin" />
-                            : <BookOpen size={10} />}
+                            ? <Loader2 size={14} className="animate-spin" />
+                            : <BookOpen size={14} />}
                           Open
                         </button>
                       )}
                       {doc.in_library && (
                         deleting ? (
-                          <span className="flex items-center gap-1 shrink-0">
+                          <span className="flex flex-wrap items-center gap-2">
                             {deletingId === doc.doc_id ? (
                               <button
                                 disabled
-                                className="flex items-center gap-1 text-[10px] text-red-500 cursor-default"
+                                className="flex items-center gap-1 text-xs text-red-500 cursor-default"
                               >
-                                <Loader2 size={10} className="animate-spin" /> Removing…
+                                <Loader2 size={14} className="animate-spin" /> Removing…
                               </button>
                             ) : (
                               <>
-                                <span className={`text-[10px] ${theme.textSecondary}`}>
+                                <span className={`text-xs ${theme.textSecondary}`}>
                                   Remove from your library? People and projects that have it keep their copies.
                                 </span>
-                                <button onClick={() => deleteDoc(doc)} className="text-[10px] underline text-red-500">
+                                <button onClick={() => deleteDoc(doc)} className="text-xs underline text-red-500">
                                   Confirm remove
                                 </button>
-                                <button onClick={() => setDeleteTarget(null)} className="text-[10px] underline">
+                                <button onClick={() => setDeleteTarget(null)} className="text-xs underline">
                                   Cancel
                                 </button>
                               </>
@@ -589,16 +604,16 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
                             aria-label={`Remove ${doc.file_name} from my library`}
                             className={`shrink-0 hover:text-red-500 ${theme.textSecondary}`}
                           >
-                            <Trash2 size={12} />
+                            <Trash2 size={16} />
                           </button>
                         )
                       )}
                     </div>
                   </div>
 
-                  {doc.description && <p className={`text-[10px] break-words ${theme.textSecondary}`}>{doc.description}</p>}
+                  {doc.description && <p className={`text-xs break-words ${theme.textSecondary}`}>{doc.description}</p>}
 
-                  <div className="text-[10px]">
+                  <div className="text-xs">
                     <ProjectChips
                       doc={doc}
                       projects={projects}
@@ -610,7 +625,7 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
                     />
                   </div>
                   {(doc.newer_in || []).map((n) => (
-                    <div key={n.document_id} className={`flex flex-wrap items-center gap-1 text-[10px] ${theme.textMuted}`}>
+                    <div key={n.document_id} className={`flex flex-wrap items-center gap-1 text-xs ${theme.textMuted}`}>
                       <span>{n.project.name} has a newer version (v{n.current_version})</span>
                       {onOpen && (
                         <button onClick={() => openDoc({ doc_id: n.current_doc_id, file_name: n.current_name })}
@@ -628,13 +643,13 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
                   <SuggestedTags doc={doc} theme={theme}
                     onKeep={doc.in_library ? (t) => patchDoc(doc, { tags: [...(doc.tags || []), t] }) : undefined} />
                   {(doc.describing || (doc.in_library && helperOn && doc.state === 'indexed' && !doc.generated)) && (
-                    <div className="flex items-center gap-2 text-[10px]">
+                    <div className="flex items-center gap-2 text-xs">
                       {doc.describing ? (
                         <span className={theme.textMuted}>Writing tags…</span>
                       ) : (
                         <button onClick={() => describeDoc(doc)} aria-label={`Generate tags for ${doc.file_name}`}
                           className={`flex items-center gap-1 hover:text-blue-500 ${theme.textSecondary}`}>
-                          <Sparkles size={10} /> Generate tags
+                          <Sparkles size={14} /> Generate tags
                         </button>
                       )}
                     </div>
@@ -645,7 +660,7 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
                     (doc.tags || []).length > 0 && (
                       <div className="flex flex-wrap gap-1">
                         {doc.tags.map((t) => (
-                          <span key={t} className={`px-1.5 py-0.5 rounded text-[10px] ${theme.bgTertiary} ${theme.textSecondary}`}>
+                          <span key={t} className={`px-1.5 py-0.5 rounded text-xs ${theme.bgTertiary} ${theme.textSecondary}`}>
                             {t}
                           </span>
                         ))}
@@ -658,6 +673,8 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
           </div>
         )}
           </>
+        )}
+        </SectionTabs>
         )}
       </div>
       {filing.dialog && <NameMatchDialog theme={theme} {...filing.dialog} />}
