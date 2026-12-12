@@ -304,8 +304,34 @@ button:enabled { cursor: pointer; }
 .reader-preferences input { accent-color: var(--color-blue-600); }
 .reader-preferences input[type="range"] { min-height: 2rem; width: 100%; }
 .reader-preferences select { min-height: 2.75rem; font-size: 1rem; }
+
+.conversation-turn { min-width: 0; overflow-wrap: anywhere; }
+.conversation-turn button { min-height: 1.75rem; }
+.conversation-turn pre { max-width: 100%; overflow-x: auto; }
+.conversation-turn :is(p, ul, ol).text-sm { font-size: 1rem; line-height: 1.68; }
+.conversation-turn .reply-copy { width: 100%; min-width: 0; }
+.conversation-turn .reply-copy > div { min-width: 0; max-width: 100%; }
+@container (max-width: 34rem) {
+  .conversation-turn .turn-icon { display: none; }
+  .conversation-turn .reply-column { max-width: 100%; }
+}
 @media (max-width: 767px) {
+  .conversation-turn button { min-height: 44px; }
   .reader-preferences { margin: auto auto 0; border-radius: 1.25rem 1.25rem 0 0; max-width: 100vw; }
   .reader-preferences { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+}
+
+/* Keep the text cursor's focus indicator inside the row, clear of sticky actions. */
+.chat-box textarea:focus-visible {
+  outline: 2px solid var(--color-blue-600);
+  outline-offset: -2px;
+  border-radius: .5rem;
+  box-shadow: none;
+}
+.reader-dark .chat-box textarea:focus-visible { outline-color: var(--color-blue-300); }
+@media (max-height: 500px) {
+  .chat-empty { gap: .5rem; padding-inline: .25rem; }
+  .chat-empty > svg, .chat-empty .reader-title + p { display: none; }
+  .chat-empty .reader-title { font-size: 1.5rem; margin: 0; }
 }
 [data-reading-pane][data-focus-mode] { padding-bottom: 6rem; }

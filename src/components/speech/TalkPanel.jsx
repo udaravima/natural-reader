@@ -7,16 +7,16 @@ const WORDS = {
   starting: 'Starting', listening: 'Listening', hearing: 'Hearing you', checking: 'Checking', thinking: 'Preparing reply',
   speaking: 'Speaking',
 };
-const CUT_IN = 'Talk, or tap the circle, to cut in.';
+const CUT_IN = 'Speak to interrupt the reply.';
 const HINTS = {
   starting: 'Allow the microphone if your browser asks.', listening: 'Talk whenever you like.',
-  hearing: 'Tap the circle to send now.', thinking: CUT_IN, speaking: CUT_IN,
+  hearing: 'Pause to send automatically.', thinking: CUT_IN, speaking: CUT_IN,
 };
 const MUTED_HINT = "It can't hear you until you unmute.";
 const VERDICTS = { speech: 'Speech', noise: 'Noise', echo: 'Its own voice', failed: 'Failed', refused: 'Refused' };
 const COLOURS = {
-  listening: 'bg-blue-600', hearing: 'bg-emerald-600', checking: 'bg-amber-600', thinking: 'bg-violet-600',
-  speaking: 'bg-sky-600',
+  listening: 'bg-blue-700', hearing: 'bg-blue-600', checking: 'bg-slate-700', thinking: 'bg-slate-700',
+  speaking: 'bg-blue-600',
 };
 const LEVEL_GROWTH = 0.45;   // how far the halo grows at full voice, as a share of the circle
 
@@ -84,15 +84,16 @@ function ClipRow({ clip, silenceMs, theme }) {
 /** The circle: its colour is the phase, and its halo grows with the voice (the `--level` the microphone sets). */
 function Orb({ phase, muted, orbRef }) {
   const colour = muted ? 'bg-slate-500' : (COLOURS[phase] ?? 'bg-slate-500');
-  const busy = phase === 'starting' || phase === 'checking';
+  const busy = ['starting', 'checking', 'thinking'].includes(phase);
+  const Icon = muted ? MicOff : busy ? Loader2 : phase === 'speaking' ? AudioLines : Mic;
   return (
     <span className="relative w-11 h-11 shrink-0 flex items-center justify-center">
       <span ref={orbRef} aria-hidden="true"
-        className={`absolute inset-0 rounded-full opacity-40 transition-transform duration-75 ${colour}`}
+        className={`absolute inset-0 rounded-full opacity-30 motion-safe:transition-transform duration-75 motion-reduce:hidden ${colour}`}
         style={{ transform: `scale(calc(1 + var(--level, 0) * ${LEVEL_GROWTH}))` }} />
       <span aria-hidden="true" className={`relative w-11 h-11 rounded-full flex items-center justify-center text-white ${
-        colour} ${phase === 'speaking' && !muted ? 'animate-pulse' : ''}`}>
-        {busy ? <Loader2 size={20} className="animate-spin" /> : <AudioLines size={20} />}
+        colour}`}>
+        <Icon size={20} className={busy && !muted ? 'motion-safe:animate-spin' : undefined} />
       </span>
     </span>
   );
@@ -137,7 +138,9 @@ export default function TalkPanel({ theme, speech, silenceMs, orbRef, heardBy = 
   useEffect(() => { if (muted) orbRef?.current?.style.setProperty('--level', '0'); }, [muted, orbRef]);
   const median = medianFirstSound(clips, silenceMs);
   const hint = muted ? MUTED_HINT : HINTS[phase];
-  const button = `min-h-11 px-3 rounded-xl text-sm font-bold flex items-center gap-2 border ${theme.border}`;
+  const button = `min-h-11 px-2.5 rounded-xl text-sm font-semibold flex items-center gap-1.5 border ${theme.border}`;
+  const interruptible = phase === 'speaking' || phase === 'thinking';
+  const action = interruptible ? 'Cut in' : phase === 'hearing' && !muted ? 'Send now' : null;
   const orb = <Orb phase={phase} muted={muted} orbRef={orbRef} />;
 
   return (
@@ -148,30 +151,32 @@ export default function TalkPanel({ theme, speech, silenceMs, orbRef, heardBy = 
         e.stopPropagation();
         end();
       }}>
-      <div className="flex flex-wrap items-center gap-3">
-        {phase === 'speaking' || phase === 'thinking' ? (
-          <button type="button" onClick={cutIn} aria-label="Cut in" title="Tap to cut in"
-            className="rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500">
-            {orb}
-          </button>
-        ) : phase === 'hearing' && !muted ? (
-          <button type="button" onClick={send} aria-label="Send now" title="Tap to send now"
-            className="rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500">
-            {orb}
-          </button>
-        ) : orb}
-        {/* At least 10rem: on a phone the buttons wrap below it, instead of the words wrapping one per line. */}
-        <div className={`flex-1 min-w-40 ${theme.text}`}>
-          <p role="status" className="text-sm font-bold">{muted ? 'Muted' : WORDS[phase]}</p>
-          {hint && <p className={`text-xs ${theme.textSecondary}`}>{hint}</p>}
-          {heardBy && heardBy !== 'this server' && (
-            <p className={`text-xs ${theme.textSecondary}`}>{`Heard by ${heardBy}`}</p>
-          )}
-          {settings?.gate && (
-            <p className={`text-xs ${theme.textSecondary}`}>{`Ignoring voices ${settings.gate_db} dB quieter than yours`}</p>
-          )}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Reserve a fixed action slot so a phase change doesn't move controls under a thumb. */}
+        <div className="flex items-center gap-2 flex-1 min-w-[min(100%,16rem)]">
+          <div className="grid place-items-center w-20 min-h-[72px] shrink-0">
+            {action ? (
+              <button type="button" onClick={interruptible ? cutIn : send}
+                className="flex flex-col items-center justify-center w-full min-h-[72px] gap-1 rounded-xl text-xs text-blue-600 font-semibold hover:bg-blue-500/10">
+                {orb}
+                {action}
+              </button>
+            ) : orb}
+          </div>
+          <div className={`min-w-0 flex-1 break-words ${theme.text}`}>
+            <p role="status" aria-atomic="true" className="text-base font-semibold">
+              {muted ? (interruptible ? `${WORDS[phase]} · Muted` : 'Muted') : WORDS[phase]}
+            </p>
+            {hint && <p className={`text-xs ${theme.textSecondary}`}>{hint}</p>}
+            {heardBy && heardBy !== 'this server' && (
+              <p className={`text-xs ${theme.textSecondary}`}>{`Heard by ${heardBy}`}</p>
+            )}
+            {settings?.gate && (
+              <p className={`text-xs ${theme.textSecondary}`}>{`Ignoring voices ${settings.gate_db} dB quieter than yours`}</p>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {speaking && <SpeakingSwitch theme={theme} {...speaking} />}
           {onSettings && (
             <button type="button" onClick={onSettings} aria-label="Talk settings" title="Talk settings"
@@ -183,15 +188,15 @@ export default function TalkPanel({ theme, speech, silenceMs, orbRef, heardBy = 
             {muted ? <Mic size={16} aria-hidden="true" /> : <MicOff size={16} aria-hidden="true" />}
             {muted ? 'Unmute' : 'Mute'}
           </button>
-          <button type="button" onClick={end} className={`${button} bg-red-600 text-white`}>
+          <button type="button" onClick={end} className={`${button} bg-red-700 hover:bg-red-800 text-white`}>
             <PhoneOff size={16} aria-hidden="true" /> End
           </button>
         </div>
       </div>
 
       {clips.length > 0 && (
-        <details className={`w-full text-xs rounded-xl border p-3 ${theme.border} ${theme.text}`}>
-          <summary className="cursor-pointer font-bold">
+        <details className={`w-full text-xs rounded-xl border px-3 ${theme.border} ${theme.text}`}>
+          <summary className="cursor-pointer py-3 min-h-11 font-semibold">
             {`What it heard (${clips.length})`}
             {median != null && ` · typical first sound ${secs(median)}`}
           </summary>

@@ -171,6 +171,7 @@ export default function ChatView({
   // the bottom (live "tailing"). When the user scrolls up, this flips to false
   // so they can read history without each token snapping them back down.
   const stickToBottomRef = useRef(true);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
   const STICK_THRESHOLD = 80; // px from bottom to count as "at bottom"
 
   const handleListScroll = () => {
@@ -178,6 +179,7 @@ export default function ChatView({
     if (!el) return;
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
     stickToBottomRef.current = dist < STICK_THRESHOLD;
+    setAwayFromLatest(!stickToBottomRef.current);
   };
 
   // Follow-along auto-scroll: only fires when the user is already near the bottom. An empty chat has nothing to
@@ -568,6 +570,9 @@ export default function ChatView({
       {/* MESSAGE LIST */}
       <div
         ref={listRef}
+        role="region"
+        aria-label="Conversation"
+        tabIndex={0}
         onScroll={handleListScroll}
         className={`flex-1 overflow-y-auto custom-scrollbar ${compact ? "px-3 py-3" : "px-4 md:px-8 py-4 md:py-6"}`}
       >
@@ -582,7 +587,7 @@ export default function ChatView({
             onPickProfile={setProfile}
           />
         ) : (
-          <div className="max-w-3xl mx-auto space-y-4">
+          <div className="max-w-3xl mx-auto space-y-6">
             {messages.map((m, i) => {
               const isLatestAssistant =
                 m.role === "assistant" && i === messages.length - 1;
@@ -625,6 +630,21 @@ export default function ChatView({
         )}
       </div>
 
+      {awayFromLatest && messages.length > 0 && (
+        <div className="relative z-10 flex justify-center">
+          <button type="button" className={`absolute bottom-1 rounded-full px-4 py-2 text-sm font-semibold shadow-md border ${theme.border} ${theme.bgSecondary} ${theme.text}`}
+            onClick={() => {
+              const list = listRef.current;
+              list.scrollTop = list.scrollHeight;
+              stickToBottomRef.current = true;
+              setAwayFromLatest(false);
+              list.focus({ preventScroll: true });
+            }}>
+            Latest message ↓
+          </button>
+        </div>
+      )}
+
       {/* INPUT BAR */}
       <div
         className={`chat-input max-h-[55%] overflow-y-auto ${theme.bg} ${compact ? "px-3 py-2" : "px-4 py-3"}`}
@@ -633,7 +653,7 @@ export default function ChatView({
           {ctxTokens > 0 && (
             <div
               data-testid="context-meter"
-              className={`text-[9px] font-bold px-1 ${ctxRatio >= 0.75 ? 'text-amber-500' : theme.textMuted}`}
+              className={`text-xs font-medium px-1 ${ctxRatio >= 0.75 ? 'text-amber-500' : theme.textMuted}`}
               title="Estimated prompt size. Messages and pins are re-sent on every turn."
             >
               ~{fmtTotal(ctxTokens)}{numCtx ? ` / ${fmtWindow(numCtx)}` : ''} ctx
@@ -850,9 +870,10 @@ function MessageBubble({
     ? savedContext.notes.findLast((n) => n?.kind === "web_offer")
     : null;
   return (
-    <div className={`flex gap-3 ${isUser ? "flex-row-reverse" : ""}`}>
+    <div className={`conversation-turn flex gap-3 ${isUser ? "flex-row-reverse" : ""}`}>
       <div
-        className={`w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0 ${
+        aria-hidden="true"
+        className={`turn-icon w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0 ${
           isUser
             ? "bg-gradient-to-br from-slate-600 to-slate-800"
             : "bg-gradient-to-br from-blue-500 to-cyan-600"
@@ -861,7 +882,7 @@ function MessageBubble({
         <Icon size={16} />
       </div>
       <div
-        className={`max-w-[85%] flex flex-col gap-2 ${isUser ? "items-end" : "items-start"}`}
+        className={`min-w-0 flex flex-col gap-2 ${isUser ? "max-w-[90%] items-end" : "reply-column flex-1 items-start"}`}
       >
         {hasThinking && (
           <ThinkingDisclosure
@@ -896,20 +917,20 @@ function MessageBubble({
         {!isUser && <ContextNotes notes={message.docContext?.notes} theme={theme} />}
         {toolStatus && (
           <div
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-bold ${darkMode ? "bg-cyan-500/15 text-cyan-300" : "bg-cyan-50 text-cyan-700"}`}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold ${darkMode ? "bg-cyan-500/15 text-cyan-300" : "bg-cyan-50 text-cyan-700"}`}
           >
             <Loader2 size={11} className="animate-spin" />
-            {toolStatus}
+            <span role="status">{toolStatus}</span>
           </div>
         )}
         {(hasContent || (isUser && !hasAttachments)) && (
           <div
-            className={`px-4 py-3 rounded-2xl ${
+            className={`max-w-full ${isUser ? "px-4 py-3 rounded-2xl" : "reply-copy"} ${
               isUser
                 ? darkMode
                   ? "bg-blue-600/30 text-white rounded-tr-sm"
                   : "bg-blue-100 text-slate-900 rounded-tr-sm"
-                : `${theme.bgSecondary} border ${theme.border} ${theme.text} rounded-tl-sm`
+                : `${theme.text}`
             }`}
           >
             {isUser ? (
@@ -956,7 +977,7 @@ function MessageBubble({
             {!isUser && (
               <button
                 onClick={isSpeaking ? onStopSpeak : onSpeak}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[10px] font-bold transition-colors ${
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-semibold transition-colors ${
                   isSpeaking
                     ? "text-red-500 hover:text-red-600"
                     : `${theme.textMuted} hover:text-blue-500`
@@ -971,7 +992,7 @@ function MessageBubble({
               <button
                 onClick={onDownloadAudio}
                 disabled={isDownloading}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[10px] font-bold transition-colors ${
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-semibold transition-colors ${
                   isDownloading
                     ? `${theme.textMuted} opacity-70 cursor-wait`
                     : `${theme.textMuted} hover:text-blue-500`
@@ -990,7 +1011,7 @@ function MessageBubble({
             )}
             <button
               onClick={onCopy}
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[10px] font-bold transition-colors ${theme.textMuted} hover:text-blue-500`}
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-semibold transition-colors ${theme.textMuted} hover:text-blue-500`}
               title="Copy message"
             >
               <Copy size={12} />
@@ -1063,6 +1084,7 @@ function MessageStatsDisclosure({ stats, theme, darkMode }) {
       className={`w-fit max-w-full rounded-md ${darkMode ? "bg-slate-800/30" : "bg-slate-100/60"}`}
     >
       <button
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className={`flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold ${theme.textMuted} hover:text-blue-500 transition-colors`}
         title={open ? "Hide details" : "Show details"}
@@ -1274,8 +1296,9 @@ function ThinkingDisclosure({ text, theme, darkMode, isStreamingNow }) {
       className={`max-w-full rounded-xl border ${theme.border} ${darkMode ? "bg-slate-800/40" : "bg-slate-100/70"} overflow-hidden`}
     >
       <button
+        aria-expanded={open}
         onClick={() => setUserOverride(!open)}
-        className={`w-full flex items-center gap-2 px-3 py-2 text-[10px] font-bold uppercase tracking-wider ${theme.textMuted} hover:text-blue-500 transition-colors`}
+        className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold ${theme.textMuted} hover:text-blue-500 transition-colors`}
       >
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         <Brain size={12} />
@@ -1286,7 +1309,7 @@ function ThinkingDisclosure({ text, theme, darkMode, isStreamingNow }) {
       </button>
       {open && (
         <div
-          className={`px-3 pb-3 pt-0 text-[11px] italic leading-relaxed whitespace-pre-wrap break-words ${theme.textMuted}`}
+          className={`px-3 pb-3 pt-0 text-sm leading-relaxed whitespace-pre-wrap break-words ${theme.textMuted}`}
         >
           {text}
         </div>
@@ -1313,6 +1336,7 @@ function ToolCallsDisclosure({ toolCalls, theme, darkMode }) {
       className={`w-fit max-w-full rounded-md ${darkMode ? "bg-cyan-500/10" : "bg-cyan-50"}`}
     >
       <button
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className={`flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold ${theme.textMuted} hover:text-cyan-600 transition-colors`}
         title={open ? "Hide tool calls" : "Show tool calls"}
@@ -1436,7 +1460,7 @@ function SourceChips({ notes, theme, onOpenCitation }) {
     const perHost = new Map();
     for (const link of links) if (link?.host) perHost.set(link.host, (perHost.get(link.host) || 0) + 1);
     rows.push(
-      <div key="web" className="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <div key="web" className="flex flex-wrap items-center gap-1.5 text-xs">
         <span className={`font-bold ${theme.textSecondary}`}>Web sources</span>
         {web.pages.map((page, i) => {
           const link = links[i];
@@ -1471,7 +1495,7 @@ function SourceChips({ notes, theme, onOpenCitation }) {
 
 function SourceRow({ used, theme, children }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+    <div className="flex flex-wrap items-center gap-1.5 text-xs">
       <span className={used ? `font-bold ${theme.textSecondary}` : `italic ${theme.textMuted}`}>
         {used ? "Sources" : "Searched (not cited)"}
       </span>
@@ -1568,12 +1592,12 @@ export function DocContextChip({
   const preview = (ctx.text || "").replace(/\s+/g, " ").slice(0, 120);
   return (
     <div
-      className={`flex items-start gap-2 px-3 py-2 rounded-xl border text-xs ${theme.border} ${darkMode ? "bg-purple-500/10" : "bg-purple-50"} ${compact ? "max-w-[85%]" : "w-full"}`}
+      className={`flex items-start gap-2 px-3 py-2 rounded-xl border text-xs ${theme.border} ${darkMode ? "bg-blue-500/10" : "bg-blue-50"} ${compact ? "max-w-[85%]" : "w-full"}`}
       title={ctx.text}
     >
       <FileText
         size={14}
-        className={`shrink-0 mt-0.5 ${darkMode ? "text-purple-300" : "text-purple-600"}`}
+        className={`shrink-0 mt-0.5 ${darkMode ? "text-blue-300" : "text-blue-600"}`}
       />
       <div className="flex-1 min-w-0">
         <p className={`font-bold truncate ${theme.text}`}>
@@ -1604,7 +1628,7 @@ function EmptyState({ theme, darkMode, reachable, selectedModel, profiles = [], 
   return (
     // "Safe" centring: centred while it fits, top-aligned once the profile cards make it taller than the list, so
     // its top stays within scroll's reach on a phone.
-    <div className="min-h-full flex flex-col items-center justify-center-safe text-center gap-4 px-6">
+    <div className="chat-empty min-h-full flex flex-col items-center justify-center-safe text-center gap-4 px-6">
       <SoundBook className="w-20 shrink-0 text-blue-500" />
       <div>
         <p className="reader-title mb-3">
