@@ -6,13 +6,29 @@ const MENU_SELECTION = 'read-aloud-selection';
 const MENU_PAGE = 'read-aloud-page';
 const SESSION_PREFIX = 'read:';
 const requests = new Map();
-let opening = Promise.resolve();
+let changingRead = Promise.resolve();
 
 // Order simultaneous menu and popup requests so the last successful read wins.
-function startRead(tabId, mode) {
-    const task = opening.then(() => openRead(tabId, mode));
-    opening = task.catch(() => {});
+function serializeChange(change) {
+    const task = changingRead.then(change);
+    changingRead = task.catch(() => {});
     return task;
+}
+
+function startRead(tabId, mode) {
+    return serializeChange(() => openRead(tabId, mode));
+}
+
+function stopRead(sid) {
+    cancelRead(sid);
+    // The old toolbar can disappear after another tab starts reading.
+    // Only clear the session if this toolbar still owns it.
+    return serializeChange(async () => {
+        const { activeRead } = await chrome.storage.session.get('activeRead');
+        if (sid && sid === activeRead) {
+            await chrome.storage.session.remove(['activeRead', SESSION_PREFIX + sid]);
+        }
+    });
 }
 
 function cancelRead(sid) {
@@ -75,6 +91,7 @@ async function synthesizeForToolbar({ sid, sentences, voice, speed }) {
     const controller = new AbortController();
     requests.set(sid, controller);
     try {
+        await changingRead;
         const { activeRead } = await chrome.storage.session.get('activeRead');
         if (!sid || sid !== activeRead) throw new Error('Reading stopped.');
         return await requestAudio(sentences, voice, speed, controller.signal);
@@ -107,9 +124,8 @@ function fromExtensionPage(sender) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || !fromExtensionPage(sender)) return undefined;
     if (msg.type === 'read-aloud:stop') {
-        cancelRead(msg.sid);
-        sendResponse({ ok: true });
-        return false;
+        stopRead(msg.sid).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+        return true;
     }
     if (msg.type === 'read-aloud:synthesize') {
         synthesizeForToolbar(msg)
