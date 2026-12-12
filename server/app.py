@@ -33,6 +33,7 @@ from .routers.notifications import router as notifications_router
 from .routers.app_info import router as app_info_router
 from .routers.chat_profiles import router as chat_profiles_router
 from .routers.project_documents import router as project_documents_router
+from .routers.project_history import router as project_history_router
 from .routers.project_uploads import router as project_uploads_router
 from .routers.projects import router as projects_router
 from .routers.people import router as people_router
@@ -109,6 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(phone_me_router)
     app.include_router(projects_router)
     app.include_router(project_documents_router)
+    app.include_router(project_history_router)
     app.include_router(project_uploads_router)
     app.include_router(people_router)
     app.include_router(settings_router)

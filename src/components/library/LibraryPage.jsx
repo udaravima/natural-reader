@@ -1,3 +1,4 @@
+import { SearchableSelect } from '../SearchableList';
 import SectionTabs from '../SectionTabs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, FolderOpen, FolderPlus, Share2, X, Check, Trash2, Loader2, BookOpen, Plus, Sparkles } from 'lucide-react';
@@ -130,18 +131,12 @@ function ProjectChips({ doc, projects, theme, onLink, onUnlink, onOpenProject, b
           </span>
         ))}
         {doc.added_via === 'upload' && addable.length > 0 && (
-          <select
-            value=""
-            onChange={(e) => { if (e.target.value) onLink(doc, e.target.value); }}
-            aria-label={`Add ${doc.file_name} to project`}
-            disabled={busy}
-            className={`max-w-[10rem] px-1.5 py-0.5 text-xs rounded border ${theme.border} ${theme.bg}`}
-          >
-            <option value="">+ project</option>
-            {addable.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+          <SearchableSelect theme={theme} value="" settle findLabel="Find a project"
+            onChange={(id) => { if (id) onLink(doc, id); }}
+            aria-label={`Add ${doc.file_name} to project`} disabled={busy}
+            options={[{ value: '', label: '+ project' }, ...addable.map((p) => ({ value: p.id, label: p.name }))]}
+            wrapperClassName="max-w-[10rem]"
+            className={`max-w-[10rem] px-1.5 py-0.5 text-xs rounded border ${theme.border} ${theme.bg}`} />
         )}
       </div>
       {linked.filter((p) => p.id === confirm).map((p) => (
@@ -498,17 +493,10 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
               className={`flex-1 min-w-0 bg-transparent ${theme.text}`}
             />
           </div>
-          <select
-            value={projectFilter}
-            onChange={(e) => setProjectFilter(e.target.value)}
-            aria-label="Filter by project"
-            className={`max-w-full px-3 min-h-11 text-sm rounded-xl border ${theme.border} ${theme.bg}`}
-          >
-            <option value="">All projects</option>
-            {(projects || []).map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+          <SearchableSelect theme={theme} value={projectFilter} onChange={setProjectFilter}
+            aria-label="Filter by project" findLabel="Find a project" wrapperClassName="sm:max-w-xs"
+            options={[{ value: '', label: 'All projects' }, ...(projects || []).map((p) => ({ value: p.id, label: p.name }))]}
+            className={`max-w-full px-3 min-h-11 text-sm rounded-xl border ${theme.border} ${theme.bg}`} />
         </div>
 
         {/* Document rows */}

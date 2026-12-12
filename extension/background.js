@@ -1,12 +1,13 @@
 import { synthesizeBase64 } from './shared/api.js';
-import { getSettings, getToken } from './shared/settings.js';
+import { getSettings, getToken, bindLegacyToken } from './shared/settings.js';
 import { splitSentences, chunkForReading, extractSelectionOrPage } from './shared/text.js';
 
 const MENU_SELECTION = 'read-aloud-selection';
 const MENU_PAGE = 'read-aloud-page';
 const SESSION_PREFIX = 'read:';
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === 'update') getSettings().then(({ baseUrl }) => bindLegacyToken(baseUrl));
     chrome.contextMenus.create({ id: MENU_SELECTION, title: 'Read selection aloud', contexts: ['selection'] });
     chrome.contextMenus.create({ id: MENU_PAGE, title: 'Read whole page aloud', contexts: ['page'] });
 });
@@ -51,7 +52,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 // the sentences come from the caller; the URL and token are read from storage.
 async function synthesizeForToolbar({ sentences, voice, speed }) {
     const { baseUrl } = await getSettings();
-    const token = await getToken();
+    const token = await getToken(baseUrl);
     try {
         return await synthesizeBase64({ sentences, voice, speed, baseUrl, token });
     } catch (e) {

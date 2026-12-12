@@ -1,3 +1,4 @@
+import { SearchableSelect } from '../SearchableList';
 import { useState } from 'react';
 import { choicesFor, summarize } from '../../lib/uploadBatch';
 
@@ -138,11 +139,11 @@ export default function BulkUploadPanel({ theme, project, batch, helperOn = fals
             return (
               <Line key={r.path} theme={theme} mark="" name={r.path}
                 aside={choices.length > 0 && (
-                  <select value={r.choice ?? ''} onChange={(e) => batch.choose(i, e.target.value)}
-                    aria-label={`What to do with ${r.path}`}
-                    className={`max-w-full self-start px-1 py-0.5 rounded border sm:max-w-[14rem] ${theme.border} ${theme.bg}`}>
-                    {choices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-                  </select>
+                  <SearchableSelect theme={theme} value={r.choice ?? ''} onChange={(id) => batch.choose(i, id)}
+                    aria-label={`What to do with ${r.path}`} findLabel="Find a version or action"
+                    options={choices.map((c) => ({ value: c.id, label: c.label }))}
+                    wrapperClassName="sm:max-w-[14rem]"
+                    className={`max-w-full self-start px-1 py-0.5 rounded border sm:max-w-[14rem] ${theme.border} ${theme.bg}`} />
                 )}>
                 <span className={r.action === 'refused' ? 'text-red-500' : ''}>{willDo(r)}</span>
               </Line>

@@ -23,6 +23,13 @@ export function describeEvent(ev) {
     case 'member.role_changed': return `${actor} changed ${self ? 'their own role' : subject} from ${roleLabel(d.from)} to ${roleLabel(d.to)}`;
     case 'member.removed': return `${actor} removed ${subject}`;
     case 'member.left': return `${actor} left the project`;
+    case 'document.renamed': return `${actor} renamed "${d.old_name}" to "${d.name}"`;
+    case 'document.proposed': return `${actor} proposed a new version of "${doc}"`;
+    case 'document.approved': return `${actor} approved a version from ${subject}`;
+    case 'document.rejected': return self ? `${actor} withdrew a proposal` : `${actor} declined a proposal from ${subject}`;
+    case 'project.snapshot': return `${actor} created snapshot "${d.name}"`;
+    case 'project.snapshot_removed': return `${actor} removed snapshot "${d.name}"`;
+    case 'project.history_policy': return `${actor} updated project limits and review settings`;
     case 'document.added': return `${actor} added "${doc}"`;
     case 'document.removed': return d.versions > 1 ? `${actor} removed "${doc}" and its ${d.versions} versions` : `${actor} removed "${doc}"`;
     case 'document.version_added': return `${actor} uploaded v${d.version} of "${doc}"${d.note ? ` — "${d.note}"` : ''}`;

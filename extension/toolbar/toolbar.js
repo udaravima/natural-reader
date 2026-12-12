@@ -4,7 +4,7 @@
 // blob: audio a page-context player needs, silently. The page sees only the
 // frame and the size / move / close notes posted to it below.
 import { getSettings } from '../shared/settings.js';
-import { VOICES } from '../shared/voices.js';
+import { fillVoices, showSpeed } from '../shared/voices.js';
 import { base64ToBlob } from '../shared/api.js';
 
 const sid = location.hash.slice(1);
@@ -21,7 +21,7 @@ const speedIn = bar.querySelector('[data-act="speed"]');
 // The frame is sized to the bar, plus room for its shadow.
 new ResizeObserver(() => {
     const r = bar.getBoundingClientRect();
-    tell('size', { w: Math.ceil(r.width) + 16, h: Math.ceil(r.height) + 16 });
+    tell('size', { w: 700, h: Math.ceil(r.height) + 16 });
 }).observe(bar);
 document.body.style.padding = '8px';
 
@@ -50,6 +50,7 @@ handle.addEventListener('pointercancel', endDrag);
 
 function showError(err) {
     bar.classList.add('error');
+    toggleBtn.disabled = true;
     statusEl.textContent = String(err && err.message ? err.message : err);
     statusEl.title = statusEl.textContent;
 }
@@ -66,77 +67,89 @@ async function main() {
     const { chunks } = session;
     const state = await getSettings();
 
-    for (const v of VOICES) {
-        const opt = document.createElement('option');
-        opt.value = v.id; opt.textContent = v.name;
-        if (v.id === state.voice) opt.selected = true;
-        voiceSel.appendChild(opt);
-    }
+    fillVoices(voiceSel, state.voice, true);
     speedIn.value = String(state.speed);
+    showSpeed(speedIn, document.getElementById('speedVal'));
 
     const audio = new Audio();
-    const urls = [];
+    let url;
     let stopped = false;
+    let paused = false;
+    let ready = false;
+    let index = 0;
+    let next;
     const finish = () => {
         stopped = true;
         audio.pause();
-        urls.forEach((u) => URL.revokeObjectURL(u));
+        if (url) URL.revokeObjectURL(url);
         tell('close');
     };
     bar.querySelector('[data-act="close"]').addEventListener('click', finish);
     bar.querySelector('[data-act="stop"]').addEventListener('click', finish);
-    const showPlaying = (playing) => {
-        toggleBtn.textContent = playing ? '⏸' : '▶';
-        toggleBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
-    };
+
+    function render() {
+        toggleBtn.textContent = paused ? '▶' : '⏸';
+        toggleBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+        const phase = paused ? 'Paused' : ready ? 'Reading' : 'Loading…';
+        statusEl.textContent = chunks.length > 1 ? phase + ' · ' + (index + 1) + '/' + chunks.length : phase;
+    }
+
+    async function play() {
+        if (paused || stopped || !ready) return;
+        try {
+            await audio.play();
+        } catch (err) {
+            if (paused || stopped || err.name === 'AbortError') return;
+            paused = true;
+            render();
+            if (err.name === 'NotAllowedError') statusEl.textContent = 'Press Play to start';
+            else showError(err);
+        }
+    }
+
     toggleBtn.addEventListener('click', () => {
-        if (audio.paused) audio.play().then(() => showPlaying(true)).catch(() => {});
-        else { audio.pause(); showPlaying(false); }
+        paused = !paused;
+        render();
+        if (paused) audio.pause();
+        else play();
     });
-    voiceSel.addEventListener('change', () => { state.voice = voiceSel.value; });
-    speedIn.addEventListener('input', () => { state.speed = parseFloat(speedIn.value); }); // applies at synth time
+    voiceSel.addEventListener('change', () => { state.voice = voiceSel.value; next = null; });
+    speedIn.addEventListener('input', () => { state.speed = Number(speedIn.value); next = null; });
     audio.addEventListener('timeupdate', () => {
         if (audio.duration) progress.value = String((audio.currentTime / audio.duration) * 100);
     });
     progress.addEventListener('input', () => {
-        if (audio.duration) audio.currentTime = (Number(progress.value) / 100) * audio.duration;
+        if (ready && audio.duration) audio.currentTime = (Number(progress.value) / 100) * audio.duration;
     });
 
-    // Prefetch-one-ahead queue.
-    const cache = new Map(); // index -> Promise<Blob>
-    const fetchChunk = (i) => {
-        if (i >= chunks.length) return null;
-        if (!cache.has(i)) {
-            cache.set(i, synthesize({ sentences: chunks[i], voice: state.voice, speed: state.speed }));
-        }
-        return cache.get(i);
-    };
-
-    async function playIndex(i) {
+    // Keep only the current URL and one pending chunk, even on book-length pages.
+    const fetchChunk = (i) => synthesize({ sentences: chunks[i], voice: state.voice, speed: state.speed });
+    async function load() {
         if (stopped) return;
-        if (i >= chunks.length) { finish(); return; }
-        statusEl.textContent = chunks.length > 1 ? `chunk ${i + 1} / ${chunks.length}` : 'reading';
-        let blob;
-        try { blob = await fetchChunk(i); } catch (err) { showError(err); return; }
+        if (index >= chunks.length) { finish(); return; }
+        ready = false;
+        progress.disabled = true;
+        progress.value = '0';
+        if (url) URL.revokeObjectURL(url);
+        url = null;
+        render();
+        const pending = next || fetchChunk(index);
+        next = null;
+        const blob = await pending;
         if (stopped) return;
-        const url = URL.createObjectURL(blob);
-        urls.push(url);
+        url = URL.createObjectURL(blob);
         audio.src = url;
-        const prefetch = fetchChunk(i + 1); // prefetch next while this plays
-        if (prefetch) prefetch.catch(() => {});
-        audio.onended = () => playIndex(i + 1);
-        try {
-            await audio.play();
-            showPlaying(true);
-        } catch {
-            // Chrome's autoplay rules can refuse a start with no click in this
-            // frame; the audio is loaded, so one press of ▶ starts it.
-            showPlaying(false);
-            statusEl.textContent = 'press ▶ to start';
+        ready = true;
+        progress.disabled = false;
+        render();
+        if (index + 1 < chunks.length) {
+            next = fetchChunk(index + 1);
+            next.catch(() => {}); // surfaced when the next part is requested
         }
+        await play();
     }
-
-    playIndex(0);
+    audio.onended = () => { index++; load().catch(showError); };
+    await load();
 }
 
 main().catch(showError);

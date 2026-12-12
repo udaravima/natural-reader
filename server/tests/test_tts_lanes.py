@@ -112,13 +112,30 @@ async def test_one_lane_renders_one_at_a_time_as_before(monkeypatch):
 
 async def test_a_request_waits_for_a_free_lane_in_arrival_order(monkeypatch):
     monkeypatch.setattr(endpoints, "lanes", KokoroLanes([_Engine("a"), _Engine("b")]))
-    speak = _Speak(0.15)
+    # Two executor threads can start in either order when both lanes free
+    # together. Free one at a time so thread scheduling cannot mask FIFO.
+    class Gate:
+        def __init__(self):
+            self.permits = threading.Semaphore(0)
+
+        def wait(self, timeout):
+            assert self.permits.acquire(timeout=timeout), "render was never released"
+
+    gate = Gate()
+    speak = _Speak(release=gate)
     monkeypatch.setattr(endpoints, "_speak", speak)
     tasks = []
-    for text in ("A.", "B.", "C.", "D.", "E."):
-        tasks.append(asyncio.create_task(_pcm(text)))
-        await asyncio.sleep(0.01)
-    await asyncio.gather(*tasks)
+    try:
+        for text in ("A.", "B.", "C.", "D.", "E."):
+            tasks.append(asyncio.create_task(_pcm(text)))
+            await asyncio.sleep(0)  # let the request acquire a lane or queue
+        await _until(lambda: len(speak.entries) == 2)
+        for count in (3, 4, 5):
+            gate.permits.release()
+            await _until(lambda: len(speak.entries) == count)
+    finally:
+        gate.permits.release(5)
+        await asyncio.gather(*tasks)
     order = [text for _, text in speak.entries]
     assert set(order[:2]) == {"A.", "B."} and order[2:] == ["C.", "D.", "E."]
     assert speak.peak == 2

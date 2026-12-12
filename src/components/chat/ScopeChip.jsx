@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown, FileText, FileX, Folder, FolderOpen } from 'lucide-react';
+import { Check, ChevronDown, FileText, FileX, Folder, FolderOpen, Library } from 'lucide-react';
 
 const IDLE = { status: 'idle', projects: [] };
 
 const labelOf = (scope, openDocName) => {
+    if (scope.kind === 'library') return 'All library documents';
     if (scope.kind === 'project') return scope.project?.name ? `Project: ${scope.project.name}` : 'Project unavailable';
     if (scope.kind === 'document') return openDocName ? `This document: ${openDocName}` : 'This document';
     return 'No document';
@@ -12,6 +13,7 @@ const labelOf = (scope, openDocName) => {
 const menuItems = (menu) => [...(menu?.querySelectorAll('[role^="menuitem"]') ?? [])];
 
 const TITLES = {
+    library: 'Search indexed uploads, shares and current files across your projects.',
     none: "The assistant won't read a document in this chat.",
     document: 'The assistant can search and read this document.',
     project: "The assistant can search this project's documents.",
@@ -30,7 +32,7 @@ const TITLES = {
  * `loadProjects()` (a promise of [{id, name}]) only when chosen, not on mount.
  */
 export default function ScopeChip({
-    theme, scope, openDocName = null, openDocVersion = null, openDocProjects = [], onChange, loadProjects,
+    theme, scope, allowLibrary = false, openDocName = null, openDocVersion = null, openDocProjects = [], onChange, loadProjects,
 }) {
     const [open, setOpen] = useState(false);
     const [choose, setChoose] = useState(IDLE);   // the "Choose a project…" list: idle | loading | ready | empty | error
@@ -117,8 +119,8 @@ export default function ScopeChip({
             {p.name}
         </Item>
     );
-    const accent = ['project', 'document'].includes(scope.kind) ? 'text-blue-500' : theme.textMuted;
-    const Icon = scope.kind === 'project' ? Folder : scope.kind === 'document' ? FileText : FileX;
+    const accent = ['project', 'document', 'library'].includes(scope.kind) ? 'text-blue-500' : theme.textMuted;
+    const Icon = scope.kind === 'library' ? Library : scope.kind === 'project' ? Folder : scope.kind === 'document' ? FileText : FileX;
     const oldVersion = openDocVersion != null ? ` · v${openDocVersion} (old version)` : '';
 
     return (
@@ -148,6 +150,10 @@ export default function ScopeChip({
                             <Item radio theme={theme} current={scope.kind === 'document'} icon={<FileText size={12} />} onSelect={() => pick({ kind: 'document' })}>
                                 {`This document: ${openDocName}${oldVersion}`}
                             </Item>
+                        )}
+                        {allowLibrary && (
+                            <Item radio theme={theme} current={scope.kind === 'library'} icon={<Library size={12} />}
+                                onSelect={() => pick({ kind: 'library' })}>All library documents</Item>
                         )}
                         {openDocProjects.map(projectItem)}
                         {loadProjects && (

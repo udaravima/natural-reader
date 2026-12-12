@@ -113,6 +113,7 @@ export default function ChatView({
   // `loadProjects` for the chip's "Choose a project…".
   openDocName = null,
   openDocVersion = null,
+  allowLibrary = false,
   openDocProjects = [],
   scope = null,
   setScope = null,
@@ -677,6 +678,7 @@ export default function ChatView({
                   scope={scope}
                   openDocName={openDocName}
                   openDocVersion={openDocVersion}
+                  allowLibrary={allowLibrary}
                   openDocProjects={openDocProjects}
                   onChange={setScope}
                   loadProjects={loadProjects}

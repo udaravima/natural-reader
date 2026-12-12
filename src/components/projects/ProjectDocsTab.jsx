@@ -1,3 +1,5 @@
+import ProjectHistory from './ProjectHistory';
+import { SearchableSelect } from '../SearchableList';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ProjectDocRow from './ProjectDocRow';
 import NameMatchDialog from './NameMatchDialog';
@@ -34,22 +36,25 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
   const member = project.my_role !== null;
   const { can } = project;
 
-  const load = useCallback(async () => {
+  const revision = useRef(0);
+  const load = useCallback(async (poll = false) => {
     if (!member) return;
+    const ticket = ++revision.current;
     try {
       const [inProject, all] = await Promise.all([
         api.documents(project.id),
-        can.file_docs ? api.myDocs() : Promise.resolve([]),
+        !poll && can.file_docs ? api.myDocs() : Promise.resolve([]),
       ]);
+      if (ticket !== revision.current) return;
       setDocs(inProject);
-      setMine(all.filter((d) => d.added_via === 'upload'));
+      if (!poll) setMine(all.filter((d) => d.added_via === 'upload'));
       setError(null);
     } catch (e) {
-      setError(e.message);
+      if (ticket === revision.current) setError(e.message);
     }
   }, [api, project.id, can.file_docs, member]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); return () => { revision.current++; }; }, [load]);
 
   // Whether a helper model is set up: Generate, "Write tags" and the upload's tick are offered only then.
   const [helperOn, setHelperOn] = useState(false);
@@ -91,15 +96,16 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
   const polls = useRef(0);
   useEffect(() => {
     if (!settling) { polls.current = 0; return undefined; }
+    if (busy || error) return undefined;
     let live = true;
     // The next read is scheduled only after this one finishes: no overlap.
     const timer = setTimeout(async () => {
       polls.current += 1;
-      await load();
+      await load(true);
       if (live) setPollTick((n) => n + 1);
     }, polls.current < FAST_POLLS ? POLL_MS : SLOW_POLL_MS);
     return () => { live = false; clearTimeout(timer); };
-  }, [settling, pollTick, load]);
+  }, [settling, pollTick, load, busy, error]);
 
   // One action at a time across the tab. Any refusal reloads, because our
   // role may have changed; `ok` is a message or a function of the result.
@@ -116,8 +122,8 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
       onRefused?.();
       return false;
     } finally {
-      setBusy(false);
       await load();
+      setBusy(false);
     }
   }, [load, onChanged, onRefused, showToast]);
 
@@ -130,6 +136,17 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
   if (!member) {
     return <p className={`text-xs ${theme.textMuted}`}>Only members can see this project&apos;s documents.</p>;
   }
+  // Count across the project so filtering never hides a name collision.
+  const names = new Map();
+  const sameNames = new Map();
+  for (const doc of docs || []) {
+    const group = names.get(doc.name.trim().toLowerCase()) || [];
+    group.push(doc);
+    names.set(doc.name.trim().toLowerCase(), group);
+  }
+  for (const group of names.values()) {
+    if (group.length > 1) group.forEach((doc, i) => sameNames.set(doc.id, `${i + 1} of ${group.length}`));
+  }
   const unfiled = mine.filter((d) => !(d.projects || []).some((p) => p.id === project.id));
   const needle = filterText.trim().toLowerCase();
   const shown = (docs || []).filter((d) => (!activeTag || (d.tags || []).includes(activeTag))
@@ -140,7 +157,7 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
   const pickButton = `px-3 py-2 text-sm font-medium rounded-lg border disabled:opacity-50 ${theme.border} ${theme.bg}`;
   return (
     <div role="region" aria-label={`Documents in ${project.name}`} {...dropTarget}
-      className={`relative flex flex-col gap-2 ${dragging ? 'outline-dashed outline-2 outline-blue-500 rounded' : ''}`}>
+      className={`relative min-w-0 flex flex-col gap-2 ${dragging ? 'outline-dashed outline-2 outline-blue-500 rounded' : ''}`}>
       {dragging && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded bg-blue-500/10 text-xs text-blue-500">
           Drop to upload to &quot;{project.name}&quot;
@@ -150,19 +167,17 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             {unfiled.length > 0 && (
-              <select
-                value=""
-                onChange={(e) => {
-                  const d = unfiled.find((x) => x.doc_id === e.target.value);
+              <SearchableSelect theme={theme} value="" settle findLabel="Find a library document"
+                options={[{ value: '', label: 'File a document…' },
+                  ...unfiled.map((d) => ({ value: d.doc_id, label: d.file_name }))]}
+                onChange={(id) => {
+                  const d = unfiled.find((x) => x.doc_id === id);
                   if (d) filing.file({ projectId: project.id, projectName: project.name, docId: d.doc_id, label: d.file_name });
                 }}
                 disabled={busy || filing.busy}
-                aria-label="File a document into this project"
-                className={`self-start max-w-full px-3 py-2 text-sm rounded-lg border ${theme.border} ${theme.bg}`}
-              >
-                <option value="">File a document…</option>
-                {unfiled.map((d) => <option key={d.doc_id} value={d.doc_id}>{d.file_name}</option>)}
-              </select>
+                aria-label="File a document into this project" wrapperClassName="sm:max-w-xs"
+                className={`min-w-0 max-w-full px-3 py-2 text-sm rounded-lg border ${theme.border} ${theme.bg}`}
+              />
             )}
             <button onClick={() => filesInput.current?.click()} disabled={!canPick} className={pickButton}>Upload files</button>
             <button onClick={() => folderInput.current?.click()} disabled={!canPick} className={pickButton}>Upload folder</button>
@@ -173,11 +188,14 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
           <span className={`text-xs ${theme.textMuted}`}>You can also drop files or a folder here.</span>
         </div>
       )}
+      {api.history && member && (
+        <ProjectHistory key={project.id} {...{ theme, api, project, busy, run, onOpenDoc }} />
+      )}
       <BulkUploadPanel theme={theme} project={project} batch={batch} helperOn={helperOn} />
       {error && (
         <div role="alert" className="flex items-center gap-2 text-xs text-red-500">
           <span>{error}</span>
-          <button onClick={load} className="underline">Retry</button>
+          <button onClick={() => load()} className="underline">Retry</button>
         </div>
       )}
       {docs === null ? (
@@ -201,7 +219,7 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
           {shown.length === 0 && <p className={`text-xs ${theme.textMuted}`}>No documents match.</p>}
           {shown.map((d) => (
             <ProjectDocRow key={d.id} theme={theme} api={api} project={project} doc={d}
-              others={docs.filter((o) => o.id !== d.id)} mine={mine} busy={busy} run={run} onOpenDoc={onOpenDoc}
+              documents={docs} sameNames={sameNames} mine={mine} busy={busy} run={run} onOpenDoc={onOpenDoc}
               helperOn={helperOn} activeTag={activeTag} onTag={(t) => setActiveTag(activeTag === t ? null : t)} />
           ))}
         </>

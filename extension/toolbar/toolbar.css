@@ -1,21 +1,29 @@
-html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+html, body { margin: 0; background: transparent; overflow: hidden }
 .bar {
-    display: inline-flex; align-items: center; gap: 10px;
-    padding: 8px 12px; border-radius: 12px;
-    background: #1f2430; color: #f5f7fa;
-    font: 13px/1.4 system-ui, sans-serif;
-    box-shadow: 0 4px 14px rgba(0,0,0,.35);
-    user-select: none; white-space: nowrap;
+    display: grid; align-items: center; gap: 8px;
+    grid-template-columns: 22px 40px 40px minmax(64px,1fr) minmax(110px,1.6fr) 100px 40px;
+    grid-template-areas: "drag toggle stop progress voice speed close" "drag toggle stop status voice speed close";
+    padding: 10px; border-radius: 16px; border: 1px solid var(--line);
+    background: var(--paper); box-shadow: 0 2px 8px #0003; user-select: none;
 }
-.bar button {
-    background: #2d3444; color: inherit; border: 0; border-radius: 8px;
-    padding: 6px 10px; cursor: pointer; font: inherit;
+.bar button { padding: 0; font-size: 17px }
+.bar select { font-size: 13px; grid-area: voice }
+.bar label { grid-area: speed; font-size: 12px }
+.bar input { display: block; height: 24px }
+.handle { grid-area: drag; cursor: grab; color: var(--muted); touch-action: none; font-size: 20px }
+[data-act=toggle] { grid-area: toggle; background: var(--accent); color: var(--on-accent) }
+[data-act=toggle]:hover { background: var(--accent); filter: brightness(.9) }
+[data-act=stop] { grid-area: stop }
+[data-act=close] { grid-area: close }
+.progress { grid-area: progress }
+.status { grid-area: status; font-size: 12px; color: var(--muted); text-align: center }
+.bar.error .status { grid-column: 1 / -1; grid-row: 3; color: var(--error) }
+@media (max-width: 560px) {
+    .bar {
+        grid-template-columns: 20px 40px 40px 1fr 40px;
+        grid-template-areas: "drag toggle stop status close" "progress progress progress progress progress"
+                             "voice voice voice speed speed";
+    }
+    .bar.error .status { grid-row: 4 }
+    .bar label { max-width: 140px; width: 100%; justify-self: end }
 }
-.bar button:hover { background: #3a4256; }
-.bar button:disabled { opacity: .5; cursor: default; }
-.bar select, .bar input[type="range"] { font: inherit; }
-.handle { cursor: grab; padding: 0 4px; opacity: .6; touch-action: none; }
-.status { min-width: 70px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
-.progress { width: 120px; }
-.bar.error { background: #5b2330; }
-.bar.error .status { white-space: normal; min-width: 320px; max-width: 420px; opacity: 1; }
