@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Natural Reader — Read Aloud",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Read selected text or the whole page aloud using your Natural Reader server's Kokoro voices.",
   "permissions": [
     "contextMenus",

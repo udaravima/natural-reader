@@ -20,7 +20,10 @@ it('keeps a pending pause, replaces stale prefetch and releases completed audio'
         .mockResolvedValueOnce({ chunks: [['one'], ['two']] })
         .mockReturnValueOnce(pending)
         .mockResolvedValue({ ok: true, audio: 'YQ==' });
-    vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { sync: { get: async () => ({}) } } });
+    vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: {
+        onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+        session: { get: async () => ({ activeRead: location.hash.slice(1) }) },
+        sync: { get: async () => ({}) } } });
     await import('./toolbar.js');
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
     const toggle = document.querySelector('[data-act=toggle]');
@@ -39,4 +42,5 @@ it('keeps a pending pause, replaces stale prefetch and releases completed audio'
     expect(revoke).toHaveBeenCalledTimes(1);
     document.querySelector('[data-act=stop]').click();
     expect(revoke).toHaveBeenCalledTimes(2);
+    expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'read-aloud:stop' }));
 });
