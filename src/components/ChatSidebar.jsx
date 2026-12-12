@@ -64,8 +64,6 @@ export default function ChatSidebar({
                     naturally and the user can scroll the whole sidebar when many are open. */}
                 <div className="flex-1 overflow-y-auto custom-scrollbar">
 
-                {/* MODEL — pick the active model; full chat/inference settings
-                    now live on the Settings page. */}
                 <Section
                     theme={theme}
                     title="Model"
@@ -306,9 +304,6 @@ export default function ChatSidebar({
     );
 }
 
-// One labelled dropdown in the Inference block. Discrete options rather than a
-// slider or free text: a num_ctx change forces Ollama to reload the model, so a
-// value that changed on every keystroke would thrash the runner.
 // Reusable collapsible section for the chat sidebar.
 // Header is a button; body is conditionally rendered with its own scroll container.
 function Section({ theme, title, icon, count, defaultOpen = true, headerAction, bodyClassName = '', children }) {

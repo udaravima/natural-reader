@@ -46,7 +46,7 @@ SETTINGS: dict[str, tuple[Any, Callable[[Any], bool], tuple | None]] = {
     "chatAutoTts": (False, _bool, None),
     # When auto-read starts: while the reply streams, or once it is complete.
     "chatTtsMode": ("after-complete", lambda v: v in TTS_MODES, TTS_MODES),
-    # The model's thinking, for a model the user hasn't set it for.
+    # Deployment-wide thinking policy for typed chats. Talk always requests off.
     "think": ("off", lambda v: v in THINK, THINK),
     "selectedVoice": ("af_heart", lambda v: isinstance(v, str) and bool(_VOICE.match(v)), None),
     "playbackSpeed": (1.0, _speed, None),

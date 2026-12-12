@@ -22,7 +22,20 @@ If you're touching a feature, its "owner" doc below is the first thing to read.
 | 12 | [superpowers/handoff/](superpowers/handoff/) | Session continuity | One folder per feature build: what shipped, how it was verified (walks, evals), rulings, what's deferred. Newest: [project chat](superpowers/handoff/2026-10-18-project-chat/HANDOFF.md) |
 | 13 | [../HANDOVER.md](../HANDOVER.md) | Session continuity | Session notes, newest on top; the top entry is where a fresh session starts, with the procedure and the recommended order of work |
 
-Quick routing:
+## Checking feature status
+
+Start with the [user guide](USER_GUIDE.md#library-documents-on-the-server)
+for the current workflow and [Unreleased](../CHANGELOG.md#unreleased) for
+changes since the latest tag. See [Library capabilities and limits](LIBRARY.md#current-capabilities-and-limits)
+for versioning and [project chat](CHAT_WITH_PDF.md#66-asking-a-whole-project-c21)
+for retrieval rules.
+
+Dated plans, handoffs and session notes record the state at the time.
+Unchecked steps can describe features that shipped later. For example,
+project chat, bulk uploads and **Retry index** are available today.
+Use the [test map](TESTING.md) to find checks for a disputed feature.
+
+## Quick routing
 
 - "Why can't this user log in?" → USER_GUIDE (FAQ) then IDENTITY_AND_ROLES;
   if it's a *deployment* symptom (redirect_uri error, mixed content, cookie never

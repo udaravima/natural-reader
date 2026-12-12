@@ -153,12 +153,13 @@ gone, it's gone, for everyone who reads that project through that placement.
 
 ## Versions (V1)
 
-A revised file becomes a **new version of a document in a project**, not a
-second document. A project shows each document once, with its history; the
-Library and project listings show only current versions; old versions stay
-openable and restorable, and chat answers from whichever version is open,
-saying so when it's an old one. History exists **only inside projects**: a personal library stays
-flat. (Design: [superpowers/specs/2026-10-12-document-versions-design.md](superpowers/specs/2026-10-12-document-versions-design.md).)
+A project lists each document once under its current filename. Uploading a
+revision or restoring a previous version makes a new current version
+immediately. Personal library entries stay independent, so a user may still
+hold a copy of an older version. Opening that version allows single-document
+chat about it. Project chat searches indexed current versions only.
+
+[Original versioning design](superpowers/specs/2026-10-12-document-versions-design.md)
 
 ### The model
 
@@ -462,7 +463,7 @@ route's role gets `403 insufficient_role`.
 
 | Route | Role | Notes |
 |-------|------|-------|
-| `GET /v1/projects/{id}/documents` | Reader+ | Current, verified versions only: `[{id, name, version, versions_count, doc_id, state, updated_at, updated_by}]`, sorted by name. |
+| `GET /v1/projects/{id}/documents` | Reader+ | Current, verified versions only: `[{id, name, version, versions_count, doc_id, state, error_message, updated_at, updated_by, tags, description, generated, edited, describing, queued, queue_ahead?}]`, sorted by name. |
 | `GET /v1/projects/{id}/documents/{document_id}/versions` | Reader+ | Verified versions, newest first: `[{version, doc_id, file_name, note, origin, origin_version, added_by, added_at, is_current, state}]`. |
 | `POST /v1/projects/{id}/documents/{document_id}/versions` | Contributor+ | Multipart `file` + optional `file_name`, `note` → `201 {version, doc_id, state, restored_from}`. `restored_from` is `null` unless the bytes matched an older version, which makes it a restore. `413`/`415`/`422` as for `POST /v1/docs`; a note over 500 characters is `422 note_too_long`. |
 | `POST /v1/projects/{id}/documents/{document_id}/versions/from-library` | Contributor+ | JSON `{doc_id, note}`, for a file you hold a verified upload entry for → `201`, same shape. |
@@ -475,6 +476,11 @@ route's role gets `403 insufficient_role`.
 The codes: `already_current`, `current_elsewhere`, `older_version`,
 `name_exists`, `is_current`, `merge_self`. Changes are recorded in the
 project's Activity feed.
+
+The list includes `queue_ahead` only for queued rows. `describing` covers
+pending and running helper jobs. `generated` records whether the helper has
+written metadata for this version in this project. `edited` indicates a
+project override.
 
 ### Uploading many files into a project (`server/routers/project_uploads.py`)
 
@@ -593,25 +599,40 @@ each indexed document gets up to 5 tags and a one-line description.
 
 ## Frontend
 
-A **Library** view (`viewMode: 'library'`, `src/components/library/LibraryPage.jsx`)
-in the reader window's view switcher, available to any active user. It lists
-readable docs with search-as-you-type (`?q=`), a project filter, and — on
-rows you hold an entry for — inline tag editing and a **Remove from my
-library** control (with a confirmation that says people and projects who
-have it keep their copies). A row you only see through a project shows a
-purple **"via project"** badge and has no remove control; a row someone
-shared with you shows a blue **"shared by …"** badge naming the sharer.
-Every row has an **Open** button that opens the document in the reader (see
-"Sharing," above). A
-doc you uploaded gets a project-chip selector to file it into any project
-you can see; the **×** on a chip only appears where you may remove documents
-from that project, matching "projects govern their documents" above. A chip
-reads `Project X · v3`: the name opens the project's page, and **×** removes
+**Reader home** (development since v2.17.0) offers **From Library** even
+without local history. `WelcomeScreen` mounts `LibraryPicker` on demand.
+It requests `GET /v1/docs` and filters filenames locally with `FilterList`
+above eight rows. Selecting a row passes its document ID and filename to
+the same `openServerDoc` path as Library. **Recently opened** uses the
+account’s browser storage instead.
+
+**Library** (`src/components/library/LibraryPage.jsx`) opens on **Projects**.
+**Documents** sends `q` and `project_id` to `GET /v1/docs`. It shows
+**shared by …** for shared entries and **via project** for project-only
+access. Entries in the user’s library support personal tags and **Remove
+from my library**. Removing an entry preserves other holders’ access.
+
+**Open** sends the selected document to Reader. On a document you uploaded,
+the project selector offers projects where you have permission to file it.
+The **×** on a project chip appears only if you can remove documents from
+that project. A chip reads `Project X · v3`: the name opens the project's page, and **×** removes
 the project's document with its whole history (with more than one version it
 asks *Remove … and its N versions from …?* first). A row whose content a
 project has moved past shows a muted line, *Project X has a newer version
 (v3)*, with **Open current**; your own copy stays yours. Version actions live
-on each project's Documents tab, never in the Library.
+on each project’s **Documents** tab.
+
+`ProjectDocsTab` combines a local text filter over name, description and
+tags with an optional exact tag selection. Filing, choosing a version from
+the library and choosing a merge target use native selects. The document
+filter does not search those menus. The merge picker includes version and
+uploader information to distinguish identical names.
+
+While indexing or helper work is active, the tab refreshes after each
+completed poll, initially every three seconds and every 15 seconds after
+200 polls. Contributors and above also refresh their upload choices on
+each poll. **Retry index** is available to them for an unqueued current
+document that is not indexed.
 
 The **upload/register surface** (`src/components/PdfViewer.jsx` toolbar)
 sends the file's bytes directly in the registration request — there's no
@@ -679,9 +700,15 @@ email domain, when it's listed in `USER_DIRECTORY_DOMAINS`) or `open`
 (type-ahead over everyone). A full email works in every mode, and an admin
 always gets type-ahead over everyone.
 
-## What's next (out of scope here)
+## Current capabilities and limits
 
-Project chat shipped in v2.4 ([CHAT_WITH_PDF.md](CHAT_WITH_PDF.md#66-asking-a-whole-project-c21)).
-Still planned: comparing two versions and reviewing a version before it
-becomes current, and asking all of your documents at once, whatever project
-they are in.
+- [Project chat](CHAT_WITH_PDF.md#66-asking-a-whole-project-c21) searches the
+  indexed current versions in one project. Library search filters metadata.
+  The Librarian profile does not extend chat to every accessible project.
+- History supports opening, restoring and deleting old versions. Merging
+  preserves the versions and has no undo action. **Keep both** during filing
+  creates a separate document and does not reconstruct a previous history.
+- Document names follow the current file. There is no independent rename,
+  comparison between revisions, approval queue or point-in-time project view.
+- Project versions have no automatic expiry or per-project storage quota.
+  Upload size limits and limits on project creation are separate controls.

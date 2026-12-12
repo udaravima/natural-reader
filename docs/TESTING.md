@@ -133,6 +133,26 @@ Backend test conventions that matter when writing new cases:
 
 ## Feature → test ownership
 
+### Shared inference settings after v2.17.0
+
+- `test_chat_turns.py` sends legacy overrides to the HTTP endpoint and checks the provider settings for typed and spoken turns.
+- `test_helper.py` checks running Ollama context reuse, model matching, overrides, unavailable status and the context ceiling using a simulated provider.
+
+### Reader home and navigation on development after v2.17.0
+
+| Test file under `src/` | What it checks |
+|---|---|
+| `components/WelcomeScreen.test.jsx` | Opens the selected server document through a callback with no local history, loads on demand, filters filenames and retries a failed request. Uses a mocked server. |
+| `components/Sidebar.sections.test.jsx` | A filtered chapter still navigates to the original PDF destination. |
+| `components/ChatSidebar.titles.test.jsx` | Filters a long session list by title and clears the query. |
+| `favicon.test.js` | The HTML references icon files that exist under `public/`. |
+
+For a browser check, switch between Reader, Chat and Library with narration
+active. Compare the view switcher, bell and account positions at 360 px and
+at desktop widths. Repeat with a long folder name and audiobook export in
+progress. Check that **From Library** keeps long filenames inside the picker.
+These layout checks need a browser because jsdom does not measure positions.
+
 ### Auth config & startup guards
 
 | File | Case | Asserts |
@@ -380,8 +400,8 @@ Counts are collected cases (parametrized ones expanded) in the whole file, new a
 
 | File | Pins |
 |---|---|
-| `test_model_settings.py` (74, new) | the six settings' parsing and the console's refusals (a size outside 2,048-2,097,152, a window outside 1,024-10,000,000, a locality that isn't local/cloud); maps stored sorted, lists unique in order; console beats env and a reset returns to it; the reader chain names the variable that decided it; **`num_ctx_for`'s order: per-model size, deployment size, the person's value, 16,384, always clamped**; a non-sized model ignores the deployment sizes and passes the person's value; **`sizes_context`**: any self-hosted Ollama is sized whatever its host, Ollama cloud names / ollama.com / `openai`-kind are not, and a provider marked Cloud still is (P11); **`is_local`**: localhost, private, loopback and 100.64.0.0/10, single-label and `.local/.lan/.internal/.home.arpa` hosts, one trailing dot ignored, the admin's override; `:latest` doesn't matter; declared windows (console, then `INFERENCE_<NAME>_CONTEXT_WINDOW`, a bad value ignored with one warning); `offered` narrows and a selection whose models are all gone offers nothing |
-| `test_chat_orchestrator.py` (96) | **a local Ollama turn sends 16,384 with no setting; a remote self-hosted one is sized too; the admin's size beats the person's, and unset keeps theirs; a cloud model keeps the personal value;** history is trimmed to a declared window for an `openai`-kind model; an unreadable `models` row falls back to the environment; **the reader is sized to its own model, gets none on a cloud chat model even when the person set a size, is held to the ceiling, gets none when its model ignores `num_ctx`;** an unresolvable reader never fails the turn; the console's reader beats the environment's; the reader keeps its other knobs |
+| `test_model_settings.py` (74, new) | the six settings' parsing and the console's refusals (a size outside 2,048-2,097,152, a window outside 1,024-10,000,000, a locality that isn't local/cloud); maps stored sorted, lists unique in order; console beats env and a reset returns to it; the reader chain names the variable that decided it; **`num_ctx_for`'s order: per-model size, deployment size, 16,384, always clamped**; a non-sized model receives no context override; **`sizes_context`**: any self-hosted Ollama is sized whatever its host, Ollama cloud names / ollama.com / `openai`-kind are not, and a provider marked Cloud still is (P11); **`is_local`**: localhost, private, loopback and 100.64.0.0/10, single-label and `.local/.lan/.internal/.home.arpa` hosts, one trailing dot ignored, the admin's override; `:latest` doesn't matter; declared windows (console, then `INFERENCE_<NAME>_CONTEXT_WINDOW`, a bad value ignored with one warning); `offered` narrows and a selection whose models are all gone offers nothing |
+| `test_chat_orchestrator.py` (96) | **a local Ollama turn sends 16,384 with no setting; a remote self-hosted one is sized too; both the configured and fallback sizes ignore personal overrides, as do cloud models;** history is trimmed to a declared window for an `openai`-kind model; an unreadable `models` row falls back to the environment; **the reader is sized to its own model, gets none on a cloud chat model even when the person set a size, is held to the ceiling, gets none when its model ignores `num_ctx`;** an unresolvable reader never fails the turn; the console's reader beats the environment's; the reader keeps its other knobs |
 | `test_chat_reader.py` (78) | **`fit_input_chars` keeps every batch inside the window (a property over many sizes), is `READER_INPUT_CHARS` with no window and never exceeds it;** the configured size is sent on every batch, never a per-batch one; a reader of `chat` uses the turn's model; the default reader is the chat model; a batch holds at most 16 passages |
 | `test_chat_turns.py` (27) | a model the console left out is refused (422 `model_not_allowed`), one it selected is allowed, no selection allows what the environment allows, an unreadable `models` row doesn't stop a turn |
 | `test_inference_router.py` (15) | `GET /v1/inference/models` follows the console's selection; a self-hosted Ollama model reports `context_size {fixed, auto}`, a cloud or `openai`-kind one has none; a self-hosted Ollama on a public host gets the entry; an unreadable row falls back to the environment. Note: the file defines the `client` fixture twice and the later one wins, so every test in it runs as the seed admin, not `u1` (a deferred review finding) |
@@ -390,7 +410,7 @@ Counts are collected cases (parametrized ones expanded) in the whole file, new a
 | `test_app_wiring.py`, `test_admin_settings.py`, `test_deployment_info.py` | CORS exposes `X-Total-Count`; the `models` section round-trips through `PUT`/`GET /v1/admin/settings/models`; Deployment's read-only list has no "Reading model" row |
 | `ModelsSection.test.jsx` (24, new) | the six rows from a settings payload and a catalog; Save off for an invalid size (with the reason, and clearing once fixed) and for an invalid deployment size; a per-model size adds or removes only its key; a declared window below 1,024 is refused; **a model whose provider is set to Cloud keeps its per-model size box** (Cloud is cost-only); an Ollama cloud model or an ollama.com provider is never sized; **Auto** names what the host rule detected; none ticked says every allowed model is offered, and a stored id the catalog no longer lists survives a toggle; a catalog that fails leaves the settings rows; the current reader stays choosable; `role="alert"` on a refusal; help and source lines tied to each control; the toast "applies from the next message" |
 | `AdminConsole.test.jsx` | a Models tab between Projects and Documents; Overview's **Open models** opens it; the unsaved-changes prompt covers Models; **People search**: first page of 50 and the total, one request 300 ms after typing stops with `q`, status and capability apply at once and combine, **Show more** appends and disappears when all are loaded, "No one matches.", **a late answer to an older search never overwrites the newest**, a reload after an edit keeps the search and the pages loaded |
-| `SettingsDialog.test.jsx`, `inferenceLimits.test.js` | a fixed size disables **Context window**, says "Set by your admin: N tokens." and keeps the person's stored value; a thousands separator; **Auto** names the size it resolves to; a model with no `context_size` is as before; the snake_case payload is read into camelCase; the Auto label is the only option changed |
+| `SettingsDialog.test.jsx`, `inferenceLimits.test.js` | Chat has no personal inference controls. The context meter reads the server’s fixed or automatic value. |
 | `phoneTargets.test.jsx` | 44 px classes on Models' controls and on People's search, filters and **Show more** (class assertions: jsdom has no layout) |
 
 **Walked in the running app:** not yet. Task 11 of the plan (the in-app walk) is
@@ -556,7 +576,7 @@ frontend half is now a thin SSE reader plus a pure event reducer:
 | `chatEvents.test.js` | the pure `applyEvent` reducer: text/reasoning deltas, tool panel entries, `data-context`/`data-notice`, `finish`/`error`/`aborted` outcomes — fed from the same fixture files the backend's orchestrator tests write (`chatFixtures.testutil.js` / `server/tests/fixtures/chat_events/*.jsonl`), so a format change on either side fails a test |
 | `chatTransport.test.js` | now just `GET /v1/inference/models` (`MODELS_PATH`) and `budgetDetail`/`formatResetAt` parsing |
 | `ChatView.status.test.jsx` (10) | "Still generating…" for a reload mid-reply, "Stopped" for an aborted one; the held-back and larger-than-context notes drawn under a reply, and again after a reload |
-| `InferenceRow.test.jsx` | per-model settings row, replacing the removed source-toggle UI |
+| `useChatEngine.test.js` | Chat and Talk omit legacy model settings. |
 
 ### Frontend: budget UX
 

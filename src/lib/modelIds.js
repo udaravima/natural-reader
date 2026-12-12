@@ -43,14 +43,6 @@ export function modelLabel(model) {
     return badges.length ? `${model.name} · ${badges.join(' · ')}` : model.name;
 }
 
-// Which per-model settings a provider honours (spec §4.2): context size and
-// keep-alive are Ollama-only; thinking hides only when the model says it can't.
-// Unknown model (list not loaded yet) = show everything, today's behaviour.
-export function supportedKnobs(model) {
-    const ollama = !model || model.kind === 'ollama';
-    return { numCtx: ollama, keepAlive: ollama, think: model?.capabilities?.thinking !== false, numPredict: true };
-}
-
 // The options of a model dropdown (components/SearchableList.jsx), grouped by provider: with no models, the one line
 // saying so; a pick that has gone from the list stays, marked; and `prompt`, if given, heads a list with no pick.
 export function modelOptions(models, selected, { empty = 'No models found', prompt } = {}) {

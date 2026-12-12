@@ -132,3 +132,49 @@ async def test_load_config_names_the_canonical_model_and_its_place(db_conn, monk
     assert cloud.local is False and cloud.num_ctx is None
     off = await helper.load_config(db_conn, OLLAMA_ENV)
     assert off.model == "" and off.on is False
+
+
+@pytest.mark.parametrize("name,loaded,cap,override,expected", [
+    ("gemma4:e4b", 128000, 128000, None, 128000),
+    ("gemma4:e4b", 128000, 32768, None, 16384),
+    ("gemma4:e4b", 128000, 32768, 8192, 8192),
+    ("gemma4:other", 8192, 32768, None, 16384),
+    ("gemma4:e4b", None, 8192, None, 8192),
+    ("gemma4:e4b", False, 32768, None, 16384),
+])
+async def test_helper_reuses_only_matching_permitted_runner(router, monkeypatch, name, loaded, cap, override, expected):
+    from unittest.mock import AsyncMock
+    from server.services import model_settings
+
+    requests = []
+
+    def status(request):
+        requests.append(request.url.path)
+        return httpx.Response(200, json={"models": [{"name": name, "context_length": loaded}]})
+
+    monkeypatch.setenv("INFERENCE_NUM_CTX_MAX", str(cap))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(status)) as client:
+        llm = router(Router(load_provider_configs(OLLAMA_ENV), client))
+        monkeypatch.setattr(llm, "complete", AsyncMock(return_value="done"))
+        ms = model_settings.from_env({"INFERENCE_LOCAL_NUM_CTX": str(override)} if override else {})
+        cfg = helper._placed(ms, "gemma4:e4b", 5, 6000)
+        assert requests == []
+        await helper.ask(cfg, "brief", "sample", max_output_chars=600, user_id=None)
+        assert llm.complete.await_args.args[2].num_ctx == expected
+        assert requests == ([] if override else ["/api/ps"])
+
+
+async def test_unavailable_status_falls_back_and_cloud_skips_probe(router, monkeypatch):
+    from unittest.mock import AsyncMock
+    from server.services import model_settings
+
+    monkeypatch.setenv("INFERENCE_NUM_CTX_MAX", "32768")
+    async with httpx.AsyncClient() as client:
+        llm = router(Router(load_provider_configs(OLLAMA_ENV), client))
+        probe = AsyncMock(side_effect=TimeoutError)
+        monkeypatch.setattr(llm.providers["ollama"], "loaded_context_lengths", probe)
+        local = helper._placed(model_settings.from_env({}), "gemma4:e4b", 5, 6000)
+        assert await helper._context_for_call(local) == 16384
+        cloud = helper._placed(model_settings.from_env({}), "gemma4:31b-cloud", 5, 6000)
+        assert await helper._context_for_call(cloud) is None
+        probe.assert_awaited_once()

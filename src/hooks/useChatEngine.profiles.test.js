@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChatEngine } from './useChatEngine';
-import { INFERENCE_DEFAULTS } from './inference';
 import { postTurn } from '../lib/chatStream';
 import { apiFetch } from '../utils/apiFetch';
 import { bodyOf, loadFixture, sseText } from '../lib/chatFixtures.testutil';
@@ -24,7 +23,7 @@ const ok = (events) => ({ ok: true, status: 200, body: bodyOf(sseText(events)), 
 const turnUsing = (profileId, profileName) => ok(loadFixture('plain').map((e) => (e.type === 'start'
     ? { ...e, profileId, profileName } : e)));
 const props = () => ({
-    selectedModel: 'ollama:m', chatTtsMode: 'after-complete', chatAutoTts: false, inference: { ...INFERENCE_DEFAULTS },
+    selectedModel: 'ollama:m', chatTtsMode: 'after-complete', chatAutoTts: false,
     isLocalhost: false, selectedVoice: 'af_heart', playbackSpeed: 1, requestTimeout: 15, apiHost: '', apiPort: '8000',
     currentDocId: null, synthesizeText: vi.fn(), playChatUrl: vi.fn(), playChatSpeech: vi.fn(), stopChatPlayback: vi.fn(),
     showToast: vi.fn(),
