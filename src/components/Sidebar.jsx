@@ -80,10 +80,11 @@ export default function Sidebar({
                         {textItems.map((text, i) => (
                             <button
                                 key={i}
+                                aria-current={currentSentenceIndex === i ? "true" : undefined}
                                 ref={el => sentenceRefs.current[i] = el}
                                 onClick={() => handleMobileSentenceClick(i)}
                                 onContextMenu={(e) => handleSentenceContextMenu(e, i)}
-                                className={`w-full text-left p-3 rounded-xl text-xs leading-relaxed transition-all ${currentSentenceIndex === i
+                                className={`w-full text-left p-3 rounded-xl text-sm leading-relaxed transition-all ${currentSentenceIndex === i
                                     ? 'bg-blue-600 text-white shadow-sm font-medium'
                                     : `${theme.hover} ${theme.textSecondary} hover:shadow-sm`
                                     }`}
@@ -130,7 +131,7 @@ export default function Sidebar({
                                         }
                                     }
                                 }}
-                                className={`w-full text-left p-3 rounded-xl text-xs leading-relaxed transition-all ${theme.hover} ${theme.textSecondary} hover:shadow-sm hover:text-blue-500`}
+                                className={`w-full text-left p-3 rounded-xl text-sm leading-relaxed transition-all ${theme.hover} ${theme.textSecondary} hover:shadow-sm hover:text-blue-500`}
                             >
                                 <BookOpen size={12} className="inline mr-2 opacity-50" />
                                 {item.title}

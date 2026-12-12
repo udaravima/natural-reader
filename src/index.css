@@ -284,3 +284,28 @@ button:enabled { cursor: pointer; }
     width: min(24rem, 100vw - 1rem);
   }
 }
+
+/* The page fills the pane. The line length stays independent of PDF zoom. */
+.reading-page {
+  padding: clamp(1rem, 4cqi, 3.5rem);
+  line-height: var(--reading-spacing);
+  overflow-wrap: anywhere;
+}
+[data-face="book"] .reading-page { font-family: Georgia, "Times New Roman", serif; }
+.reading-column { max-width: var(--reading-width); margin-inline: auto; }
+.reading-column [aria-current="true"] {
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  text-decoration: underline 2px var(--color-blue-500);
+  text-underline-offset: .2em;
+}
+[data-reading-pane] { scroll-padding-block: 4rem; }
+[data-reading-pane]:focus-visible { outline-offset: -3px; }
+.reader-preferences input { accent-color: var(--color-blue-600); }
+.reader-preferences input[type="range"] { min-height: 2rem; width: 100%; }
+.reader-preferences select { min-height: 2.75rem; font-size: 1rem; }
+@media (max-width: 767px) {
+  .reader-preferences { margin: auto auto 0; border-radius: 1.25rem 1.25rem 0 0; max-width: 100vw; }
+  .reader-preferences { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+}
+[data-reading-pane][data-focus-mode] { padding-bottom: 6rem; }
