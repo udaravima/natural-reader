@@ -20,6 +20,7 @@ export default function Header({
     isDownloading,
     textItems,
     showHeaderControlsOnMobile,
+    appName = 'Natural Reader',
     sidebarOpen, setSidebarOpen,
     showShortcuts, setShowShortcuts,
     fileInputRef,
@@ -81,7 +82,7 @@ export default function Header({
                     <SoundBook className="w-full" />
                 </div>
                 <div className="hidden lg:block">
-                    <h1 className={`text-base font-semibold tracking-tight ${theme.text}`}>Neural Reader</h1>
+                    <h1 className={`text-base max-w-40 truncate font-semibold tracking-tight ${theme.text}`} title={appName}>{appName}</h1>
                     <p className="text-[10px] font-bold text-blue-500 truncate max-w-[200px]">{status}</p>
                 </div>
                 {workspaceName && (

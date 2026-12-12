@@ -1,5 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Shield } from 'lucide-react';
+import {
+  ArrowLeft, Shield, Activity, Users, Folders, Phone, PhoneCall, Cpu, Files,
+  MessagesSquare, SlidersHorizontal, ChartColumn, Server,
+} from 'lucide-react';
+import './console.css';
+
+const icons = {
+  overview: Activity, people: Users, projects: Folders, phone: Phone, calls: PhoneCall,
+  models: Cpu, documents: Files, chat: MessagesSquare, defaults: SlidersHorizontal,
+  usage: ChartColumn, deployment: Server,
+};
+
+function SectionIcon({ id }) {
+  const Icon = icons[id];
+  return Icon ? <Icon aria-hidden="true" size={17} className="shrink-0" /> : null;
+}
 
 /**
  * The console's frame: a section list beside one panel, the way the Settings
@@ -21,6 +36,8 @@ import { ArrowLeft, Shield } from 'lucide-react';
 export function ConsoleShell({ theme, sections, active, onSelect, onBack, dirty = false, openRef, leaveRef, children }) {
   const rootRef = useRef(null);
   const keepRef = useRef(null);
+  const scrollRef = useRef(null);
+  useEffect(() => { scrollRef.current.scrollTop = 0; }, [active]);
   // What the admin tried to do while dirty: { go: 'tab', id }, { go: 'back' } or { go: 'leave', run }.
   const [pending, setPending] = useState(null);
 
@@ -114,24 +131,24 @@ export function ConsoleShell({ theme, sections, active, onSelect, onBack, dirty 
   };
 
   return (
-    <div ref={rootRef} onKeyDown={onKeyDown} className={`h-full w-full flex flex-col ${theme.bg} ${theme.text}`}>
-      <div className="flex items-center justify-between px-4 md:px-8 py-4">
-        <h1 className="text-lg font-bold flex items-center gap-2">
-          <Shield size={18} className="text-blue-500" />
+    <div ref={rootRef} onKeyDown={onKeyDown} className={`admin-shell h-full min-w-0 w-full flex flex-col ${theme.bg} ${theme.text}`}>
+      <div className="flex flex-wrap gap-x-3 items-center justify-between px-3 md:px-6 md:py-4">
+        <h1 className="admin-heading reader-title flex items-center gap-2">
+          <Shield aria-hidden="true" size={21} className="text-blue-500" />
           Admin console
         </h1>
-        <button onClick={goBack} className="text-xs underline text-blue-500 flex items-center gap-1 min-h-11 md:min-h-0">
-          <ArrowLeft size={12} /> Back to reader
+        <button onClick={goBack} className="text-sm hover:underline text-blue-600 font-semibold flex items-center gap-1 min-h-11">
+          <ArrowLeft size={16} aria-hidden="true" /> Back to reader
         </button>
       </div>
 
       <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-        <nav aria-label="Admin" className={`shrink-0 md:w-52 px-4 md:px-2 pb-2 md:pb-0 md:border-r ${theme.border}`}>
+        <nav aria-label="Admin" className={`shrink-0 md:w-56 px-3 pb-2 md:overflow-y-auto md:border-r md:py-2 ${theme.border}`}>
           <select
             aria-label="Admin section"
             value={active}
             onChange={(e) => goTo(e.target.value)}
-            className={`md:hidden w-full min-h-11 px-2 text-xs rounded border ${theme.border} ${theme.bgSecondary}`}
+            className={`md:hidden w-full min-h-11 px-3 font-medium text-base rounded-lg border ${theme.border} ${theme.bgSecondary}`}
           >
             {sections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
@@ -146,25 +163,25 @@ export function ConsoleShell({ theme, sections, active, onSelect, onBack, dirty 
                 aria-controls="admin-panel"
                 tabIndex={s.id === active ? 0 : -1}
                 onClick={() => goTo(s.id)}
-                className={`text-left text-xs font-bold px-3 py-2 rounded-lg transition-colors whitespace-nowrap ${s.id === active ? 'bg-blue-600 text-white shadow' : `${theme.textSecondary} ${theme.hover}`}`}
+                className={`flex items-center gap-3 text-left text-sm font-semibold px-3 min-h-11 py-2 rounded-lg transition-colors ${s.id === active ? 'bg-blue-600 text-white' : `${theme.textSecondary} ${theme.hover}`}`}
               >
-                {s.label}
+                <SectionIcon id={s.id} />{s.label}
               </button>
             ))}
           </div>
         </nav>
 
-        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto">
-          <div className="max-w-4xl mx-auto px-4 md:px-8 py-4 flex flex-col gap-4">
+        <div ref={scrollRef} className="flex-1 min-h-0 min-w-0 overflow-y-auto">
+          <div className="max-w-5xl mx-auto px-3 md:px-7 pt-2 pb-8 flex flex-col gap-4">
             {pending && (
               <div role="alertdialog" aria-modal="false" aria-labelledby="admin-unsaved-msg"
-                className={`flex flex-wrap items-center gap-3 p-3 rounded-lg border border-amber-500/50 ${theme.bgSecondary} text-xs`}>
+                className={`flex flex-wrap items-center gap-3 p-3 rounded-lg border border-amber-500/50 ${theme.bgSecondary} text-sm`}>
                 <span id="admin-unsaved-msg">You have unsaved changes in {activeLabel}.</span>
-                <button onClick={discard} className="underline text-red-500 min-h-11 md:min-h-0">Discard changes</button>
-                <button ref={keepRef} onClick={keepEditing} className="underline text-blue-500 min-h-11 md:min-h-0">Keep editing</button>
+                <button onClick={discard} className="underline min-h-11">Discard changes</button>
+                <button ref={keepRef} onClick={keepEditing} className="rounded-lg bg-blue-600 text-white min-h-11 px-3">Keep editing</button>
               </div>
             )}
-            <div id="admin-panel" role="tabpanel" aria-labelledby={`admin-tab-${active}`} className="flex flex-col gap-10">
+            <div id="admin-panel" role="tabpanel" tabIndex={0} aria-labelledby={`admin-tab-${active}`} className="flex flex-col gap-10">
               {children}
             </div>
           </div>

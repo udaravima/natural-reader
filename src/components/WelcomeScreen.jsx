@@ -32,6 +32,14 @@ export default function WelcomeScreen({
                     <div className={`mt-4 text-sm ${theme.textMuted}`}>
                         <span className="hidden md:inline">Or drop a file here · </span>PDF, TXT or Markdown
                     </div>
+                    <details className="mt-4 text-sm">
+                        <summary className="cursor-pointer py-3 font-semibold text-blue-600">Getting started</summary>
+                        <ol className={`list-decimal pl-5 space-y-2 leading-relaxed ${theme.textSecondary}`}>
+                            <li>Choose a file or open the sample story.</li>
+                            <li>Press play to listen. Open Reading preferences to adjust the speed.</li>
+                            {canChat && <li>Select a passage and choose Ask AI to add it to a chat. Review the passage before sending.</li>}
+                        </ol>
+                    </details>
                 </div>
                 {onOpenSample && <ReadingSample theme={theme} onOpenSample={onOpenSample} canChat={canChat} />}
             </div>
