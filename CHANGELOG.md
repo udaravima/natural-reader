@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.18.0] - 2026-12-12
+
 - Chrome extension 0.3.0 adds a responsive player, light and dark themes, grouped voices, pause during loading, bounded playback memory and server-specific token handling.
 
 - Search long project selectors, distinguish duplicate names and avoid reloading personal files on every indexing poll.

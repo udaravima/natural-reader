@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased project workflows
+## v2.18.0 project workflows
 
 The project controls require migration 038. Existing data is retained. Snapshots record a manifest and never pin files. Review the [project controls](docs/LIBRARY.md#current-capabilities-and-limits) before deployment.
 
