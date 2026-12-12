@@ -94,6 +94,7 @@ services:
       - "127.0.0.1:18080:8080"
     volumes:
       - ./deploy/keycloak:/opt/keycloak/data/import:ro
+      - ./deploy/themes/natural-reader:/opt/keycloak/themes/natural-reader:ro
       - ./deploy/keycloak-entrypoint.sh:/opt/keycloak/nr-entrypoint.sh:ro
     restart: always
 

@@ -1,5 +1,8 @@
 {
   "realm": "natural-reader",
+  "displayName": "Natural Reader",
+  "loginTheme": "natural-reader",
+  "accountTheme": "natural-reader",
   "enabled": true,
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
@@ -75,6 +78,7 @@
       "lastName": "User",
       "requiredActions": [],
       "realmRoles": ["admin", "reader", "chat"],
+      "clientRoles": { "account": ["manage-account", "view-profile"] },
       "credentials": [
         { "type": "password", "value": "${KC_SEED_USER_PASSWORD}", "temporary": false }
       ]

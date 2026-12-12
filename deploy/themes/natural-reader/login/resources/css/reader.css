@@ -1,0 +1,120 @@
+/* Inherit all authentication markup, translations and field errors from Keycloak. */
+#keycloak-bg {
+  --paper: #fff;
+  --canvas: #f4f8f8;
+  --ink: #13232e;
+  --link: #006c61;
+  --line: #899da7;
+  --focus: #00675e;
+  color: var(--ink);
+  background: var(--canvas);
+  font-family: system-ui, sans-serif;
+}
+.pf-v5-theme-dark #keycloak-bg {
+  --paper: #1e313e;
+  --canvas: #13232e;
+  --ink: #eaf0f2;
+  --link: #77d9c7;
+  --line: #91a6b1;
+  --focus: #83e7d8;
+}
+#keycloak-bg .pf-v5-c-login {
+  display: grid;
+  place-items: safe center;
+  padding: clamp(.75rem, 3vw, 2rem);
+  min-height: 100dvh;
+  background: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+#keycloak-bg .pf-v5-c-login__container {
+  width: min(100%, 30rem);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "header" "main";
+  gap: 0;
+  padding: 0;
+  background-color: var(--paper);
+  border-radius: 1.4rem;
+  box-shadow: 0 18px 58px -25px #0a354955;
+  overflow-wrap: anywhere;
+}
+#kc-header {
+  display: block;
+  margin: 0;
+  padding: 0;
+  grid-area: header;
+}
+#kc-header::before {
+  content: "";
+  display: block;
+  aspect-ratio: 600 / 180;
+  background: url('../img/crossing.svg') center / cover;
+  border-radius: 1.4rem 1.4rem 0 0;
+}
+#kc-header #kc-header-wrapper {
+  color: var(--ink) !important;
+  font: 600 1rem/1.4 system-ui, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  padding: 1.25rem 1rem .4rem;
+}
+#kc-header-wrapper::before {
+  content: "";
+  flex: 0 0 2.7rem;
+  height: 2rem;
+  background: url('../img/book.svg') center / contain no-repeat;
+}
+#keycloak-bg .pf-v5-c-login__main {
+  grid-area: main;
+  min-width: 0;
+  padding: 0 clamp(1rem, 6vw, 2.25rem) 1.75rem;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+}
+#keycloak-bg .pf-v5-c-login__main-header,
+#keycloak-bg .pf-v5-c-login__main-body,
+#keycloak-bg .pf-v5-c-login__main-footer {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+#keycloak-bg #kc-page-title {
+  color: var(--ink);
+  font: 500 clamp(1.6rem, 6vw, 2.1rem)/1.18 Georgia, serif;
+  letter-spacing: -.025em;
+  text-align: center;
+  margin: .4rem 0 1.25rem;
+}
+#keycloak-bg .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: var(--paper);
+  --pf-v5-c-form-control--BorderBottomColor: var(--line);
+  border-radius: .6rem;
+}
+#keycloak-bg .pf-v5-c-form-control::before,
+#keycloak-bg .pf-v5-c-form-control::after { border-radius: inherit; }
+#keycloak-bg input:not([type=checkbox],[type=radio],[type=hidden]),
+#keycloak-bg select, #keycloak-bg .pf-v5-c-button {
+  min-height: 44px;
+  font-size: 1rem;
+}
+#keycloak-bg .pf-v5-c-button { border-radius: .6rem; }
+#keycloak-bg .pf-v5-c-button.pf-m-primary {
+  background-color: #007368;
+  font-weight: 600;
+  color: white;
+}
+#keycloak-bg .pf-v5-c-button.pf-m-primary:hover { background-color: #005d55; }
+#keycloak-bg a:not(.pf-m-primary), #keycloak-bg .pf-m-link { color: var(--link); }
+#keycloak-bg :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#keycloak-bg .pf-v5-c-login__main-footer-band { padding: 1rem 0 0; background: transparent; }
+@media (max-height: 600px) {
+  #kc-header::before { max-height: 4rem; width: 100%; }
+}
+@media (forced-colors: active) {
+  #keycloak-bg :focus-visible { outline-color: Highlight; }
+}
