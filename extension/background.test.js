@@ -8,7 +8,11 @@ afterEach(() => {
 it('aborts the pending read on stop and ignores late requests from a replaced tab', async () => {
     const onMessage = vi.fn();
     const sender = { id: 'reader', url: 'chrome-extension://reader/toolbar/toolbar.html' };
-    const activeRead = 'first';
+    let activeRead = 'first';
+    const session = {
+        get: async () => ({ activeRead }),
+        remove: async (keys) => { if (keys.includes('activeRead')) activeRead = undefined; },
+    };
     const storage = { get: async () => ({}) };
     vi.stubGlobal('chrome', {
         runtime: {
@@ -16,7 +20,7 @@ it('aborts the pending read on stop and ignores late requests from a replaced ta
             onMessage: { addListener: onMessage }, onInstalled: { addListener: vi.fn() },
         },
         contextMenus: { onClicked: { addListener: vi.fn() } },
-        storage: { session: { get: async () => ({ activeRead }) }, local: storage, sync: storage },
+        storage: { session, local: storage, sync: storage },
     });
     const fetch = vi.fn((url, { signal }) => new Promise((resolve, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason));
@@ -29,9 +33,19 @@ it('aborts the pending read on stop and ignores late requests from a replaced ta
     });
     const pending = request(activeRead);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    handle({ type: 'read-aloud:stop', sid: activeRead }, sender, vi.fn());
+    const stop = (sid) => new Promise((resolve) => {
+        handle({ type: 'read-aloud:stop', sid }, sender, resolve);
+    });
+    const stopped = stop('first');
+    const delayed = request('first');
     expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
     expect((await pending).ok).toBe(false);
-    expect((await request('other')).ok).toBe(false);
+    expect((await stopped).ok).toBe(true);
+    expect(activeRead).toBeUndefined();
+    expect((await delayed).ok).toBe(false);
+    activeRead = 'second';
+    await stop('first');
+    expect(activeRead).toBe('second');
+    expect((await request('first')).ok).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(1);
 });
