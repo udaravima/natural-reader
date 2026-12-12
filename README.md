@@ -15,6 +15,8 @@
 
 On the Reader home page, choose **Open sample story**. Press the play button to hear *The Last Crossing*. With chat enabled, select the passage above in the story, choose **Ask AI** and try asking *Why does Mira recognize the signal?*
 
+[Try the two-project demo](docs/demo/README.md) to find the right README, check citations across files and review a change using fictional documents.
+
 **Run locally.** Use [Kokoro](https://github.com/hexgrad/kokoro) for speech, [Ollama](https://ollama.com/) for chat and embeddings, and PostgreSQL with pgvector for document search. Once the models are installed, these features can run offline. Web search, cloud models and cloud speech use external services when enabled.
 
 ---
