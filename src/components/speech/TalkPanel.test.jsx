@@ -51,7 +51,7 @@ describe('TalkPanel', () => {
   it('while it speaks, a tap on the circle cuts in', () => {
     const cutIn = vi.fn();
     draw({ speech: speech({ phase: 'speaking', cutIn }) });
-    expect(screen.getByText(/tap the circle/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cut in' })).toHaveTextContent('Cut in');
     fireEvent.click(screen.getByRole('button', { name: 'Cut in' }));
     expect(cutIn).toHaveBeenCalled();
   });
@@ -59,6 +59,15 @@ describe('TalkPanel', () => {
   it('while it thinks, a tap stops that too', () => {
     draw({ speech: speech({ phase: 'thinking' }) });
     expect(screen.getByRole('button', { name: 'Cut in' })).toBeInTheDocument();
+  });
+
+  it('keeps reply status and interruption available while the microphone is muted', () => {
+    const cutIn = vi.fn();
+    draw({ speech: speech({ phase: 'speaking', muted: true, cutIn }) });
+    expect(screen.getByRole('status')).toHaveTextContent('Speaking · Muted');
+    fireEvent.click(screen.getByRole('button', { name: 'Cut in' }));
+    expect(cutIn).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/speak to interrupt/i)).toBeNull();
   });
 
   it('while it listens, there is nothing to cut', () => {
@@ -70,7 +79,7 @@ describe('TalkPanel', () => {
   it('while it hears you, a tap on the circle sends what you said', () => {
     const send = vi.fn();
     draw({ speech: speech({ phase: 'hearing', send }) });
-    expect(screen.getByText(/tap the circle to send/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send now' })).toHaveTextContent('Send now');
     fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
     expect(send).toHaveBeenCalled();
   });
