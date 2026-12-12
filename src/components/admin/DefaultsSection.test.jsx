@@ -36,14 +36,15 @@ describe('Admin → Defaults', () => {
     });
 
     it('Apply to everyone asks first, then calls the action', async () => {
-        api({ first: view(), then: view({ epochs: { think: 1 } }) });
+        api({ first: view(), then: view({ epochs: { chatAutoTts: 1 } }) });
         render(<DefaultsSection {...props} />);
         await screen.findByRole('checkbox', { name: /read replies aloud/i });
-        fireEvent.click(screen.getByRole('button', { name: /apply thinking to everyone/i }));
+        expect(screen.queryByRole('button', { name: /apply thinking to everyone/i })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: /apply read replies aloud automatically to everyone/i }));
         expect(nonStatus()).toHaveLength(1);   // only asked so far
         expect(screen.getByText(/replaces everyone's own choice/i)).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /^replace for everyone$/i }));
-        await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('', '', '/v1/admin/defaults/think/apply-to-everyone', expect.objectContaining({ method: 'POST' })));
+        await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('', '', '/v1/admin/defaults/chatAutoTts/apply-to-everyone', expect.objectContaining({ method: 'POST' })));
     });
 
     // The same steps as a person's speed slider (Settings → Voice & reading), so any default is one they can pick.

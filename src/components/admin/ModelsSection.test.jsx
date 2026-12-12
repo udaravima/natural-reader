@@ -82,7 +82,7 @@ describe('ModelsSection', () => {
     expect(text('models-reader-help')).toBe('The model that reads documents and web pages for the chat model.');
     expect(screen.getByLabelText('Context size for local Ollama models')).toHaveValue(null);
     expect(text('models-context-size-help')).toBe(
-      "One size for every request to a local Ollama model, so it isn't reloaded. Empty: each person's own setting, else 16,384.",
+      "Applies to chat, reader and helper calls unless a per-model size is set. With no configured size, the helper can reuse a loaded context. Chat defaults to 16,384.",
     );
     expect(text('models-context-size-limit')).toBe('At most 32,768 (INFERENCE_NUM_CTX_MAX).');
     expect(within(sizes()).getAllByRole('spinbutton')).toHaveLength(2);   // gemma4:e4b and qwen3:8b only
@@ -96,7 +96,7 @@ describe('ModelsSection', () => {
   it('says 16,384 clamped to the ceiling when the ceiling is lower', async () => {
     mount({ catalog: { ...CATALOG, limits: { num_ctx_max: 8192 } } });
     await ready();
-    expect(text('models-context-size-help')).toContain('else 8,192.');
+    expect(text('models-context-size-help')).toContain('Chat defaults to 8,192.');
   });
 
   it('saves a reader choice', async () => {

@@ -2,12 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_IDENTITY, footLine } from '../../lib/appIdentity';
 import { KOKORO_VOICES } from '../../constants';
 import { PlayCircle, Square, Clock, Gauge, VolumeX, Volume1, Volume2, Moon, Sun, Zap, X } from 'lucide-react';
-import { InferenceRow } from '../chat/InferenceRow';
-import { KEEP_ALIVE_OPTIONS, NUM_CTX_OPTIONS, serverContextSize, shownValue, withAutoLabel, withinLimit } from '../../lib/inferenceLimits';
 import { AccountPanel } from '../account/AccountPanel';
-import { resolveForModel, patchForModel } from '../../hooks/inference';
 import { apiFetch } from '../../utils/apiFetch';
-import { migrateModelId, modelOptions, supportedKnobs } from '../../lib/modelIds';
 import { SearchableSelect } from '../SearchableList';
 import { SnapSlider } from '../SnapSlider';
 import { voiceSample, SAMPLE_TEXT } from '../../lib/speech/voiceSample';
@@ -40,8 +36,7 @@ const SETTINGS_TABS = [
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Settings, as a dialog over whatever is open: a voice change or turning
- * thinking off no longer leaves the page, so the narration, a reply being
+ * Settings, as a dialog over whatever is open: a voice or speed change no longer leaves the page, so the narration, a reply being
  * written and the reader's place all carry on underneath. It only holds the
  * CONTROLS: the state stays App-level (usePersistedState) and comes in
  * grouped prop bags.
@@ -348,27 +343,6 @@ function ChatPanel({ theme, ch }) {
         }
     };
     useEffect(() => () => sampleAudio.current?.pause(), []);
-    // Which model's per-model inference knobs are being edited (defaults to the
-    // active chat model). Editing writes inferenceByModel[configModel] via the
-    // same pure helpers the chat sidebar used.
-    const [pickedModel, setConfigModel] = useState(ch.selectedModel || ch.availableModels[0]?.id || '');
-    // Opened before the model list arrived, the pick can still be a pre-C1 bare
-    // name ("qwen2.5:7b"); edit its `provider:name` id instead, never the bare key.
-    const configModel = migrateModelId(pickedModel, ch.availableModels);
-    const inf = resolveForModel(ch.inferenceByModel, configModel, ch.inferenceBase);
-    const setInf = (patch) => ch.setInferenceByModel((prev) => patchForModel(prev, configModel, patch));
-    const configEntry = ch.availableModels.find((m) => m.id === configModel);
-    const knobs = supportedKnobs(configEntry);
-    // v2.4 Task F: only the context sizes and keep-alive times the server will honour.
-    // Admin console v2: a self-hosted Ollama model also says the size the server will load it with.
-    // A fixed size locks the row and shows the admin's number, the same one the help line names (ruling P13). The
-    // person's own value stays stored, untouched: it applies again if the admin unsets the size.
-    const serverCtx = serverContextSize(configEntry);
-    const ctxFixed = serverCtx?.fixedNumCtx ?? null;
-    const ctxOptions = ctxFixed !== null
-        ? [[String(ctxFixed), ctxFixed.toLocaleString('en-US')]]
-        : withAutoLabel(withinLimit(NUM_CTX_OPTIONS, configEntry?.limits?.numCtxMax, 'numCtx'), serverCtx?.autoNumCtx);
-    const keepOptions = withinLimit(KEEP_ALIVE_OPTIONS, configEntry?.limits?.keepAliveMaxS, 'keepAlive');
     const input = inputClass(theme);
     return (
         <>
@@ -448,38 +422,6 @@ function ChatPanel({ theme, ch }) {
                     </Field>
                 )}
 
-                <Field theme={theme} label="Per-model inference">
-                    <SearchableSelect
-                        theme={theme}
-                        findLabel="Find a model"
-                        aria-label="Configuring model"
-                        value={configModel}
-                        onChange={setConfigModel}
-                        options={modelOptions(ch.availableModels, configModel, { empty: 'No models available' })}
-                        className={`w-full ${input}`}
-                    />
-                    <div className="flex flex-col gap-2 mt-1">
-                        {knobs.numCtx && <InferenceRow theme={theme} label="Context window" disabled={!configModel || ctxFixed !== null}
-                            help={ctxFixed !== null ? `Set by your admin: ${ctxFixed.toLocaleString('en-US')} tokens.` : null}
-                            value={ctxFixed !== null ? String(ctxFixed)
-                                : shownValue(inf.numCtx === null ? 'auto' : String(inf.numCtx), ctxOptions, 'numCtx')}
-                            onChange={(val) => setInf({ numCtx: val === 'auto' ? null : Number(val) })}
-                            options={ctxOptions} />}
-                        {knobs.keepAlive && <InferenceRow theme={theme} label="Keep model warm" disabled={!configModel}
-                            value={shownValue(inf.keepAlive === null ? 'auto' : String(inf.keepAlive), keepOptions, 'keepAlive')}
-                            onChange={(val) => setInf({ keepAlive: val === 'auto' ? null : (val === '-1' ? -1 : val) })}
-                            options={keepOptions} />}
-                        {knobs.think && <InferenceRow theme={theme} label="Thinking" disabled={!configModel}
-                            value={inf.think}
-                            onChange={(val) => setInf({ think: val })}
-                            options={[['off', 'Off'], ['on', 'On'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} />}
-                        <InferenceRow theme={theme} label="Max reply tokens" disabled={!configModel}
-                            value={inf.numPredict === null ? 'auto' : String(inf.numPredict)}
-                            onChange={(val) => setInf({ numPredict: val === 'auto' ? null : Number(val) })}
-                            options={[['auto', 'Unlimited'], ['512', '512'], ['1024', '1024'], ['2048', '2048'], ['4096', '4096']]} />
-                    </div>
-                    <p className={`text-[9px] ${theme.textMuted} mt-1`}>Saved per model. Only the settings this model's provider supports are shown; changing an Ollama model's context window reloads it.</p>
-                </Field>
                 <PersonalizationSection theme={theme} apiHost={ch.apiHost} apiPort={ch.apiPort} canChat={ch.canChat} />
         </>
     );

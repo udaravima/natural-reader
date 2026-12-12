@@ -1,3 +1,4 @@
+import FilterList from './FilterList';
 import SidebarFrame from './SidebarFrame';
 import { List, BookOpen } from 'lucide-react';
 
@@ -105,7 +106,8 @@ export default function Sidebar({
                 {sidebarTab === 'chapters' && pdfOutline.length > 0 && (
                     <div className={`flex-1 overflow-y-auto p-2 space-y-1 ${darkMode ? 'bg-slate-800/30' : 'bg-slate-50/30'} custom-scrollbar`}>
                         <h3 className={`px-3 py-2 text-sm font-semibold ${theme.text}`}>Table of Contents</h3>
-                        {pdfOutline.map((item, i) => (
+                        <FilterList key={pdfDoc?.fingerprints?.[0]} items={pdfOutline} label="Find a chapter" theme={theme}>
+                        {matches => matches.map((item, i) => (
                             <button
                                 key={i}
                                 onClick={async () => {
@@ -137,6 +139,7 @@ export default function Sidebar({
                                 {item.title}
                             </button>
                         ))}
+                        </FilterList>
                     </div>
                 )}
             </div>

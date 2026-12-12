@@ -23,8 +23,7 @@ const bags = (over = {}) => ({
   },
   chatSettings: {
     chatTtsMode: 'streaming', setChatTtsMode: vi.fn(),
-    chatAutoTts: true, setChatAutoTts: vi.fn(), inferenceByModel: {}, setInferenceByModel: vi.fn(),
-    availableModels: [], selectedModel: '',
+    chatAutoTts: true, setChatAutoTts: vi.fn(),
   },
   connectionSettings: {
     apiHost: '', setApiHost: vi.fn(), apiPort: '8000', setApiPort: vi.fn(),
@@ -166,23 +165,6 @@ describe('SettingsDialog — a dialog over the current view', () => {
     expect(setDarkMode).toHaveBeenCalled();
   });
 
-  it("edits the chosen model's context window via the model selector", () => {
-    const setInferenceByModel = vi.fn();
-    const b = bags({ tab: 'chat' });
-    b.chatSettings = {
-      ...b.chatSettings,
-      availableModels: [{ id: 'ollama:m1', provider: 'ollama', kind: 'ollama', name: 'm1', capabilities: {} },
-        { id: 'ollama:m2', provider: 'ollama', kind: 'ollama', name: 'm2', capabilities: {} }],
-      selectedModel: 'ollama:m1',
-      inferenceByModel: { 'ollama:m1': {}, 'ollama:m2': {} }, setInferenceByModel,
-    };
-    render(<SettingsDialog {...b} />);
-    // The config picker defaults to the active model (m1).
-    expect(screen.getByLabelText(/configuring model/i)).toHaveValue('ollama:m1');
-    fireEvent.change(screen.getByLabelText(/context window/i), { target: { value: '8192' } });
-    expect(setInferenceByModel).toHaveBeenCalled();
-  });
-
   it('renders the Phone panel (id and PIN) for everyone, even without account props', async () => {
     apiFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ phoneId: '042137', pinSet: false, pinSetAt: null }) });
     render(<SettingsDialog {...bags({ tab: 'phone', accountProps: undefined })} />);
@@ -196,120 +178,20 @@ describe('SettingsDialog — a dialog over the current view', () => {
   });
 });
 
-describe('SettingsDialog — provider-aware inference settings', () => {
-  const models = [
-    { id: 'local:m1', provider: 'local', kind: 'ollama', name: 'm1', capabilities: { thinking: false } },
-    { id: 'cloud:x', provider: 'cloud', kind: 'openai', name: 'x', capabilities: { thinking: true } },
-  ];
+describe('SettingsDialog — chat preferences', () => {
   it('has no inference-source or Ollama host fields (Local mode is gone)', () => {
     render(<SettingsDialog {...bags({ tab: 'chat' })} />);
     expect(screen.queryByText(/inference source/i)).toBeNull();
     expect(screen.queryByLabelText(/ollama host/i)).toBeNull();
   });
-  it('shows a disabled "(unavailable)" option for the config picker when the saved model has no matching option', () => {
+  it('does not offer model overrides even with legacy preferences', () => {
     const b = bags({ tab: 'chat' });
-    b.chatSettings = { ...b.chatSettings, availableModels: models, selectedModel: 'local:missing' };
+    b.chatSettings = { ...b.chatSettings, selectedModel: 'local:m1',
+      availableModels: [{ id: 'local:m1', kind: 'ollama', capabilities: { thinking: true } }],
+      inferenceByModel: { 'local:m1': { think: 'low', numCtx: 8192, numPredict: 256, keepAlive: -1 } } };
     render(<SettingsDialog {...b} />);
-    const select = screen.getByLabelText(/configuring model/i);
-    expect(select).toHaveValue('local:missing');
-    expect(screen.getByText('local:missing (unavailable)')).toBeInTheDocument();
-  });
-
-  it('shows context size and keep-alive only for Ollama models, thinking only when supported', () => {
-    const b = bags({ tab: 'chat' });
-    b.chatSettings = { ...b.chatSettings, availableModels: models, selectedModel: 'cloud:x' };
-    render(<SettingsDialog {...b} />);
-    expect(screen.queryByLabelText(/context window/i)).toBeNull();
-    expect(screen.queryByLabelText(/keep model warm/i)).toBeNull();
-    expect(screen.getByLabelText(/thinking/i)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/configuring model/i), { target: { value: 'local:m1' } });
-    expect(screen.getByLabelText(/context window/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/thinking/i)).toBeNull();
-  });
-});
-
-describe('SettingsDialog — deployment limits (v2.4 Task F)', () => {
-  const model = {
-    id: 'ollama:gemma4', provider: 'ollama', kind: 'ollama', name: 'gemma4', capabilities: {},
-    limits: { numCtxMax: 16384, keepAliveMaxS: 1800 },
-  };
-
-  it('offers only what the server will honour and shows a saved value above it as capped', () => {
-    const b = bags({ tab: 'chat' });
-    b.chatSettings = { ...b.chatSettings, availableModels: [model], selectedModel: 'ollama:gemma4',
-      inferenceByModel: { 'ollama:gemma4': { numCtx: 65536, keepAlive: -1 } } };
-    render(<SettingsDialog {...b} />);
-    const ctx = screen.getByLabelText('Context window');
-    expect([...ctx.options].map((o) => o.value)).not.toContain('32768');
-    expect(ctx.value).toBe('16384');
-    const ka = screen.getByLabelText('Keep model warm');
-    expect([...ka.options].map((o) => o.value)).not.toContain('-1');
-    expect(ka.value).toBe('30m');
-  });
-});
-
-describe('SettingsDialog — the context size the server will use (admin console v2, Task 8)', () => {
-  const local = (contextSize) => ({
-    id: 'ollama:gemma4', provider: 'ollama', kind: 'ollama', name: 'gemma4', capabilities: {},
-    limits: { numCtxMax: 32768, keepAliveMaxS: null },
-    ...(contextSize ? { context_size: contextSize } : {}),
-  });
-  const open = (model, stored = {}) => {
-    const b = bags({ tab: 'chat' });
-    b.chatSettings = { ...b.chatSettings, availableModels: [model], selectedModel: model.id,
-      inferenceByModel: { [model.id]: stored } };
-    render(<SettingsDialog {...b} />);
-    return b;
-  };
-
-  it('disables the row and says the admin set it when the size is fixed, keeping the stored value', () => {
-    const b = open(local({ fixed: 16384, auto: 16384 }), { numCtx: 8192 });
-    const ctx = screen.getByLabelText('Context window');
-    expect(ctx).toBeDisabled();
-    expect(screen.getByText('Set by your admin: 16,384 tokens.')).toBeInTheDocument();
-    expect(ctx).toHaveAccessibleDescription('Set by your admin: 16,384 tokens.');
-    expect(b.chatSettings.setInferenceByModel).not.toHaveBeenCalled();
-  });
-
-  it('a locked row shows the admin\'s size, not the stored one, and saving another knob keeps the stored 8192 (P13)', () => {
-    const b = open(local({ fixed: 12288, auto: 16384 }), { numCtx: 8192 });
-    const ctx = screen.getByLabelText('Context window');
-    expect(ctx).toBeDisabled();
-    expect(ctx.options[ctx.selectedIndex].textContent).toBe('12,288');
-    expect(screen.getByText('Set by your admin: 12,288 tokens.')).toBeInTheDocument();
-    expect(b.chatSettings.setInferenceByModel).not.toHaveBeenCalled();
-    // another knob saves through the same per-model patch: the stored context value rides along untouched
-    fireEvent.change(screen.getByLabelText('Max reply tokens'), { target: { value: '1024' } });
-    const update = b.chatSettings.setInferenceByModel.mock.calls.at(-1)[0];
-    const next = typeof update === 'function' ? update({ 'ollama:gemma4': { numCtx: 8192 } }) : update;
-    expect(next['ollama:gemma4']).toMatchObject({ numCtx: 8192, numPredict: 1024 });
-  });
-
-  it('a locked row with no stored value shows the admin\'s size too, never "Auto"', () => {
-    open(local({ fixed: 20000, auto: 16384 }));
-    const ctx = screen.getByLabelText('Context window');
-    expect(ctx.options[ctx.selectedIndex].textContent).toBe('20,000');
-  });
-
-  it('formats a larger fixed size with a thousands separator', () => {
-    open(local({ fixed: 32768, auto: 16384 }));
-    expect(screen.getByText('Set by your admin: 32,768 tokens.')).toBeInTheDocument();
-  });
-
-  it('names the size Auto resolves to when nothing is fixed, and the row stays usable', () => {
-    open(local({ fixed: null, auto: 16384 }));
-    const ctx = screen.getByLabelText('Context window');
-    expect(ctx).not.toBeDisabled();
-    expect([...ctx.options].find((o) => o.value === 'auto').textContent).toBe('Auto (16,384 on this server)');
-    expect(screen.queryByText(/Set by your admin/)).toBeNull();
-  });
-
-  it('leaves the row as it was for a model without context_size', () => {
-    open(local(null));
-    const ctx = screen.getByLabelText('Context window');
-    expect(ctx).not.toBeDisabled();
-    expect([...ctx.options].find((o) => o.value === 'auto').textContent).toBe('Auto');
-    expect(screen.queryByText(/Set by your admin/)).toBeNull();
+    expect(screen.queryByText(/per-model inference/i)).toBeNull();
+    expect(screen.queryByLabelText(/configuring model|context window|keep model warm|thinking|max reply tokens/i)).toBeNull();
   });
 
   describe('Speech language', () => {
@@ -488,7 +370,7 @@ describe('SettingsDialog — the context size the server will use (admin console
       await waitFor(() => expect(apiFetch).toHaveBeenCalled());
       await act(async () => {});
       expect(screen.queryByRole('combobox', { name: 'Speech language' })).toBeNull();
-      expect(screen.getByLabelText(/configuring model/i)).toBeInTheDocument();
+      expect(screen.getByText("Read-aloud mode")).toBeInTheDocument();
     });
 
     it('without chat access makes no status call and shows no row', async () => {
@@ -508,7 +390,7 @@ describe('SettingsDialog — the context size the server will use (admin console
       render(<SettingsDialog {...chat()} />);
       await act(async () => {});
       expect(screen.queryByRole('combobox', { name: 'Speech language' })).toBeNull();
-      expect(screen.getByLabelText(/configuring model/i)).toBeInTheDocument();
+      expect(screen.getByText("Read-aloud mode")).toBeInTheDocument();
     });
   });
 });

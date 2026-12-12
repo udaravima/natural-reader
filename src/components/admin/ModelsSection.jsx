@@ -248,7 +248,7 @@ export function ModelsSection({ theme, apiHost, apiPort, showToast, onDirtyChang
             </SettingRow>
 
             <SettingRow {...row('context_size', 'models-context-size', 'Context size for local Ollama models', {
-              help: `One size for every request to a local Ollama model, so it isn't reloaded. Empty: each person's own setting, else ${fmt(usedDefault)}.`,
+              help: `Applies to chat, reader and helper calls unless a per-model size is set. With no configured size, the helper can reuse a loaded context. Chat defaults to ${fmt(usedDefault)}.`,
             })}>
               <input
                 id="models-context-size" type="number" step={1} inputMode="numeric" disabled={s.saving}

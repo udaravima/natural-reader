@@ -1,12 +1,21 @@
-# Neural Reader
+<h1>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/natural-reader-still.svg">
+    <img src="docs/assets/natural-reader.svg" alt="Natural Reader" width="100%">
+  </picture>
+</h1>
 
-A modern, feature-rich document reader with **neural text-to-speech** powered by **[Kokoro TTS](https://github.com/hexgrad/kokoro)**, an **optional local-AI chat mode** powered by **[Ollama](https://ollama.com/)**, and (new in `v1.6.0`) **document-aware chat with RAG + autonomous tool calling** backed by **Postgres + pgvector**. Open PDFs, `.txt`, or `.md` files, have them read aloud with natural-sounding voices, ask the model about what you're reading, or let the model search the indexed doc on its own.
+**Listen to a PDF, follow the highlighted sentences, and ask questions about what you’re reading.** Natural Reader is a self-hosted reader for PDF, Markdown and plain text. You can also ask about a whole project and follow citations back to the page.
 
-> 🎯 **A web frontend for Kokoro TTS — now with chat that knows what you're reading.** Beyond the TTS reader and the standalone Ollama chat side-mode, the app can index a loaded document into pgvector and expose a `search_documents` tool that your local LLM calls autonomously when a question warrants it. Out of the box everything stays local: Ollama for the LLM + embeddings, Postgres in a container for chat sessions and vectors. A deployment can add cloud model providers for chat, and web search asks before anything leaves the server. A browser-based Web Speech fallback is also available for testing without any backend.
+**[Quickstart](#quickstart-linux)** · [User guide](docs/USER_GUIDE.md) · [Deployment](docs/DEPLOYMENT.md) · [Releases](https://github.com/udaravima/natural-reader/releases) · [Contributing](CONTRIBUTING.md)
 
-![Neural Reader](https://img.shields.io/badge/React-19.x-blue) ![PDF.js](https://img.shields.io/badge/PDF.js-6.x-orange) ![Kokoro TTS](https://img.shields.io/badge/Kokoro-TTS-green) ![Ollama](https://img.shields.io/badge/Ollama-Chat-orange) ![Vite](https://img.shields.io/badge/Vite-Rolldown-purple) ![Offline](https://img.shields.io/badge/Offline-Ready-brightgreen)
+## Try the lighthouse story
 
-> 🔌 **Works 100% Offline!** Once installed, the app runs completely without internet. PDF.js is bundled locally, and Kokoro TTS / Ollama run on your machine. The only exceptions are ones you opt into: cloud model providers, and Google Cloud speech (off unless a deployer configures it).
+> The lighthouse had been dark for years. Tonight it blinked twice, the signal her father used to give when he came home.
+
+On the Reader home page, choose **Open sample story**. Press the play button to hear *The Last Crossing*. With chat enabled, select the passage above in the story, choose **Ask AI** and try asking *Why does Mira recognize the signal?*
+
+**Run locally.** Use [Kokoro](https://github.com/hexgrad/kokoro) for speech, [Ollama](https://ollama.com/) for chat and embeddings, and PostgreSQL with pgvector for document search. Once the models are installed, these features can run offline. Web search, cloud models and cloud speech use external services when enabled.
 
 ---
 
@@ -52,8 +61,8 @@ A modern, feature-rich document reader with **neural text-to-speech** powered by
 - **Markdown Rendering** — Lists, code blocks, tables, headings, links render natively in chat bubbles
 - **Rich Markdown** — The same display in chat replies, the Markdown reader and a PDF's Markdown view: code fences coloured by language (light and dark) with a language label and a **Copy** button, `diff` fences coloured per line, GitHub-style callouts (`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`; read aloud as "Warning: …"), and `inline code` in a pill. ` ```mermaid ` fences draw as diagrams, with **Show source** and **Open full size**; one that fails shows its source and the error, and in chat a **Fix diagram** button asks the model to correct it. Diagrams are drawn in a sandboxed frame and shown only as pictures, so a diagram can't run code or load anything from outside the app. An admin can choose plain or HTML diagram labels under **Admin → Deployment** (`DIAGRAM_HTML_LABELS`; HTML labels may not show on iPhone or in Safari). Try it with [docs/samples/rich-markdown-sample.md](docs/samples/rich-markdown-sample.md) (open it with the upload button in the header); [docs/samples/hostile-mermaid.md](docs/samples/hostile-mermaid.md) is the attack set it was tested against, and [scripts/diagram-check/](scripts/diagram-check/README.md) measures how often a model's diagrams parse.
 - **Markdown-Aware TTS** — Markup is stripped before synthesis so audio reads visible text only (no "star star bold")
-- **Per-Model Inference Settings** — **Settings → Chat** sets the **context window** (`num_ctx`), **keep-alive**, **thinking level**, and **max reply tokens** for the selected model, saved per model so a 9.7B and a 3B can differ on the same machine. Every control defaults to **Auto**. For a self-hosted Ollama model **Auto** means the server sends 16,384 tokens (Ollama's own default cuts long prompts without saying so), and an admin can fix the size under **Admin → Models**, which locks the control. Changing the context window makes Ollama reload the model.
-- **Reasoning Trace Control** — The `Thinking` setting sends `think` to Ollama and surfaces the reasoning trace (deepseek-r1, qwen3-thinking, gpt-oss, …) in a collapsible disclosure that auto-expands while streaming. Five states: `Off` / `On` (booleans) plus the graduated `Low` / `Medium` / `High` levels — useful on slow hardware, where reasoning tokens are the most expensive output a model can produce. Models that accept the boolean but reject a level are retried automatically.
+- **Shared model settings** — Since v2.17.1, administrators manage [context sizes](docs/DEPLOYMENT.md#context-sizes-windows-and-the-models-section). Users choose an available chat model. A helper without a configured size can reuse its loaded Ollama context within the server limit.
+- **Reasoning Trace Control** — **Admin → Defaults → Thinking** sends `think` to Ollama and surfaces the reasoning trace (deepseek-r1, qwen3-thinking, gpt-oss, …) in a collapsible disclosure that auto-expands while streaming. Five states: `Off` / `On` (booleans) plus the graduated `Low` / `Medium` / `High` levels — useful on slow hardware, where reasoning tokens are the most expensive output a model can produce. Models that accept the boolean but reject a level are retried automatically.
 - **Context Meter & Truncation Warning** — A `~3.3k / 16k ctx` readout above the composer estimates how full the window is (amber past 75%), and if a reply is cut off because the context filled up, a toast names the actual numbers instead of leaving `done_reason: length` buried in the stats disclosure.
 - **Per-Message Copy** — One-click copy of any chat message to clipboard
 
@@ -80,7 +89,7 @@ A full end-to-end walkthrough lives in [docs/CHAT_WITH_PDF.md](docs/CHAT_WITH_PD
 - **Ask AI on a selection** — Highlight any text on the rendered page and *pin* just that snippet. Paired with the existing "Read Selection" TTS button.
 - **Pinned context** — Ask page / Ask AI create **pins**: excerpts that stay attached to the conversation and are re-sent to the model on **every** turn — positioned at the very top of the prompt so they never get buried — until you remove them. Multiple pins accumulate as removable chips, dedupe by content, are bounded (**6 pins / ~12 000 chars**), and are **saved with the chat session** (restored on reload). Whole-document breadth comes from autonomous retrieval (below), not a giant pin.
 - **Index this document** — Backed by **Postgres + pgvector**. The file is uploaded, and the **server** extracts per-page (PDF), per-block (Markdown) or per-pseudo-page (TXT) chunks on the reader's own pagination, embeds them via Ollama's `nomic-embed-text` (768-dim) and stores them in an HNSW-indexed `vector` column. A file that's already indexed on the server is indexed for you at once.
-- **Autonomous tool calling** — When a doc is indexed and the chat model reports tool support, the model gets a `search_documents` tool it can invoke on its own, plus tools to read pages and go through many of them for one goal; when SearXNG is configured it can also offer a web search (see Web search below). The turn runs server-side (`server/chat/`): the server executes the call, hands the result back, and the model streams the final answer. Up to 3 tool rounds by default (`CHAT_MAX_TOOL_ROUNDS`; 5 in a chat about a whole project, `CHAT_PROJECT_MAX_TOOL_ROUNDS`), so the model can follow a trail through the document, then one last step with tools switched off, so the turn always ends in an answer. Tool results share a per-answer budget (`CHAT_TOOL_RESULT_BUDGET_CHARS`), and web search refuses queries that copy the document; a model without tool support just never sees the tool. Tool calls are persisted in a `tool_calls` JSONB column and re-rendered as a 🔎 disclosure on the assistant bubble.
+- **Autonomous tool calling** — When a doc is indexed and the chat model reports tool support, the model gets a `search_documents` tool it can invoke on its own, plus tools to read pages and go through many of them for one goal; when SearXNG is configured it can also offer a web search (see Web search below). The turn runs server-side (`server/chat/`): the server executes the call, hands the result back, and the model streams the final answer. The [tool round limit](docs/CHAT_WITH_PDF.md#tool-round-limits) depends on the chat scope, profile and web settings. After the last tool round, the model gets a final call with tools off. Tool results share a per-answer budget (`CHAT_TOOL_RESULT_BUDGET_CHARS`), and web search refuses queries that copy the document; a model without tool support just never sees the tool. Tool calls are persisted in a `tool_calls` JSONB column and re-rendered as a 🔎 disclosure on the assistant bubble.
 - **Postgres-backed chat sessions** — Sessions previously stored in IndexedDB now write to Postgres via a new `src/lib/sessionStore.js` abstraction. Legacy IDB sessions stay readable with a small **LOCAL** badge; the first message you send on one copies it onto the server (`POST /v1/chat/sessions/import`), leaving the original intact.
 - **Server-side tool registry** — `server/chat/tools/` houses one tool per file (`search_documents`, `read_document_pages`, `extract_from_documents`, `document_outline`, `web_search`, `read_web_pages`, `offer_web_search`). Adding a tool later is one new file + one registry line; there is no browser-side tool code anymore.
 
@@ -92,8 +101,10 @@ Natural Reader is now a **multi-user, authenticated application**. End-user walk
 - **Capabilities (reader / chat / admin)** — Feature access is governed by Keycloak realm roles enforced on the server and reflected in the UI: you only see the views you're entitled to, and an activated user with no capabilities gets a clear "access not yet granted" screen.
 - **Admin console** — A dedicated Admin view (shield icon in the top switcher, admins only): enroll users (invite or one-time temp password), edit capabilities, disable/delete — propagated to Keycloak, with a last-active-admin guard so you can't lock the org out. **People** has a search and status/capability filters; **Models** sets the reader, the context size of self-hosted Ollama models, declared context windows and which chat models people are offered (see [docs/USER_GUIDE.md](docs/USER_GUIDE.md#models-the-reader-context-sizes-and-which-models-people-get)).
 - **Model providers & daily budgets** — Chat always runs on the server, never in the browser. An admin configures one or more model providers in `.env` (native Ollama by default, plus any OpenAI-compatible server or Google Gemini — see [.env.example](.env.example)); there's a deployment **model allowlist** per provider and an optional **per-user daily token budget** (a "N tokens left today" meter; send disables at zero; a reply you stop or that fails still counts, from the provider's own count or an estimate).
-- **Document Library** — Documents are private by default. The server verifies every upload, and a file someone already indexed is added to your library instantly. In the app you can create a project (Library → New project), add people to it with a role (Reader, Contributor, Maintainer, Owner; **Members → + Add people**), file your uploads into it, keep every version of a document (upload a new version, restore or merge; the Library shows only the current one), and share a single document with one person (**Share** in the Library). A **Library** view lists, searches and filters your documents by project and tags, and shows what was shared with you and by whom. Removing a document only removes your copy. Non-readers get a 404, never a hint that the document exists.
-- **Consolidated Settings + profile menu** — Voice, chat/inference (per-model), connection, appearance, and account (tokens) settings live in one **Settings** window that opens over whatever you have open, so changing a setting never stops the narration or a reply. It's reached from a header gear and a profile menu (identity, Settings, dark mode, log out). The reader and chat sidebars are trimmed to navigation and model/sessions. The chat composer draft survives switching tabs.
+- **Document Library** — Browse uploads, shared files and current project documents in **Library → Documents**. Search by name, description or tag and filter by project. Since v2.17.1, **From Library** lets you pick a project and then a file from Reader home.
+- **Projects** — Invite members with Reader, Contributor, Maintainer or Owner roles. Upload files or folders, restore older versions and ask questions across a project’s indexed current documents. [Projects and people](docs/USER_GUIDE.md#projects-and-people) explains permissions, sharing and version history.
+
+- **Consolidated Settings + profile menu** — Voice, chat preferences, connection, appearance, and account (tokens) settings live in one **Settings** window that opens over whatever you have open, so changing a setting never stops the narration or a reply. It's reached from a header gear and a profile menu (identity, Settings, dark mode, log out). The reader and chat sidebars are trimmed to navigation and model/sessions. The chat composer draft survives switching tabs.
 
 ### 🗂️ Project Chat, Web Search That Asks & Profile *(new in `v2.4.0`)*
 
@@ -430,7 +441,7 @@ on CPU. The container is CPU-only (see `docs/DEPLOYMENT.md`).
 
 1. Upload a PDF via the upload button or drag-and-drop
 2. Open **Settings → Voice & reading** and click **Voice backend** until it reads **System voices**
-3. Press **Play** — the browser's built-in Web Speech API reads the text
+3. Press the play button — the browser's built-in Web Speech API reads the text
 
 The backend still has to be running: sign-in and the app's gate depend on it, and without it the app stops at "The backend isn't responding."
 
@@ -866,7 +877,7 @@ natural-reader/
 │   │   └── wavConcat.js          # Stitches multiple PCM WAV blobs into one (audiobook export, v1.7)
 │   └── components/
 │       ├── Header.jsx              # Top toolbar with Reader/Chat toggle + playback + audiobook + home + distraction-free
-│       ├── HeaderOverflowMenu.jsx  # `⋯` dropdown for secondary actions on mobile (sm:hidden)
+│       ├── HeaderOverflowMenu.jsx  # `⋯` dropdown for secondary Reader actions below xl
 │       ├── Sidebar.jsx             # Reader sidebar: sentence list, chapters, settings, voice picker
 │       ├── ChatSidebar.jsx         # Chat sidebar: model picker (grouped by provider), sessions (with LOCAL badge), log — no host/port config; providers are a server .env setting
 │       ├── PdfViewer.jsx           # Branches between PDF canvas / TextPageRenderer / MarkdownReader; toolbar hosts Ask page, Index, Convert, PDF|MD toggle
@@ -882,7 +893,7 @@ natural-reader/
 │       ├── chat/MicButton.jsx      # The microphone / Stop / Cancel control beside the paperclip (state lives in hooks/useVoiceInput.js)
 │       ├── speech/TalkPanel.jsx    # The Talk button and the panel that takes the typing box's place (circle, Mute, End, What it heard)
 │       ├── MobileBottomNav.jsx
-│       ├── WelcomeScreen.jsx       # Library and upload landing page
+│       ├── WelcomeScreen.jsx       # Reader home, local history and From Library picker
 │       ├── admin/, library/, projects/, people/, settings/, account/, auth/, chat/ # The console, Library, project pages, people picker, Settings, tokens, sign-in screens, scope chip + web card
 │       └── overlays/               # Drag, toast, context menu, shortcuts modal, ReadSelectionButton (+ Ask AI)
 ├── server/
@@ -987,7 +998,7 @@ python scripts/eval_doc_qa.py --model ollama:llama3.2:3b
 - **Model stats** — Click the small `⚡` chevron under any reply to expand a per-turn breakdown of load time, prompt eval, generation throughput, and `done_reason`. Useful for comparing models or spotting cold-start cost.
 - **Scroll while streaming** — Scroll up at any time during a reply; the chat will stop tailing tokens and let you read history. Scroll back near the bottom and tailing resumes automatically.
 - **Sessions** — Every chat is saved automatically; switch / rename / delete from the sidebar. Click "New chat" to start a fresh thread without losing the current one.
-- **Reasoning models** — For `deepseek-r1`, `qwen3-thinking`, etc., set **Thinking** under **Settings → Chat**. The reasoning trace appears in a collapsible disclosure above the answer (auto-expanded while streaming).
+- **Reasoning models** — For `deepseek-r1`, `qwen3-thinking`, etc., administrators can set **Thinking** under **Admin → Defaults**. The reasoning trace appears in a collapsible disclosure above the answer (auto-expanded while streaming).
 
 ---
 

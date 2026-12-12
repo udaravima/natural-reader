@@ -45,11 +45,16 @@ hours, or for at most 7 days (both are your deployment's defaults:
 
 ## Where things live: Settings, profile menu, Admin
 
-Accounts, tokens, and settings are **not in the sidebar** — the sidebars hold
-navigation (reader) and the model picker + sessions (chat). Everything about
-*you* lives at the top of the window:
+Use the view switcher near the top left to move between Reader, Chat and
+Library. On narrow screens, tap the current view’s icon to see the choices.
+Your profile stays at the top right. On phones, open it to reach **Settings**.
 
-- **Notifications** — the **bell** beside the gear: what finished or went wrong
+**Since v2.17.1**, long sidebar lists have a search box.
+**Find a chat** searches saved session titles. **Find a chapter** searches
+the PDF outline. Both appear when there are more than eight entries.
+Clear the search to see the full list again.
+
+- **Notifications** — the **bell** near your profile: what finished or went wrong
   while you were elsewhere. See [Notifications](#notifications-the-bell).
 - **Profile menu** — your picture (or a person icon) at the top-right of the
   header. Your name, **Profile**, **Settings**, the dark-mode toggle, and
@@ -262,7 +267,7 @@ jump to the first and last.
 | **Models** | The reader, context sizes, windows, which providers are local, which chat models are offered, and the embedding model ([below](#models-the-reader-context-sizes-and-which-models-people-get)) |
 | **Documents** | Limits on Docling conversion ([below](#documents-what-a-conversion-may-use)) |
 | **Chat** | The assistant's profile, the web search mode and whether the microphone is on ([below](#speaking-a-message)) |
-| **Defaults for users** | What read-aloud, voice, speed, thinking and speech language show for someone who hasn't chosen them |
+| **Defaults for users** | Defaults for speech and reading preferences, plus the shared thinking setting for typed chats |
 | **Phone lines** | Numbers people can ring to talk to an assistant that knows one project: the line's extension, model and managers ([below](#phone-lines-calls-answered-from-a-project)) |
 | **Usage** | Token use by model, by person and by day ([below](#usage-who-spent-tokens-on-which-model)) |
 | **Deployment** | The deployment timezone, and the server's own values read-only |
@@ -504,8 +509,7 @@ where it came from. First match wins:
 2. a self-hosted Ollama model that isn't loaded, whether its provider is marked
    **Local** or **Cloud**: the size requests to it send: its own size, or the
    deployment's size, set in **Models** or by `INFERENCE_LOCAL_NUM_CTX`; with
-   neither, 16,384 tokens (lower if `INFERENCE_NUM_CTX_MAX` is lower), "unless a
-   person sets their own in Settings";
+   neither, 16,384 tokens (lower if `INFERENCE_NUM_CTX_MAX` is lower);
 3. an Ollama cloud model (a name ending `-cloud` or `:cloud`, or the ollama.com
    host): its maximum;
 4. any other model: what its provider reports;
@@ -532,7 +536,7 @@ models.** if that fails (the settings still show, with empty model lists).
 | Setting (the label on screen) | What it does | Server setting (default) |
 |---|---|---|
 | **Reader** | The model that reads documents and web pages for the chat model. **The chat model of each conversation**, or a model from the list (a model the console doesn't list stays selectable if it is already set). Save refuses a model outside the deployment's model list: "That model isn't in this deployment's model list." | `READER_MODEL`, then `SUMMARIZE_MODEL`, then `WEB_SEARCH_SUMMARY_MODEL` (the chat model) |
-| **Context size for local Ollama models** | One size, in tokens, for every request to a model the app sizes (below). A whole number from 2,048 to 2,097,152 (Save stays off while a box holds anything else); the line under it names the ceiling `INFERENCE_NUM_CTX_MAX` | `INFERENCE_LOCAL_NUM_CTX` (unset: each person's own setting, else 16,384) |
+| **Context size for local Ollama models** | One size, in tokens, for every request to a model the app sizes (below). A whole number from 2,048 to 2,097,152 (Save stays off while a box holds anything else); the line under it names the ceiling `INFERENCE_NUM_CTX_MAX` | `INFERENCE_LOCAL_NUM_CTX` (unset: 16,384) |
 | **Per-model sizes** | A size for one model, which beats the size above. One box per model the app sizes; empty = the size above | none |
 | **Declared context windows** | The window history is trimmed to for a model whose provider reports none. One box per such model; 1,024 to 10,000,000 | `INFERENCE_<NAME>_CONTEXT_WINDOW` per provider (`<NAME>` as in `INFERENCE_<NAME>_URL`) |
 | **Providers** | **Auto**, **Local** or **Cloud** for each provider; **Auto** names what it guessed from the address ("Auto (cloud)") | none |
@@ -558,32 +562,24 @@ For a sized model the size is the first of these that is set, then clamped to
 1. **Per-model sizes** for that model;
 2. **Context size for local Ollama models** (the console's, else
    `INFERENCE_LOCAL_NUM_CTX`);
-3. the person's own **Settings -> Chat -> Context window**;
-4. 16,384.
+3. 16,384 tokens.
 
 A bigger size reserves more memory when the model loads, so on a machine short
 of RAM lower it here rather than leaving 16,384.
 
-**What the person sees.** In **Settings -> Chat**, a self-hosted Ollama model's
-**Context window** row reads "Set by your admin: N tokens." and is locked at N when
-steps 1 or 2 set a size (their own value stays stored, and applies again once neither **Models**, the
-server's `INFERENCE_LOCAL_NUM_CTX` nor a per-model size sets one for that model). Otherwise its **Auto** option reads "Auto (16,384 on this
-server)", the size it will really get.
+**Since v2.17.1**, personal inference settings no longer apply.
+The context meter uses the server’s size. If you used a personal context
+window, ask your administrator to set the required size under **Per-model
+sizes**. Setting a larger window can increase memory use.
 
-**The reader.** With **The chat model of each conversation** the reader uses the
-model already loaded, at the chat's size (on a sized model, the size from the
-list above: its per-model size, else the deployment's, else the person's own
-value if they chose one rather than **Auto**, else 16,384, clamped), so
-Ollama doesn't swap models or reload one between
-chat and reader calls; it is the default on a deployment
-that names no reader. The price is for a cloud chat model: reader calls count
-against that model's quota (and the daily budget either way). To keep them off
-it, pick a small local model: it loads at a size from the list above without
-step 3 (its per-model size, else the deployment's, else 16,384, clamped), never
-the person's. A reader on a model the app doesn't size (Ollama cloud, an
-OpenAI-compatible provider) sends no size. Each
-reader batch is cut to fit its model's window: never above `READER_INPUT_CHARS`,
-and at most 16 passages.
+**The helper** uses the configured model size. Without a configured size it
+can reuse the same model’s running context within the deployment limits.
+See [context sizing](DEPLOYMENT.md#context-sizes-windows-and-the-models-section).
+
+**The reader** uses the chat model and its context size by default. If you
+select a separate local reader, its own size applies. A cloud chat model
+also uses its quota for reader calls when it doubles as the reader.
+Each batch fits within the window, up to `READER_INPUT_CHARS` and 16 passages.
 
 **What the reader is sent.** Each reader call carries the person's question, a goal
 of up to 500 characters that the chat model writes, and the pages being read. The
@@ -895,14 +891,24 @@ than an empty list.
 
 ## Library: documents on the server
 
-**Library** (in the view switcher) lists every document you can read on the
-server: the ones you uploaded, the ones someone shared with you ("shared
-by …"), and the ones in a project you own or belong to ("via project").
-**Open** on a row opens the document in the reader, the same as picking the
-file from your computer. It is also saved to your own "Your Library" list on
-the welcome screen, and Index and chat work on it straight away. If the
-server has no copy of the file (it was indexed before server-side uploads,
-and nobody has uploaded it since), Open tells you to upload the file again.
+**Library** opens on **Projects**. Choose **Documents** to browse your
+uploads, files shared with you and current documents from your projects.
+Select **Open** to read a file. If the server only has an old index and no
+file, upload the original file again.
+
+| What you want to do | Where to go |
+|---|---|
+| Reopen a file on this device | Reader home → **Recently opened** |
+| Find a saved file by name | Reader home → **From Library** (since v2.17.1) |
+| Search names, descriptions or tags and filter by project | **Library → Documents** |
+| Filter one project by name, tag or description | **Library → Projects** → select a project → **Documents** |
+| Ask AI about content across files | Open the project and choose [Ask about this project](#asking-a-whole-project) |
+
+**From Library** works even when **Recently opened** is empty. Choose a project first, then a file. Use **Projects** to switch folders.
+**My uploads and shared files** contains personal entries, including shares. With more than eight documents, use **Find a
+document** to narrow the list by filename. Choose a result to open it directly
+in Reader. Opening a server file saves a local copy for this account on this
+device. Removing that local copy leaves the server file in place.
 
 **Converting a PDF.** **Convert** in the PDF toolbar turns a PDF into Markdown with
 Docling, and the toolbar's **PDF | Both | MD** switch shows the result. **Both** puts
@@ -954,10 +960,13 @@ account exists but an admin hasn't activated it yet. A person whose account an
 admin has disabled shows "disabled": their role can't be changed, but a
 Maintainer or Owner can still remove them.
 
-**Documents.** **Documents → File a document** adds one of your uploads. If the
-project already has a document with that name (letter case and spaces ignored),
-or the exact same file as an older version, you're asked: **Add as new version**
-(or **Restore vN as current**), **Keep both**, or **Cancel**.
+**Filing an existing upload.** Open the project’s **Documents** tab.
+Contributors and above see **File a document…** when they have uploads
+available to add. If the filename matches a current document (ignoring case
+and surrounding spaces), choose **Add as new version**, **Keep both** or
+**Cancel**. If the file matches an older version, the first choice becomes
+**Restore vN as current**. Filing an exact copy of the current file leaves
+it unchanged.
 
 **Uploading many files.** On the **Documents** tab, Contributors and above have
 **Upload files** and **Upload folder**, or can drop files or a whole folder
@@ -1034,8 +1043,7 @@ Restoring an old version brings back the tags it had here.
 In **Library → Documents**, a file you uploaded shows the description written
 for your copy, and its tags you don't have yet as dashed chips: **+** keeps
 one as your own tag. A file you see through a project shows that project's
-description. Search matches those tags and descriptions as well, and the tag
-filter the suggested tags. **Generate tags** asks once for a file in your
+description. The search box also matches descriptions and tags. **Generate tags** asks once for a file in your
 library that has none, such as one shared with you.
 
 **Versions.** Each document keeps its history. **v3 · 3 versions** opens it:
@@ -1044,8 +1052,9 @@ back as a new version on top, nothing is lost) and use **⋯ → Upload new
 version** (a file, or one from your library, with an optional note);
 Maintainers can **Delete** an old version for good, and use **⋯ → Mark as
 newer version of…** to merge two documents that are really one (this can't be
-undone, but every file stays in the history). The Library and the project's
-document list show only each document's current version. If you open an old
+undone, but every file stays in the history). When two files have the same
+name, check the version number and uploader in the merge list before confirming.
+The project lists each document once, under its current filename. If you open an old
 version, chat answers from that version and says it's an old one. A citation
 in an old chat opens the version it quoted, with a banner saying it's an old
 version and a link to the current one.
@@ -1078,9 +1087,10 @@ library stay there.
 header (shown to members who have the chat permission) starts a chat about all
 of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 
-What you can't do yet: compare two versions or review a version before it
-becomes current (planned), or rename a document without uploading a new
-version.
+A new version becomes current immediately. To inspect an earlier version,
+open it from history. There is no approval step, automatic comparison or
+separate document rename action. **PDF | Both | MD** compares a PDF with
+its converted Markdown for the same version.
 
 ## Chat: models and streaming
 
@@ -1170,12 +1180,10 @@ by itself.
 **provider**, each group labelled with the provider's name as your deployment
 configured it (for example `ollama` or `local`, plus any other server your
 deployment has) and shows what each model can do — whether it supports thinking,
-tools, images, and so on. In **Settings → Chat**,
-the per-model controls (context window, keep-alive, thinking level, max reply
-tokens) only show the knobs the selected model's provider actually supports.
-Your admin may have narrowed the list to some models (**Admin console → Models**),
-and may have fixed the context size of the models you host: then **Context
-window** says "Set by your admin: 16,384 tokens." and can't be changed.
+tools, images, and so on. You can choose among the models your admin offers.
+The server sets the context size. **Admin → Defaults → Thinking** applies
+to typed chats, while Talk requests thinking off. The provider controls
+reply length and how long the model stays loaded.
 
 **When a reply fails at the provider:** the message says why. "This model is
 busy or rate-limited" (common with free models) means try again shortly or
@@ -1217,11 +1225,8 @@ otherwise the toast says "*name* isn't a text file".
 others stay. A message can carry at most 10 attachments, images included; the
 box doesn't count them, the server refuses an eleventh when you press Send. An empty
 file is refused when you attach it ("*name* is empty"). A file can be under 64 KB
-and still bigger than the model's context window (Ollama loads a model at 4,096
-tokens unless told otherwise, but the app sizes the models it runs: an admin's
-per-model size, else the admin's general size, else your own Context window
-setting, else 16,384, never above `INFERENCE_NUM_CTX_MAX`; see "Which models get a
-context size" above): the message is never shortened, so you get "*name*
+and still bigger than the server’s configured context window. In that case,
+the message is never shortened, so you get "*name*
 is larger than this model's context: it may read only part of it." (it may: the
 model's provider may keep only the end of a prompt that is too long), and the
 context meter above the box counts a file you've attached before you press Send.
@@ -1494,8 +1499,9 @@ own volume control whatever the app asks; **What it heard** says so when yours d
 A project is a shelf of documents for a team. A project chat lets you ask the
 shelf instead of one file: "What are the features?", "How do I deploy and test
 this, step by step?", "Which document says what the default is?". The assistant
-looks across all of the project's documents and tells you where each fact came
-from.
+searches the indexed current versions in that project. To ask about a
+previous version, open it from history and choose **This document** in Chat.
+There is no single chat scope for every file across your Library.
 
 **Start one**
 

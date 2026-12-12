@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import Sidebar from './Sidebar';
 
 const theme = {
@@ -31,4 +31,14 @@ describe('Sidebar — settings/account/admin moved to the Settings page', () => 
     render(<Sidebar {...baseSidebarProps()} />);
     expect(screen.getByText(/progress/i)).toBeInTheDocument();
   });
+});
+
+it('keeps the original PDF destination when filtering chapters', async () => {
+  const pdfOutline = Array.from({ length: 12 }, (_, i) => ({ title: 'Chapter ' + i, dest: [i] }));
+  const props = baseSidebarProps({ sidebarTab: 'chapters', pdfOutline, pdfDoc: { getPageIndex: async ref => ref } });
+  render(<Sidebar {...props} />);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '11' } });
+  expect(screen.queryByText('Chapter 1')).toBeNull();
+  fireEvent.click(screen.getByText('Chapter 11'));
+  await vi.waitFor(() => expect(props.handleChapterNavigation).toHaveBeenCalledWith(12, 'Chapter 11'));
 });

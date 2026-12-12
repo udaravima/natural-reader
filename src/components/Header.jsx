@@ -67,31 +67,37 @@ export default function Header({
     // in the reader view only — not in chat, not in the admin console.
     const inReader = viewMode === 'reader';
     return (
-        <header className={`reader-header min-h-[52px] md:min-h-16 max-md:flex-wrap shrink-0 ${theme.bgSecondary} border-b ${theme.border} px-2 md:px-6 flex items-center justify-between z-20 sticky top-0 transition-colors duration-300`}>
-            <div className="flex items-center gap-0 md:gap-3">
-                {(viewMode === 'chat' || (inReader && hasDocument)) && (
-                <button
-                    aria-expanded={sidebarOpen}
-                    onClick={() => setSidebarOpen(!sidebarOpen)}
-                    className={`p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500`}
-                    title={sidebarOpen ? "Hide Sidebar" : "Show Sidebar"}
-                >
-                    {sidebarOpen ? <PanelLeftClose size={20} /> : <Menu size={20} />}
-                </button>)}
-                <div className={`${inReader && !hasDocument ? "flex max-[359px]:hidden" : "hidden sm:flex"} w-10 items-center text-blue-500`}>
-                    <SoundBook className="w-full" />
+        <header className={`reader-header min-h-[52px] md:min-h-16 max-lg:flex-wrap shrink-0 ${theme.bgSecondary} border-b ${theme.border} px-2 md:px-3 flex items-center justify-between z-20 sticky top-0 transition-colors duration-300`}>
+            <div className="flex items-center gap-0 md:gap-2 shrink-0">
+                <div className="w-11 flex justify-center items-center">
+                    {(viewMode === 'chat' || (inReader && hasDocument)) ? (
+                        <button
+                            aria-expanded={sidebarOpen}
+                            onClick={() => setSidebarOpen(!sidebarOpen)}
+                            className={`p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500`}
+                            title={sidebarOpen ? "Hide Sidebar" : "Show Sidebar"}
+                        >
+                            {sidebarOpen ? <PanelLeftClose size={20} /> : <Menu size={20} />}
+                        </button>
+                    ) : (
+                        <SoundBook className="w-10 text-blue-500" />
+                    )}
                 </div>
-                <div className="hidden lg:block">
-                    <h1 className={`text-base max-w-40 truncate font-semibold tracking-tight ${theme.text}`} title={appName}>{appName}</h1>
-                    <p className="text-[10px] font-bold text-blue-500 truncate max-w-[200px]">{status}</p>
+                <div className="hidden min-[1440px]:block w-36">
+                    <h1 className={`text-base max-w-full truncate font-semibold tracking-tight ${theme.text}`} title={appName}>{appName}</h1>
+                    <p className="text-[10px] font-bold text-blue-500 truncate max-w-full">{status}</p>
                 </div>
-                {workspaceName && (
-                    <div className="flex items-center gap-1 text-xs px-2 py-1 rounded bg-blue-500/10 text-blue-500">
-                        <span className="truncate max-w-[140px]">📁 {workspaceName}</span>
-                        <button onClick={onCloseWorkspace} title="Close folder" className="hover:opacity-70">×</button>
-                    </div>
-                )}
+                <ViewSwitcher theme={theme} viewMode={viewMode} setViewMode={setViewMode} isAdmin={isAdmin} canReader={canReader} canChat={canChat}
+                    className="hidden lg:flex" />
+                <ViewMenu theme={theme} viewMode={viewMode} setViewMode={setViewMode} isAdmin={isAdmin} canReader={canReader} canChat={canChat}
+                    className="lg:hidden" />
             </div>
+            {workspaceName && (
+                <div className="max-lg:order-last max-lg:w-full min-w-0 flex items-center gap-1 text-xs px-2 py-1 rounded bg-blue-500/10 text-blue-500">
+                    <span title={workspaceName} className="truncate max-w-[140px]">📁 {workspaceName}</span>
+                    <button onClick={onCloseWorkspace} aria-label="Close folder" title="Close folder" className="shrink-0 size-7 hover:opacity-70">×</button>
+                </div>
+            )}
 
             {/* PLAYBACK CONTROLS — reader mode only */}
             {inReader && hasDocument && (
@@ -147,7 +153,7 @@ export default function Header({
             )}
 
             {/* RIGHT CONTROLS */}
-            <div className="header-actions flex items-center gap-0.5 md:gap-3 max-sm:flex-1">
+            <div className="header-actions flex items-center gap-0.5 md:gap-1">
                 {inReader && onToggleChatPanel && (
                     <button
                         onClick={onToggleChatPanel}
@@ -158,34 +164,9 @@ export default function Header({
                         <MessagesSquare size={20} />
                     </button>
                 )}
-                {/* Reader / Chat / Library / Admin: a row of buttons, or one button with a menu where the row doesn't
-                    fit. On a 360 px phone an admin's row and the reader's buttons were 370 px: the page widened to fit
-                    and Settings, sized to the page, was cut off. In the reader the playback controls (271 px from md)
-                    take the room the 289 px row needs until xl: 768 px overflowed by 164, 1024 by 15. */}
-                <ViewSwitcher theme={theme} viewMode={viewMode} setViewMode={setViewMode} isAdmin={isAdmin} canReader={canReader} canChat={canChat}
-                    className={inReader ? 'hidden xl:flex' : 'hidden sm:flex'} />
-                <ViewMenu theme={theme} viewMode={viewMode} setViewMode={setViewMode} isAdmin={isAdmin} canReader={canReader} canChat={canChat}
-                    className={inReader ? 'xl:hidden max-sm:mr-auto' : 'sm:hidden mr-auto'} />
-
-                {/* Notifications, Settings gear, profile menu — persistent, all widths */}
-                {notifications && (
-                    <NotificationBell theme={theme} apiHost={apiHost} apiPort={apiPort}
-                        count={notifications.count} action={notifications.action}
-                        onRefresh={notifications.refresh} onOpenTarget={onOpenNotice} />
-                )}
-                {/* On phones Settings is in the account menu. */}
-                <button
-                    onClick={() => onOpenSettings?.()}
-                    className={`p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500 hidden md:block`}
-                    title="Settings"
-                >
-                    <SettingsIcon size={20} />
-                </button>
-                <ProfileMenu theme={theme} user={user} apiHost={apiHost} apiPort={apiPort} darkMode={darkMode} setDarkMode={setDarkMode} onOpenSettings={onOpenSettings} onOpenPhoneLines={onOpenPhoneLines} onLogout={onLogout} />
-
                 {/* Estimated Time */}
                 {inReader && hasDocument && calculateEstimatedTimeRemaining(playbackSpeed) && (
-                    <div className={`hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg border ${theme.border} text-[10px] font-bold ${theme.textSecondary}`}>
+                    <div className={`hidden 2xl:flex items-center gap-2 px-3 py-1.5 rounded-lg border ${theme.border} text-[10px] font-bold ${theme.textSecondary}`}>
                         <Clock size={12} />
                         {calculateEstimatedTimeRemaining(playbackSpeed)}
                     </div>
@@ -196,7 +177,7 @@ export default function Header({
                     <button
                         onClick={downloadPageAudio}
                         disabled={isDownloading || textItems.length === 0 || isExportingBook}
-                        className={`hidden lg:block p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${isDownloading || isExportingBook ? 'opacity-50 cursor-wait' : theme.textSecondary + ' hover:text-green-500'}`}
+                        className={`hidden xl:block p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${isDownloading || isExportingBook ? 'opacity-50 cursor-wait' : theme.textSecondary + ' hover:text-green-500'}`}
                         title="Download Page Audio"
                     >
                         {isDownloading ? <Loader2 size={20} className="animate-spin" /> : <Download size={20} />}
@@ -208,7 +189,7 @@ export default function Header({
                     indicator with a Cancel button. */}
                 {inReader && hasDocument && isLocalhost && onDownloadBookAudio && (
                     isExportingBook ? (
-                        <div className={`hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl border ${theme.border} ${theme.bgTertiary} ${theme.textSecondary}`}>
+                        <div className={`hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl border ${theme.border} ${theme.bgTertiary} ${theme.textSecondary}`}>
                             <Loader2 size={14} className="animate-spin text-green-500" />
                             <div className="text-[10px] leading-tight">
                                 {bookProgress.total ? (
@@ -216,7 +197,7 @@ export default function Header({
                                         {bookProgress.current}/{bookProgress.total}
                                     </div>
                                 ) : null}
-                                <div className={`${theme.textMuted}`}>{bookProgress.label}</div>
+                                <div className={`max-w-20 truncate ${theme.textMuted}`} title={bookProgress.label}>{bookProgress.label}</div>
                             </div>
                             <button
                                 onClick={onCancelBookDownload}
@@ -230,7 +211,7 @@ export default function Header({
                         <button
                             onClick={onDownloadBookAudio}
                             disabled={isDownloading}
-                            className={`hidden lg:block p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-green-500 disabled:opacity-50`}
+                            className={`hidden xl:block p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-green-500 disabled:opacity-50`}
                             title="Export the entire document as a single audiobook .wav"
                         >
                             <Headphones size={20} />
@@ -241,7 +222,7 @@ export default function Header({
                 {/* Keyboard Shortcuts */}
                 <button
                     onClick={() => setShowShortcuts(!showShortcuts)}
-                    className={`hidden lg:block p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500`}
+                    className={`hidden ${inReader ? 'xl:block' : 'lg:block'} p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500`}
                     title="Keyboard Shortcuts"
                 >
                     <Keyboard size={20} />
@@ -253,7 +234,7 @@ export default function Header({
                 {onEnterDistractionFree && inReader && hasDocument && (
                     <button
                         onClick={onEnterDistractionFree}
-                        className={`hidden lg:block p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500`}
+                        className={`hidden xl:block p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500`}
                         title="Distraction-free mode (F)"
                     >
                         <Maximize2 size={20} />
@@ -264,19 +245,13 @@ export default function Header({
                 {inReader && hasDocument && onGoHome && (
                     <button
                         onClick={onGoHome}
-                        className={`hidden lg:block p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500`}
+                        className={`hidden xl:block p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500`}
                         title="Close document and return to your library"
                     >
                         <Home size={20} />
                     </button>
                 )}
 
-                {/* Overflow menu — surfaces the secondary actions that get
-                    hidden on small/medium screens by `lg:*` classes above.
-                    The component itself is `lg:hidden`, so it renders on
-                    phones AND tablets (anything < 1024 px). Hidden in chat
-                    mode where the sidebar already carries most of the same
-                    settings. */}
                 {inReader && (
                     <HeaderOverflowMenu
                         theme={theme}
@@ -303,11 +278,27 @@ export default function Header({
                     <button
                         aria-label="Open file"
                         onClick={() => fileInputRef.current.click()}
-                        className="hidden lg:block p-2.5 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl hover:from-slate-600 hover:to-slate-700 transition-all shadow-md"
+                        className="hidden xl:block p-2.5 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl hover:from-slate-600 hover:to-slate-700 transition-all shadow-md"
                     >
                         <Upload size={20} />
                     </button>
                 )}
+                {/* Notifications, Settings gear, profile menu — persistent, all widths */}
+                {notifications && (
+                    <NotificationBell theme={theme} apiHost={apiHost} apiPort={apiPort}
+                        count={notifications.count} action={notifications.action}
+                        onRefresh={notifications.refresh} onOpenTarget={onOpenNotice} />
+                )}
+                {/* On phones Settings is in the account menu. */}
+                <button
+                    onClick={() => onOpenSettings?.()}
+                    className={`p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500 hidden md:block`}
+                    title="Settings"
+                >
+                    <SettingsIcon size={20} />
+                </button>
+                <ProfileMenu theme={theme} user={user} apiHost={apiHost} apiPort={apiPort} darkMode={darkMode} setDarkMode={setDarkMode} onOpenSettings={onOpenSettings} onOpenPhoneLines={onOpenPhoneLines} onLogout={onLogout} />
+
                 <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".pdf,.txt,.md,.markdown,text/plain,text/markdown,application/pdf" className="hidden" />
             </div>
         </header>

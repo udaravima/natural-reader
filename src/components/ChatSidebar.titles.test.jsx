@@ -55,3 +55,14 @@ describe('ChatSidebar — Generate title', () => {
         }
     });
 });
+
+it('filters long chat histories by title and clears the filter', () => {
+    const sessions = Array.from({ length: 12 }, (_, i) => chat({ id: String(i), title: 'Topic ' + i }));
+    render(<ChatSidebar {...props({ sessions })} />);
+    const search = screen.getByRole('searchbox', { name: 'Find a chat' });
+    fireEvent.change(search, { target: { value: 'TOPIC 11' } });
+    expect(screen.queryByText('Topic 1')).toBeNull();
+    expect(screen.getByText('Topic 11')).toBeVisible();
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByText('Topic 1')).toBeVisible();
+});

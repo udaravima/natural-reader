@@ -62,3 +62,54 @@ it('keeps the sample readable without chat access', () => {
     expect(screen.queryByText('AI example')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open sample story' })).toBeVisible();
 });
+
+describe('From Library', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('loads on demand and opens the selected server document without local history', async () => {
+        const docs = Array.from({ length: 15 }, (_, i) => ({ in_library: true, doc_id: String(i), file_name: 'Notes_' + i + '.pdf' }));
+        const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [...docs, { doc_id: 'private', file_name: 'Project only' }] });
+        vi.stubGlobal('fetch', fetch);
+        const { onOpenLibraryDoc } = mount({ recentBooks: [], onOpenLibraryDoc: vi.fn(), apiHost: '' });
+        expect(fetch).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'From Library' }));
+        fireEvent.click(screen.getByText('My uploads and shared files'));
+        await screen.findByRole('searchbox');
+        expect(screen.queryByText('Project only')).toBeNull();
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'notes 14' } });
+        expect(screen.queryByText('Notes_2.pdf')).toBeNull();
+        await userEvent.click(screen.getByText('Notes_14.pdf'));
+        expect(onOpenLibraryDoc).toHaveBeenCalledWith(docs[14]);
+    });
+
+    it('can retry a failed request and shows an empty library', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue({ ok: true, json: async () => [] }));
+        mount({ onOpenLibraryDoc: vi.fn(), apiHost: '' });
+        fireEvent.click(screen.getByText('From Library'));
+        fireEvent.click(await screen.findByText('Retry'));
+        await screen.findByText('No projects yet.');
+        fireEvent.click(screen.getByText('My uploads and shared files'));
+        expect(await screen.findByText(/No saved documents/)).toBeVisible();
+    });
+
+    it('shows member projects first and opens the correct same-named file after switching projects', async () => {
+        const projects = [{ id: 'a', name: 'Alpha', my_role: 'reader' }, { id: 'b', name: 'Beta', my_role: 'owner' },
+            { id: 'c', name: 'Counts only', my_role: null }];
+        const fetch = vi.fn(async path => ({ ok: true, json: async () => path === '/v1/projects'
+            ? projects : [{ name: 'README.md', doc_id: path.split('/')[3], version: 1 }] }));
+        vi.stubGlobal('fetch', fetch);
+        const { onOpenLibraryDoc } = mount({ onOpenLibraryDoc: vi.fn(), apiHost: '' });
+        const user = userEvent.setup();
+        await user.click(screen.getByText('From Library'));
+        expect(screen.queryByText('Counts only')).toBeNull();
+        expect(fetch).toHaveBeenCalledTimes(1);
+        for (const project of projects.slice(0, 2)) {
+            await user.click(await screen.findByText(project.name));
+            await user.click(await screen.findByText('README.md'));
+            expect(onOpenLibraryDoc).toHaveBeenLastCalledWith(expect.objectContaining({
+                file_name: 'README.md', doc_id: project.id,
+            }));
+            await user.click(screen.getByText('Projects'));
+        }
+    });
+});

@@ -214,8 +214,9 @@ the last is fully autonomous retrieval.
    Today's date is in the system rules.
 4. The model streams its reply. If it calls a tool (`search_documents`,
    `read_document_pages`, `extract_from_documents`, or a web tool), the server
-   runs it, streams the result, and calls the model again — up to 3 tool rounds
-   by default (5 in a project chat), then a final answer with tools off.
+   runs it, streams the result and calls the model again. When the
+   [tool round limit](#tool-round-limits) is reached, the final call runs
+   with tools off.
 5. The reply is written to Postgres as it streams. Closing the tab, losing the
    connection, or clicking Stop ends the turn early but keeps the partial reply,
    marked "Stopped"; a chat whose reply is still being written when you open it
@@ -351,7 +352,7 @@ Chats saved before v2.3 recorded the tool as `search_document`, and their page c
             tool-output-available, appends it to history
 5. Server → calls the model again, with tools while rounds remain; the last
             round's results say so, and the step after it has no tools
-            (CHAT_MAX_TOOL_ROUNDS, default 3; CHAT_PROJECT_MAX_TOOL_ROUNDS, default 5, in a project chat), so the turn always ends in an answer
+            so the model can finish its answer.
 6. Provider → streams the final answer; the server relays it as SSE the whole way
 ```
 
@@ -427,6 +428,11 @@ What follows from them:
 
 ### 6.6. Asking a whole project (C2.1)
 
+Project chat searches indexed current versions in one project. To ask about
+an older version, open it from history and use single-document chat.
+Searching the Library filters document metadata. It does not set chat scope.
+Choosing the Librarian profile does not grant access to additional documents.
+
 A project (a team's shelf of documents, see [LIBRARY.md](LIBRARY.md)) can be the thing a chat is about, so "what are the features?" is answered from the README, the deployment guide and the user guide together. Design and the reasons for each call: [the spec](superpowers/specs/2026-10-18-project-chat-design.md); the code-level tour: [ARCHITECTURE.md](ARCHITECTURE.md#project-chat-the-reader-and-web-consent-c21).
 
 **Starting one.** Library → **Projects** → open a project → **Ask about this project** (shown to project members who have the chat permission). Or, in any chat, click the scope chip and pick a project (the ones that hold the open document are listed first, then **Choose a project…**). Every turn sends `context.project_id`, and the server re-checks membership each time, so a removed member's next message is refused (404, "This project doesn't exist or you don't have access.") and the chat falls back to no project.
@@ -460,7 +466,11 @@ A project (a team's shelf of documents, see [LIBRARY.md](LIBRARY.md)) can be the
 
 **The reader.** `extract_from_documents` and `read_web_pages` don't hand pages to the chat model. They hand them to a *reader*: a separate model call with a fresh context and no tools, given the chat model's goal and batches of labelled passages, which returns only the facts that serve the goal, each with a verbatim quote. The app then checks every quote against the passage the reader named (ignoring case, curly quotes, dash kinds and a line-end hyphen; accepting the fenced form the model saw) and drops any fact whose quote isn't there. That check is what makes it accurate rather than just shorter, and it is also where a fact gets its exact page for the citation. A batch that fails or times out has its pages listed under `failed` in the result (documents; `not_read` is for pages left out by the page cap) or is replaced by a short fenced excerpt (a web page). `extract_from_documents` reads up to `CHAT_EXTRACT_MAX_PAGES` (default 12) pages per call, choosing the pages closest to the goal when there are more and listing what it didn't read (`not_read`); its result is capped at `CHAT_EXTRACT_OUTPUT_CHARS` (4,000, about 15-25% more once indented for the model). The model is the chat model of the conversation unless an admin chose another under Admin console → Models → Reader, or `READER_MODEL` (then `SUMMARIZE_MODEL`, `WEB_SEARCH_SUMMARY_MODEL`) names one; the default keeps a CPU-only Ollama from loading a second model, but with a cloud chat model each batch counts against its quota, so a small local reader is worth naming (all `READER_*` knobs: [DEPLOYMENT.md](DEPLOYMENT.md#project-chat-the-reader-and-web-search)).
 
-**Context size and reloads (admin console v2).** Ollama loads a model at 4,096 tokens on a machine with under 24 GiB of VRAM unless the request names a size, and it reloads a loaded model whenever a request's size differs from the one it was loaded with. So the server settles **one** size per turn for a self-hosted Ollama model (the admin's per-model size, else the deployment's, else the person's own Settings value, else 16,384; at most `INFERENCE_NUM_CTX_MAX`), sends it on every chat step and, when the reader is the chat model, on every reader batch, and trims history to that same number. A different self-hosted reader is sent its own size, never the person's. A reader on an Ollama cloud model or an OpenAI-compatible model is sent none (the admin's Local/Cloud mark on a provider changes only what counts as cloud usage, never the size). Each reader batch is cut to fit the window (never above `READER_INPUT_CHARS`, at most 16 passages), so a small size means more batches, not a cut-off prompt. The first message after a size changes reloads the model once. Where each size comes from: [DEPLOYMENT.md](DEPLOYMENT.md#context-sizes-windows-and-the-models-section).
+**Context size and reloads.** Chat uses the server’s context size for both
+history trimming and generation on self-hosted Ollama. A reader using that
+same model inherits the size. A separate reader uses its own configuration.
+The helper checks the running model when no size is configured. See
+[deployment settings and upgrade guidance](DEPLOYMENT.md#context-sizes-windows-and-the-models-section).
 
 **Web search asks first.** In `ask` mode (the default) the model is not given a way to search. It can call `offer_web_search(query, reason)`; that ends the turn (if the model wrote no text in that round it first gets one more step, with no tools, to write its answer: what the documents say and don't cover, and general knowledge labelled as such, never with a page), and the reply, text first, gets an offer card ("Search the web?", the reason, the query in an editable field, **Search the web** / **Not now**). The model is told what to write by a note in the offer's result, which differs by what it can search: a project's searchable documents, the one open document, or nothing to search (no document, or a project still indexing), where the answer is general knowledge said not to be from a search. If the daily budget is used up the answer step is skipped and the card still comes, with a notice. If you press Stop during the answer step you keep the text written so far and get no card for that reply; ask again, or type "search the web for X", to bring the card back. **Search the web** starts a new turn with the visible message "Search the web for: *query*" and `context.web = {query}`. On that turn the app runs exactly that query itself, before the model's first step, as a `web_search` tool exchange the model finds in its prompt; the model may then call `read_web_pages` on the results, or `offer_web_search` for a different search (which needs its own yes), and, in `ask` mode, is never given `web_search`. (In `auto` mode an approved turn gets that mode's tools as usual, `web_search` included; in `off` mode the approval is ignored.) The admin console's **Chat options → Web search** sets the mode for everyone (*Ask first*, *Search without asking*, *Off*), over `CHAT_WEB_SEARCH`, with **Use the server setting** to go back. A fact taken from a web page cites its site, `(example.com)`, and the pages read are listed as links under the reply. Web text is untrusted data: it is fenced in the reader's prompt and its facts reach the chat model as data.
 
@@ -542,7 +552,7 @@ before migration 029 count as `person`.
 | **Toast: "This model rejected tools" / "…rejected thinking"** | The selected model 4xx'd on that feature; the server retried once without it. | Switch to a model with better feature support, or accept the plain answer — the retry already succeeded. |
 | **Autonomous search never fires and there's no "Used N passages" note either** | The doc isn't indexed yet (state ≠ `indexed`), OR the model doesn't report tool support. | Click Index; or switch to a tools-capable model. |
 | **Old IDB session won't accept new messages** | Read-only by design. | Just type — the next send copies (imports) the session onto Postgres. The IDB original is preserved. |
-| **The machine runs out of RAM while chatting** | Several models loaded at once: Ollama keeps each for 5 minutes after use, and allows 3 on CPU by default. A reader that you pointed at a separate local model (`READER_MODEL`, or Models → Reader) loads next to the chat model; the default reader is the chat model and loads nothing extra. A user's "keep warm: Always" or a large context size adds to it. | On the Ollama server set `OLLAMA_MAX_LOADED_MODELS=2` (one chat model plus the embedding model; 1 makes them evict each other on every message). Leave the reader on the chat model (the default; `READER_MODEL=chat` says so explicitly) instead of loading a second one. The context size costs memory too (a larger one reserves more when the model loads): lower **Models → Context size for local Ollama models** or `INFERENCE_LOCAL_NUM_CTX` (16,384 unless set). `INFERENCE_NUM_CTX_MAX` and `INFERENCE_KEEP_ALIVE_MAX` (v2.4) cap what users can ask for. |
+| **The machine runs out of RAM while chatting** | Large context windows or multiple loaded models can exhaust memory. | Check `ollama ps`. Reduce the size in **Admin → Models** and use the chat model as the reader. Review `OLLAMA_KEEP_ALIVE` and `OLLAMA_MAX_LOADED_MODELS` on the Ollama server. |
 | **A second "Send" in the same chat does nothing / errors** | Only one turn can stream per chat at a time; a second send while one is in flight gets `409 turn_in_progress`. | Wait for the first reply to finish or click Stop, then send again. |
 
 ---
@@ -600,20 +610,34 @@ Same trick helps any synth-heavy workflow (the reader's per-page TTS, "Read sele
 
 The backend also ships as a container (`./startup.sh start`, see [DEPLOYMENT.md](DEPLOYMENT.md)); set `WORKERS=4` in `.env` and it reaches the container. Bare metal, wrap `WORKERS=4 python run.py` in your favorite process manager (systemd / supervisor / pm2-with-python-interpreter).
 
-## 11. What's next
+## 11. Chat tools
 
-The server-side tool registry (`server/chat/tools/` — moved from the browser's `src/lib/chatTools/` in C1) is built to host more tools. `search_documents`, `read_document_pages`, `extract_from_documents`, `document_outline`, `web_search` (SearXNG-backed), `read_web_pages` and `offer_web_search` already ship; still open:
+The [server registry](../server/chat/tools/__init__.py) defines the available
+tools. Document tools include `search_documents`, `read_document_pages`,
+`extract_from_documents` and `document_outline`. Web tools include
+`web_search`, `read_web_pages` and `offer_web_search`. The server also
+provides `current_time` and `remember_about_user`. Which tools a turn can
+use depends on the model, scope, profile, channel and user settings.
 
-- **`read_url`** — fetch + readability so the model can ingest a URL the user mentions.
-- **`code_interpreter`** — sandboxed Python execution. The biggest jump in scope (process isolation).
+### Tool round limits
 
-Adding a tool is one file in `server/chat/tools/` (`name`, `spec`, `available(ctx)`, `execute`, `summarize`) plus one registry line — there's no separate frontend half to write any more.
-
-**Tool rounds and their guard-rails (shipped in v2.3).** `CHAT_MAX_TOOL_ROUNDS` defaults to 3, with these guard-rails:
+The [orchestrator](../server/chat/orchestrator.py) uses
+`CHAT_MAX_TOOL_ROUNDS` (default 3) for ordinary chats and
+`CHAT_PROJECT_MAX_TOOL_ROUNDS` (default 5) for projects. A server limit of
+zero disables tools for that scope. Otherwise a profile’s explicit round
+limit takes precedence. Without an override, a non-project chat in Guide,
+Analyst or Open mode gets at least five rounds when web search is enabled.
+A model that reports no tool support receives no tools.
 
 - **Per-answer result budget:** `CHAT_TOOL_RESULT_BUDGET_CHARS`, default 24,000. Past it, a call returns "Search budget for this answer used up: answer from what you have." A result that would go past the budget is dropped unseen, and its passages don't count as shown.
 - **Repeated calls:** a call identical to an earlier one in the same answer returns "Already searched: see the results above." without running.
 - **Daily token budget:** checked before every step.
 - **Web search guard:** `web_search` and `offer_web_search` refuse queries over 300 characters, and any query that shares a run of 8 words with document text the model has this turn (the Stage 0 passages, pins, search results, pages read). For scripts written without spaces (Chinese, Japanese, Thai and others), the check is a shared run of 12 characters. The check also covers the model's own earlier answers in the chat, since they often quote the document; your own messages are not checked. It tells the model to search by topic instead. **Limit:** it catches copied runs, not meaning. A short sensitive fragment, under 8 words, can still be sent, so don't rely on it as a data-loss filter.
 - **Status line:** the reply says what is running ("Searching the document…", "Reading the document…", "Searching the web…"), and "Still searching… (round n)" from the second round on.
-Also tabled for future work: a **no-chip retrieval toggle**, for manual whole-document context without going through Ask page / Ask AI first.
+
+### Earlier proposals
+
+The earlier design suggested a standalone `read_url` tool, sandboxed
+`code_interpreter` and a manual retrieval toggle without a scope chip.
+These proposals have no release date. The existing `read_web_pages` tool
+and chat scope controls are documented above.

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChatEngine, TITLE_POLL_MS } from './useChatEngine';
-import { INFERENCE_DEFAULTS } from './inference';
 import { apiFetch } from '../utils/apiFetch';
 
 // Chat titles (helper spec §6): a new title shows without a reload, and Generate title asks for one.
@@ -17,7 +16,7 @@ vi.mock('../lib/sessionStore', () => ({ makeSessionStore: () => store }));
 
 const props = (over = {}) => ({
     selectedModel: 'ollama:m', chatTtsMode: 'after-complete', chatAutoTts: false,
-    inference: { ...INFERENCE_DEFAULTS }, isLocalhost: false, selectedVoice: 'af_heart', playbackSpeed: 1,
+    isLocalhost: false, selectedVoice: 'af_heart', playbackSpeed: 1,
     requestTimeout: 15, apiHost: '', apiPort: '8000', currentDocId: null, synthesizeText: vi.fn(), playChatUrl: vi.fn(),
     playChatSpeech: vi.fn(), stopChatPlayback: vi.fn(), showToast: vi.fn(), ...over,
 });
