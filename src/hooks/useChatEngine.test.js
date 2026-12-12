@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChatEngine } from './useChatEngine';
-import { INFERENCE_DEFAULTS } from './inference';
 import { postTurn } from '../lib/chatStream';
 import { apiFetch } from '../utils/apiFetch';
 import { MODELS_PATH } from '../lib/chatTransport';
@@ -30,7 +29,7 @@ const refusal = (status, detail) => ({ ok: false, status, json: async () => ({ d
 
 const baseProps = (over = {}) => ({
     selectedModel: 'ollama:m', chatTtsMode: 'after-complete', chatAutoTts: false,
-    inference: { ...INFERENCE_DEFAULTS, think: 'low' }, isLocalhost: false, selectedVoice: 'af_heart',
+    isLocalhost: false, selectedVoice: 'af_heart',
     playbackSpeed: 1, requestTimeout: 15, apiHost: '', apiPort: '8000', currentDocId: 'a'.repeat(64),
     synthesizeText: vi.fn(), playChatUrl: vi.fn(), playChatSpeech: vi.fn(), stopChatPlayback: vi.fn(),
     showToast: vi.fn(), ...over,
@@ -65,7 +64,7 @@ describe('useChatEngine — spoken turns', () => {
         expect(props.synthesizeText).not.toHaveBeenCalled();
     });
 
-    it('says the turn is spoken, turns thinking off and carries what was heard', async () => {
+    it('says the turn is spoken, carries what was heard', async () => {
         postTurn.mockResolvedValue(ok(loadFixture('plain')));
         const { result } = renderHook(() => useChatEngine(baseProps()));
         await act(async () => {
@@ -75,7 +74,7 @@ describe('useChatEngine — spoken turns', () => {
         });
         const { body } = postTurn.mock.calls[0][0];
         expect(body.context.spoken).toBe(true);
-        expect(body.settings.think).toBe('off');
+        expect(body).not.toHaveProperty('settings');
         expect(body.heard).toEqual({ message_id: 'a-1', chars: 12 });
     });
 
@@ -153,7 +152,6 @@ describe('useChatEngine — turns', () => {
         expect(sessionId).toMatch(/^s-/);
         expect(body).toMatchObject({
             message: { content: 'Hi', attachments: [] }, model: 'ollama:m',
-            settings: { think: 'low', num_ctx: null, keep_alive: null, num_predict: null },
             context: { doc_id: 'a'.repeat(64) }, session: { pins: [] },
         });
         const [user, assistant] = result.current.messages;
@@ -312,22 +310,17 @@ describe('useChatEngine — turns', () => {
     });
 });
 
-describe('useChatEngine — per-provider settings', () => {
-    // Final review M4: num_ctx / keep_alive are Ollama options; for an
-    // OpenAI-kind model they are not sent, whatever the stored settings say.
-    it.each([
-        ['ollama:m', { num_ctx: 8192, keep_alive: -1, num_predict: 256 }],
-        ['cloud:x', { num_ctx: null, keep_alive: null, num_predict: 256 }],
-    ])('sends only the knobs %s honours', async (model, want) => {
+describe('useChatEngine — server-managed inference', () => {
+    it.each(['ollama:m', 'cloud:x'])('ignores legacy inference preferences for %s', async (model) => {
         const models = [...MODELS, { id: 'cloud:x', provider: 'cloud', kind: 'openai', name: 'x', capabilities: {} }];
         apiFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ models, budget: null }) });
         postTurn.mockResolvedValue(ok(loadFixture('plain')));
         const props = baseProps({ selectedModel: model,
-            inference: { ...INFERENCE_DEFAULTS, numCtx: 8192, keepAlive: -1, numPredict: 256 } });
+            inference: { think: 'high', numCtx: 8192, keepAlive: -1, numPredict: 256 } });
         const { result } = renderHook(() => useChatEngine(props));
         await waitFor(() => expect(result.current.availableModels).toEqual(models));
         await act(async () => { await result.current.sendMessage('Hi'); });
-        expect(postTurn.mock.calls[0][0].body.settings).toMatchObject(want);
+        expect(postTurn.mock.calls[0][0].body).not.toHaveProperty('settings');
     });
 });
 

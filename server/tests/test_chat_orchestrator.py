@@ -610,7 +610,7 @@ async def test_the_prefetch_metric_is_logged_at_debug_per_turn(conn, monkeypatch
     assert "my secret question" not in line.getMessage()
 
 
-@pytest.mark.parametrize("kind,want", [("ollama", 1024), ("openai", 32768)])
+@pytest.mark.parametrize("kind,want", [("ollama", 16384), ("openai", 32768)])
 async def test_num_ctx_sets_the_trimming_window_only_for_ollama_providers(conn, monkeypatch, kind, want):
     """M4: num_ctx is an Ollama option. A value left over from an Ollama model
     must not trim an OpenAI-kind chat to the wrong window; there the model's
@@ -688,20 +688,20 @@ async def test_a_cloud_marked_self_hosted_ollama_is_still_sized(conn, monkeypatc
     assert window_spy == [16384]
 
 
-async def test_admin_size_beats_personal_value_and_unset_keeps_it(conn, monkeypatch, web_auto, window_spy):
+async def test_admin_and_default_sizes_ignore_personal_value(conn, monkeypatch, web_auto, window_spy):
     monkeypatch.setattr(ws_tool, "web_search", fake_web_search)
     await _save_models(conn, context_size=8192)
     assert await _sizes_turn(conn, FakeRouter(), num_ctx=4096) == [8192, 8192]
     assert window_spy == [8192]
     await _save_models(conn, context_size=None)
-    assert await _sizes_turn(conn, FakeRouter(), num_ctx=4096) == [4096, 4096]
-    assert window_spy[-1] == 4096
+    assert await _sizes_turn(conn, FakeRouter(), num_ctx=4096) == [16384, 16384]
+    assert window_spy[-1] == 16384
 
 
-async def test_cloud_model_keeps_the_personal_value(conn, monkeypatch, web_auto, window_spy):
+async def test_cloud_model_ignores_the_personal_value(conn, monkeypatch, web_auto, window_spy):
     monkeypatch.setattr(ws_tool, "web_search", fake_web_search)
     cloud = "ollama:gemma4:31b-cloud"
-    assert await _sizes_turn(conn, FakeRouter(), model_id=cloud, num_ctx=4096) == [4096, 4096]
+    assert await _sizes_turn(conn, FakeRouter(), model_id=cloud, num_ctx=4096) == [None, None]
     assert await _sizes_turn(conn, FakeRouter(caps=Capabilities(tools=True, context_window=262144)),
                              model_id=cloud) == [None, None]
     assert window_spy[-1] == 262144     # nothing sent, so the model's own window trims
@@ -885,10 +885,10 @@ async def test_turn_reader_is_sized_to_its_own_model(conn, monkeypatch, reader_e
     cfg = await _reader_cfg_of(conn, monkeypatch)
     assert (cfg.model, cfg.num_ctx) == ("ollama:m", 16384)
     cfg = await _reader_cfg_of(conn, monkeypatch, num_ctx=4096)
-    assert (cfg.model, cfg.num_ctx) == ("ollama:m", 4096)
+    assert (cfg.model, cfg.num_ctx) == ("ollama:m", 16384)
     # ... and ":latest" doesn't make it another model
     await _save_models(conn, reader="ollama:m:latest")
-    assert (await _reader_cfg_of(conn, monkeypatch, num_ctx=4096)).num_ctx == 4096
+    assert (await _reader_cfg_of(conn, monkeypatch, num_ctx=4096)).num_ctx == 16384
 
     # a different local model, the person's chat value 4096 and no admin size: its own default, not the person's
     await _save_models(conn, reader="ollama:other")
@@ -908,7 +908,7 @@ async def test_turn_reader_is_sized_to_its_own_model(conn, monkeypatch, reader_e
 
 
 async def test_cloud_chat_with_a_personal_size_gives_the_reader_none(conn, monkeypatch, reader_env):
-    """The chat model is Ollama cloud: the person's 4096 is sent to it, but it isn't a size the reader (the same
+    """The chat model is Ollama cloud: the person's 4096 is ignored, but it isn't a size the reader (the same
     model) may send: a cloud model needs none, and without one its batches are full-size."""
     cfg = await _reader_cfg_of(conn, monkeypatch, model_id="ollama:gemma4:31b-cloud", num_ctx=4096)
     assert (cfg.model, cfg.num_ctx) == ("ollama:gemma4:31b-cloud", None)

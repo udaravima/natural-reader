@@ -1126,11 +1126,11 @@ def _turn_reader(router, models_cfg: model_settings.ModelsSettings, chat_id: str
     key = f"{provider.config.name}:{name}"
     cfg = replace(cfg, model=key)
     if not model_settings.sizes_context(provider.config, name):
-        return cfg      # a cloud or openai-kind model needs none (the person's chat value is not the reader's to send)
+        return cfg      # a cloud or openai-kind model needs none
     if model_settings.same_model(key, chat_key):
         return replace(cfg, num_ctx=chat_settings.num_ctx)
     return replace(cfg, num_ctx=model_settings.num_ctx_for(
-        models_cfg, key, local=True, user_value=None, limits=get_limits()))
+        models_cfg, key, local=True, limits=get_limits()))
 
 
 async def _models_settings() -> model_settings.ModelsSettings:

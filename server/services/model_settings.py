@@ -9,11 +9,9 @@ one place that decides what a request sends. For a model that `sizes_context` ac
 yourself, on whatever host) it resolves, first match wins:
 1. the console's size for that model (`context_sizes`);
 2. the deployment's size (`context_size`: the console's, else INFERENCE_LOCAL_NUM_CTX);
-3. the person's own Settings value;
-4. DEFAULT_LOCAL_NUM_CTX;
-and clamps the result to INFERENCE_NUM_CTX_MAX. Any other model (Ollama cloud, any `openai`-kind
-provider) keeps the person's value, clamped, and gets none when they sent none: cloud Ollama already gives its
-whole context and `openai` ignores the option.
+3. DEFAULT_LOCAL_NUM_CTX.
+INFERENCE_NUM_CTX_MAX caps all three. The helper may reuse a running context when neither override is set.
+Cloud and OpenAI-compatible providers receive no Ollama context option.
 
 Two predicates, for two questions. `sizes_context` says whether a request must name its own context size: any
 Ollama provider, except Ollama cloud models and ollama.com. The admin's local/cloud mark doesn't change it (ruling
@@ -378,27 +376,21 @@ def deployment_num_ctx(ms: ModelsSettings, model_id: str, limits: InferenceLimit
     return None, "unset"
 
 
-def num_ctx_for(ms: ModelsSettings, model_id: str, *, local: bool, user_value: int | None,
-                limits: InferenceLimits) -> int | None:
-    """The `num_ctx` to send for `model_id`, or None to send none (see the module docstring for the order).
-    Callers pass `local=sizes_context(...)`, not `is_local(...)`: the parameter's name is older than that rule."""
+def num_ctx_for(ms: ModelsSettings, model_id: str, *, local: bool, limits: InferenceLimits) -> int | None:
+    """The server-selected window for a self-hosted Ollama model."""
     if not local:
-        return clamp(user_value, None, limits)[0]
+        return None
     size, _ = deployment_num_ctx(ms, model_id, limits)
-    if size is not None:
-        return size
-    return clamp(user_value if user_value is not None else DEFAULT_LOCAL_NUM_CTX, None, limits)[0]
+    return size if size is not None else clamp(DEFAULT_LOCAL_NUM_CTX, None, limits)[0]
 
 
 def sized_settings(ms: ModelsSettings, router: Any, model_id: str, settings: CallSettings,
                    limits: InferenceLimits) -> CallSettings:
-    """`settings` with the context size a turn's requests to `model_id` send (`num_ctx_for`, the person's own value
-    being `settings.num_ctx`). A chat turn sizes its settings here, and so does a phone line's load request (R17.2):
-    Ollama reloads a model whose `num_ctx` changes, so a load must ask for the size the call's turns will."""
+    """Use the same deployment window for chat, phone calls and preloading."""
     provider, name = router.resolve(model_id)
     return replace(settings, num_ctx=num_ctx_for(ms, f"{provider.config.name}:{name}",
                                                  local=sizes_context(provider.config, name),
-                                                 user_value=settings.num_ctx, limits=limits))
+                                                 limits=limits))
 
 
 # ---------- windows and the model list ----------

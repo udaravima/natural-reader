@@ -147,8 +147,7 @@ export function DefaultsSection({ theme, apiHost, apiPort, showToast, onDirtyCha
       ) : (
         <div className="flex flex-col gap-2">
           <p className={`text-xs ${theme.textSecondary}`}>
-            What each setting shows for someone who hasn&apos;t chosen it. People keep their own
-            choice, unless you apply a default to everyone.
+            Thinking applies to all typed chats when saved. Talk keeps thinking off. People can change the other defaults.
           </p>
           <ul className="flex flex-col gap-2">
             {ORDER.map((name) => (
@@ -161,7 +160,7 @@ export function DefaultsSection({ theme, apiHost, apiPort, showToast, onDirtyCha
                 </span>
                 <span className="flex items-center gap-3">
                   {field(name)}
-                  {confirming === name ? (
+                  {name === 'think' ? null : confirming === name ? (
                     <span className="flex items-center gap-2 text-[10px]">
                       <span className={theme.textSecondary}>Replaces everyone&apos;s own choice with {shown(name, data.values[name] ?? 'auto', languageNames)}.</span>
                       <button onClick={() => applyToEveryone(name)} disabled={busy}

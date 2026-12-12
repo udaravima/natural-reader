@@ -588,9 +588,9 @@ def test_a_local_ollama_model_not_loaded_gets_the_deployments_size():
 
 
 def test_with_no_size_set_a_local_ollama_model_gets_the_default_clamped():
-    assert _win(_ollama()) == (16384, "16,384 tokens unless a person sets their own in Settings (no deployment size is set).")
+    assert _win(_ollama()) == (16384, "16,384 tokens (server default).")
     low = InferenceLimits(num_ctx_max=8192, keep_alive_max_s=1800)   # P10: the copy names the number that applies
-    assert _win(_ollama(), limits=low) == (8192, "8,192 tokens unless a person sets their own in Settings (no deployment size is set).")
+    assert _win(_ollama(), limits=low) == (8192, "8,192 tokens (server default).")
 
 
 def test_sizing_follows_the_ollama_not_its_host():   # P4: a remote GPU box on a public name still loads at 4,096
@@ -598,7 +598,7 @@ def test_sizing_follows_the_ollama_not_its_host():   # P4: a remote GPU box on a
     # P11: the Cloud mark is cost-only, so a marked self-hosted Ollama still gets the size it is sent, not /api/show's maximum
     marked_cloud = dataclasses.replace(_MS, provider_locality={"ollama": "cloud"})
     assert _win(_ollama(), marked_cloud) == (
-        16384, "16,384 tokens unless a person sets their own in Settings (no deployment size is set).")
+        16384, "16,384 tokens (server default).")
     hosted = ProviderConfig(name="ollama", kind="ollama", url="https://ollama.com")
     assert _win(_ollama(), cfg=hosted) == (131072, "Reported by the provider.")
 
@@ -644,7 +644,7 @@ async def test_context_check_warns_on_a_small_or_unknown_window(db_conn):
     assert c.state == "warn" and c.summary.startswith("1 of 2 chat models have room")
     assert [i["enough"] for i in c.items] == [False, True]
     assert c.items[0]["window"] == 4096 and c.items[1]["window"] == 16384
-    assert c.items[1]["source"].startswith("16,384 tokens unless a person sets their own")
+    assert c.items[1]["source"].startswith("16,384 tokens (server default)")
     assert (c.title, c.section) == ("Context windows", "models")
 
 

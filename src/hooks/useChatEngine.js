@@ -7,8 +7,7 @@ import { postTurn, readEvents } from '../lib/chatStream';
 import { applyEvent } from '../lib/chatEvents';
 import { describeRefusal, refusalMessage, PROJECT_NOT_FOUND } from '../lib/apiErrors';
 import { addPin as addPinReducer, removePin as removePinReducer, MAX_PINS } from './pins';
-import { INFERENCE_DEFAULTS, toWireSettings, truncationMessage } from './inference';
-import { supportedKnobs } from '../lib/modelIds';
+import { truncationMessage } from './inference';
 import { textAttachmentWire } from '../utils/attachment';
 import { useDocUse } from './useDocUse';
 import { useChatScope } from './useChatScope';
@@ -45,7 +44,6 @@ export function useChatEngine({
     selectedModel,
     chatTtsMode,        // 'streaming' | 'after-complete'
     chatAutoTts,        // bool — disables TTS entirely
-    inference = INFERENCE_DEFAULTS,  // this model's settings → the turn's `settings`
     isLocalhost,        // bool — true means use Kokoro, false means Web Speech fallback
     selectedVoice,
     playbackSpeed,
@@ -77,8 +75,6 @@ export function useChatEngine({
     pinsRef.current = pins;
     const [isStreaming, setIsStreaming] = useState(false);
     const [availableModels, setAvailableModels] = useState([]);
-    const availableModelsRef = useRef([]);   // read inside sendMessage without re-creating it
-    availableModelsRef.current = availableModels;
     // Daily inference budget from the gateway (server mode only): null =
     // unknown or unlimited; {remaining_tokens, reset_at} otherwise.
     const [inferenceBudget, setInferenceBudget] = useState(null);
@@ -545,12 +541,11 @@ export function useChatEngine({
             return giveBack;
         }
 
-        // Lock TTS mode + inference settings for THIS message.
+        // Lock TTS mode for THIS message.
         const spoken = options?.spoken;
         const heard = options?.heard;
         const readAloud = chatAutoTts && !spoken;
         const modeForThisMsg = spoken ? 'spoken' : chatTtsMode;
-        const inferenceForThisMsg = inference;
 
         // Which server session gets this turn?
         let sessionId = activeSessionIdRef.current;
@@ -618,10 +613,6 @@ export function useChatEngine({
                     : { id: a.id, kind: a.kind, mime: a.mimeType, name: a.name || '', size: a.size || 0, base64: a.base64 })),
             },
             model: selectedModel,
-            settings: {
-                ...toWireSettings(inferenceForThisMsg, supportedKnobs(availableModelsRef.current.find((m) => m.id === selectedModel))),
-                ...(spoken ? { think: 'off' } : {}),   // nobody can sit through thinking in a conversation
-            },
             // "No document": no document, so no prefetch, no document tools (v2.4 Task E).
             // A project chat sends the open document as well (the model may be
             // asked about "this page"). `project_id` is always sent: an id sets
@@ -706,7 +697,7 @@ export function useChatEngine({
                         showToast?.(ev.message, 4000);
                     } else if (ev.type === 'finish') {
                         completed = true;
-                        const truncated = truncationMessage(ev.stats, inferenceForThisMsg);
+                        const truncated = truncationMessage(ev.stats);
                         if (truncated) showToast?.(truncated, 7000);
                     } else if (ev.type === 'error') {
                         if (ev.code === 'budget_exhausted') {
@@ -770,7 +761,7 @@ export function useChatEngine({
             }
         }
         return refused ? giveBack : { sent: true };
-    }, [selectedModel, chatTtsMode, chatAutoTts, inference, apiHost, apiPort, currentDocId, readScope, adoptScope, restoreScope, clearProject,
+    }, [selectedModel, chatTtsMode, chatAutoTts, apiHost, apiPort, currentDocId, readScope, adoptScope, restoreScope, clearProject,
         sessionStore, showToast, stopSpeaking, flushBufferedSentences, enqueueTts, refreshSessions, refreshEvents, refreshModels]);
 
     // A reloaded chat whose reply the server is still writing: re-read it until

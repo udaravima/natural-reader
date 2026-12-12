@@ -55,29 +55,21 @@ def test_the_local_size_comes_from_its_variable():
     assert model_settings.from_env({"INFERENCE_LOCAL_NUM_CTX": "100"}).context_size is None
 
 
-def test_num_ctx_order_model_then_deployment_then_user_then_default():
+def test_num_ctx_order_model_then_deployment_then_default():
     lim = InferenceLimits(num_ctx_max=32768, keep_alive_max_s=None)
     ms = replace(model_settings.from_env({}), context_size=8192, context_sizes={"ollama:qwen3:8b": 12288})
-    assert model_settings.num_ctx_for(ms, "ollama:qwen3:8b", local=True, user_value=4096, limits=lim) == 12288
-    assert model_settings.num_ctx_for(ms, "ollama:gemma4:e4b", local=True, user_value=4096, limits=lim) == 8192
+    assert model_settings.num_ctx_for(ms, "ollama:qwen3:8b", local=True, limits=lim) == 12288
+    assert model_settings.num_ctx_for(ms, "ollama:gemma4:e4b", local=True, limits=lim) == 8192
     unset = model_settings.from_env({})
-    assert model_settings.num_ctx_for(unset, "ollama:gemma4:e4b", local=True, user_value=4096, limits=lim) == 4096
-    assert model_settings.num_ctx_for(unset, "ollama:gemma4:e4b", local=True, user_value=None, limits=lim) == 16384
-
-
-def test_num_ctx_is_clamped_and_non_local_passes_the_user_value():
-    lim = InferenceLimits(num_ctx_max=8192, keep_alive_max_s=None)
-    unset = model_settings.from_env({})
-    assert model_settings.num_ctx_for(unset, "m", local=True, user_value=None, limits=lim) == 8192
-    assert model_settings.num_ctx_for(unset, "m", local=False, user_value=4096, limits=lim) == 4096
-    assert model_settings.num_ctx_for(unset, "m", local=False, user_value=None, limits=lim) is None
-    assert model_settings.num_ctx_for(unset, "m", local=False, user_value=99999, limits=lim) == 8192
+    assert model_settings.num_ctx_for(unset, "m", local=True, limits=lim) == 16384
+    low = replace(lim, num_ctx_max=8192)
+    assert model_settings.num_ctx_for(unset, "m", local=True, limits=low) == 8192
 
 
 def test_a_non_local_model_ignores_the_deployment_sizes():
     lim = InferenceLimits(num_ctx_max=None, keep_alive_max_s=None)
     ms = replace(model_settings.from_env({}), context_size=8192, context_sizes={"ollama:x": 12288})
-    assert model_settings.num_ctx_for(ms, "ollama:x", local=False, user_value=None, limits=lim) is None
+    assert model_settings.num_ctx_for(ms, "ollama:x", local=False, limits=lim) is None
 
 
 def test_sized_settings_are_a_turns_settings_with_its_context_size():

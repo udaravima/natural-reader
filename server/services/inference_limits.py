@@ -1,18 +1,8 @@
 """Deployment limits on two per-request Ollama settings (v2.4 Task F).
 
-A user's Settings page sends a context size (`num_ctx`) and how long the model
-stays loaded (`keep_alive`) with every message. On a shared Ollama both decide
-everyone's memory:
-- a context size allocates its KV cache up front (131k tokens on an 8B model
-  is gigabytes);
-- keep-alive "-1" holds the model in RAM until Ollama restarts, and "0"
-  unloads it after every reply, so the next person waits for a reload.
-
-So the deployment sets the ceiling, and a request above it is clamped (not
-refused: a saved setting from before the limit must not break the chat). It
-doesn't stop two users with different context sizes making Ollama reload the
-model between them; Ollama's own scheduler settings are the deployer's tool
-for that (OLLAMA_MAX_LOADED_MODELS, OLLAMA_KEEP_ALIVE; docs/CHAT_WITH_PDF.md).
+The context ceiling bounds the deployment's sizes, including automatic helper reuse.
+HTTP chat ignores client inference settings. The keep-alive ceiling still bounds
+phone line preloading. Ordinary chat uses the provider's keep-alive default.
 """
 from __future__ import annotations
 

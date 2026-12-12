@@ -45,11 +45,4 @@ describe('applyEpochs (Apply to everyone)', () => {
         act(() => applyEpochs({ chatAutoTts: 1 }));   // same epoch: their new choice stays
         expect(result.current[0]).toBe(true);
     });
-
-    it('hands think to onResetThink', () => {
-        const onResetThink = vi.fn();
-        applyEpochs({ think: 3 }, { onResetThink });
-        applyEpochs({ think: 3 }, { onResetThink });
-        expect(onResetThink).toHaveBeenCalledTimes(1);
-    });
 });
