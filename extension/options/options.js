@@ -1,26 +1,20 @@
 import { getSettings, setSettings, getToken, setToken, originPattern } from '../shared/settings.js';
-import { VOICES } from '../shared/voices.js';
+import { fillVoices, showSpeed } from '../shared/voices.js';
 import { checkConnection, CONNECTION_TEXT } from '../shared/api.js';
 
 const voice = document.getElementById('voice');
 const speed = document.getElementById('speed');
-const speedVal = document.getElementById('speedVal');
 const baseUrl = document.getElementById('baseUrl');
 const token = document.getElementById('token');
 const testResult = document.getElementById('testResult');
 
 async function init() {
     const s = await getSettings();
-    for (const v of VOICES) {
-        const opt = document.createElement('option');
-        opt.value = v.id; opt.textContent = v.name;
-        if (v.id === s.voice) opt.selected = true;
-        voice.appendChild(opt);
-    }
+    fillVoices(voice, s.voice);
     speed.value = String(s.speed);
-    speedVal.textContent = `${s.speed}×`;
+    showSpeed(speed, document.getElementById('speedVal'));
     baseUrl.value = s.baseUrl;
-    token.value = await getToken();
+    token.value = await getToken(s.baseUrl);
 }
 
 // localhost is granted at install; any other server needs the user to allow
@@ -33,12 +27,16 @@ function ensureHostAccess(url) {
 }
 
 voice.addEventListener('change', () => setSettings({ voice: voice.value }));
-speed.addEventListener('input', () => { speedVal.textContent = `${speed.value}×`; });
 speed.addEventListener('change', () => setSettings({ speed: parseFloat(speed.value) }));
 baseUrl.addEventListener('change', async () => {
     let v = baseUrl.value.trim().replace(/\/+$/, '');
     if (!v) v = 'http://localhost:8000';
     baseUrl.value = v;            // reflect the normalized value back into the field
+    testResult.textContent = '';
+    token.value = '';
+    const saved = await getToken(v);
+    if (baseUrl.value !== v) return;
+    if (!token.value) token.value = saved;
     await setSettings({ baseUrl: v });
     const pattern = originPattern(v);
     if (pattern && !(await chrome.permissions.contains({ origins: [pattern] }))) {
@@ -46,8 +44,7 @@ baseUrl.addEventListener('change', async () => {
     }
 });
 token.addEventListener('change', async () => {
-    await setToken(token.value);
-    token.value = await getToken();
+    await setToken(token.value, baseUrl.value);
 });
 
 document.getElementById('test').addEventListener('click', async () => {
@@ -55,9 +52,11 @@ document.getElementById('test').addEventListener('click', async () => {
     // Ask first: the prompt must start inside the click, before any await.
     const allowed = await ensureHostAccess(url);
     if (!allowed) { testResult.textContent = '✗ Access to this server was not allowed'; return; }
-    await setToken(token.value);
+    if (url !== baseUrl.value) return;
+    await setToken(token.value, url);
     testResult.textContent = 'Testing…';
-    const r = await checkConnection({ baseUrl: url, token: await getToken() });
+    const r = await checkConnection({ baseUrl: url, token: await getToken(url) });
+    if (baseUrl.value !== url) return;
     testResult.textContent = r.ok
         ? `✓ ${CONNECTION_TEXT.ok}${r.email ? ` as ${r.email}` : ''}`
         : `✗ ${CONNECTION_TEXT[r.reason]}`;

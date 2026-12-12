@@ -17,15 +17,19 @@ export async function setSettings(patch, storage) {
 // The access token lives in chrome.storage.local, apart from the settings
 // above: storage.sync would copy a secret to every browser signed in to the
 // same Google account. '' means no token (a single-user backend needs none).
-export async function getToken(storage) {
-    const store = storage || chrome.storage.local;
-    const { token } = await store.get(['token']);
-    return token || '';
+export async function getToken(baseUrl, storage = chrome.storage.local) {
+    const { token, tokenServer } = await storage.get(['token', 'tokenServer']);
+    return tokenServer === baseUrl && baseUrl ? token || '' : '';
 }
 
-export async function setToken(value, storage) {
-    const store = storage || chrome.storage.local;
-    await store.set({ token: String(value || '').trim() });
+export async function setToken(value, baseUrl, storage = chrome.storage.local) {
+    await storage.set({ token: String(value || '').trim(), tokenServer: baseUrl });
+}
+
+// Older versions stored a local token without a server. Bind it once on update.
+export async function bindLegacyToken(baseUrl, storage = chrome.storage.local) {
+    const { token, tokenServer } = await storage.get(['token', 'tokenServer']);
+    if (token && tokenServer === undefined) await storage.set({ tokenServer: baseUrl });
 }
 
 // Host-permission pattern for a backend URL. Match patterns carry no port,

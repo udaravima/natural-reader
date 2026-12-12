@@ -68,7 +68,7 @@ On the Reader home page, choose **Open sample story**. Press the play button to 
 
 ### 🧩 Chrome Read-Aloud Extension & Markdown Folder Workspace *(new in `v1.8.0`)*
 
-- **Chrome "Read Aloud" extension** — A Manifest V3 browser extension (in [`extension/`](extension/)) that reads the selected text or the whole page aloud on any site through this project's local Kokoro TTS backend. No build step — load `extension/` unpacked. Floating Shadow-DOM toolbar (play/pause, stop, seek, voice, speed) via right-click or a popup; whole-page reads chunk into sentences and stream with prefetch. It reaches `localhost` out of the box; any other server needs the site permission Chrome asks for, and a server with sign-in needs an access token. Setup + known site limits in [extension/README.md](extension/README.md).
+- **Chrome "Read Aloud" extension** — A Manifest V3 browser extension (in [`extension/`](extension/)) that reads the selected text or the whole page aloud on any site through this project's local Kokoro TTS backend. No build step — load `extension/` unpacked. Floating extension iframe with playback controls (play/pause, stop, seek, voice, speed) via right-click or a popup; whole-page reads chunk into sentences and stream with prefetch. It reaches `localhost` out of the box; any other server needs the site permission Chrome asks for, and a server with sign-in needs an access token. Setup + known site limits in [extension/README.md](extension/README.md).
 - **Markdown folder workspace** — Open a folder so a Markdown/text file's cross-file links navigate in-reader: relative `.md`/`.txt` links open the target, `#heading` anchors scroll, relative images render, with Back/Forward history. Uses the File System Access API (with a folder-picker fallback), persists across reloads, and rejects dangerous link schemes.
 
 ### 🪄 Docling Conversion, Audiobook & Chat Audio *(new in `v1.7.x`)*
@@ -460,8 +460,8 @@ The frontend talks to one backend, set under **Settings → Connection**. **Leav
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/v1/health` | `GET` | Health check — verifies the model is loaded. Cheap; safe to call during playback. |
-| `/v1/synthesize` | `POST` | Synthesize one block of text → Base64 WAV audio. Used for per-sentence reader playback, selection-read, voice preview and the browser extension. |
-| `/v1/batch_synthesize` | `POST` | Synthesize multiple sentences → single merged WAV with 0.3 s silence between. Used by "Download Page Audio". |
+| `/v1/synthesize` | `POST` | Synthesize one block of text → Base64 WAV audio. Used for per-sentence reader playback, selection-read, and voice preview. |
+| `/v1/batch_synthesize` | `POST` | Synthesize multiple sentences → single merged WAV with 0.3 s silence between. Used by the Chrome extension and "Download Page Audio". |
 
 #### Document Chat & RAG (same FastAPI server, new in `v1.6.0`)
 
