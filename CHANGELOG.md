@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Reduce repeated work when many Library or project files share the same name. Existing numbered filenames keep their names.
+
 - Restore retained snapshot files together and optionally remove the oldest eligible version at a configured limit. Migration 039 leaves automatic removal off.
 - Chrome extension 0.3.1 stops previous playback across tabs and cancels pending audio requests on Stop or Close.
 
