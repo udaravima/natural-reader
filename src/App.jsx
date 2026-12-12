@@ -1140,6 +1140,7 @@ export default function App() {
   if (auth.state !== 'active' || !hasAccess(auth.user)) {
     return (
       <AuthGate
+        darkMode={darkMode}
         state={auth.state}
         user={auth.user}
         onLogin={auth.login}
@@ -1153,9 +1154,9 @@ export default function App() {
   // --- LOADING STATE ---
   if (!isLibLoaded) {
     return (
-      <div className={`h-screen w-full flex flex-col items-center justify-center ${theme.bg} gap-4`}>
+      <div className={`h-dvh w-full flex flex-col items-center justify-center ${theme.bg} gap-4`}>
         <Loader2 className="animate-spin text-blue-600" size={48} />
-        <p className={`${theme.textSecondary} font-medium`}>Booting Neural Engine...</p>
+        <p className={`${theme.textSecondary} font-medium`} role="status">Preparing your reader…</p>
       </div>
     );
   }
@@ -1184,6 +1185,8 @@ export default function App() {
     speakingMessageId,
     speakMessage,
     stopSpeaking,
+    chatPaused: ttsEngine.chatPaused,
+    toggleChatPause: ttsEngine.toggleChatPause,
     downloadingMessageId,
     downloadMessageAudio: isLocalhost ? handleDownloadMessageAudio : null,
     showToast,
@@ -1224,11 +1227,12 @@ export default function App() {
 
   return (
     <div
-      className={`flex flex-col h-screen ${theme.bg} ${theme.text} font-sans ${theme.selection} transition-colors duration-300`}
+      className={`flex flex-col h-dvh ${darkMode ? "reader-dark" : ""} ${theme.bg} ${theme.text} font-sans ${theme.selection} transition-colors duration-300`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      <a className="skip-link" href="#reader-main">Skip to main content</a>
       <DragOverlay isDragging={isDragging} theme={theme} />
 
       {/* Reading Progress Bar */}
@@ -1253,12 +1257,13 @@ export default function App() {
       />
 
       <ReadSelectionButton
-        hasDocument={hasDocument && !settingsOpen}
+        hasDocument={hasDocument && !settingsOpen && (viewMode === "reader" || isReadingSelection)}
+        selectionOnly={effectiveIsMobile || distractionFree}
         isReadingSelection={isReadingSelection}
         darkMode={darkMode}
         onReadSelection={readSelection}
         onStopSelectionRead={stopSelectionRead}
-        onAskAboutSelection={inChat ? null : handleAskAboutSelection}
+        onAskAboutSelection={inChat || !canChat ? null : handleAskAboutSelection}
         besideChatPanel={showChatPanel}
         inChat={inChat}
       />
@@ -1278,6 +1283,7 @@ export default function App() {
           isDownloading={isDownloading}
           textItems={textItems}
           showHeaderControlsOnMobile={showHeaderControlsOnMobile}
+          appName={appIdentity.name}
           sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen}
           showShortcuts={showShortcuts} setShowShortcuts={setShowShortcuts}
           fileInputRef={fileInputRef}
@@ -1330,15 +1336,7 @@ export default function App() {
         accountProps={{ apiHost, apiPort, user: auth.user }}
       />
 
-      <main className="flex-1 flex overflow-hidden relative">
-        {/* Mobile sidebar overlay */}
-        {sidebarOpen && effectiveIsMobile && (
-          <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-30 md:hidden"
-            onClick={() => setSidebarOpen(false)}
-          />
-        )}
-
+      <main id="reader-main" tabIndex={-1} className="flex-1 flex overflow-hidden relative">
         {!distractionFree && (inChat ? (
           // Mount gate mirroring the admin console below: hiding via
           // ViewSwitcher is cosmetic, this is the render-time boundary that
@@ -1348,6 +1346,7 @@ export default function App() {
             darkMode={darkMode}
             effectiveIsMobile={effectiveIsMobile}
             sidebarOpen={sidebarOpen}
+            onClose={() => setSidebarOpen(false)}
             selectedModel={selectedModel} setSelectedModel={setSelectedModel}
             availableModels={availableModels}
             inferenceBudget={chatInferenceBudget}
@@ -1367,11 +1366,12 @@ export default function App() {
             generateTitle={chatGenerateTitle}
           />
         ) : inAdmin || inLibrary || inPhone ? null : (
-        canReader && <Sidebar
+        canReader && hasDocument && <Sidebar
           theme={theme}
           darkMode={darkMode}
           effectiveIsMobile={effectiveIsMobile}
           sidebarOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
           sidebarTab={sidebarTab} setSidebarTab={setSidebarTab}
           hasDocument={hasDocument}
           pdfDoc={pdfDoc}
@@ -1449,6 +1449,8 @@ export default function App() {
             canvasRef={canvasRef}
             textLayerRef={textLayerRef}
             pdfContainerRef={pdfContainerRef}
+            playbackSpeed={playbackSpeed}
+            onSpeed={speed => { setPlaybackSpeed(speed); clearCache(); }}
             fileInputRef={fileInputRef}
             recentBooks={recentBooks}
             openFromLibrary={openFromLibrary}
@@ -1476,6 +1478,11 @@ export default function App() {
             setViewMode={setCurrentDocView}
             distractionFree={distractionFree}
             openFolder={openFolder}
+            onOpenSample={(text, name) => {
+              loadTextDocument(text, name, { bytes: new TextEncoder().encode(text).buffer });
+              pdfContainerRef.current?.focus();
+            }}
+            canChat={canChat}
             banner={<OldVersionBanner old={versionOld}
               onOpenCurrent={(o) => openServerDoc(openDocDeps, o.current_doc_id, o.current_name)} />}
           />
@@ -1520,6 +1527,7 @@ export default function App() {
         <MobileBottomNav
           theme={theme}
           effectiveIsMobile={effectiveIsMobile}
+          remaining={calculateEstimatedTimeRemaining(playbackSpeed)}
           hasDocument={hasDocument && !inChat && !inAdmin && !inLibrary && !inPhone}
           currentPage={currentPage} setCurrentPage={setCurrentPage}
           numPages={numPages}

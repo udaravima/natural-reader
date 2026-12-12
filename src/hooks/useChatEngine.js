@@ -100,6 +100,7 @@ export function useChatEngine({
     //   { kind: 'kokoro', urlPromise: Promise<blobUrl|null> }
     //   { kind: 'fallback', text: string }
     const chatQueueRef = useRef([]);
+    const playbackGeneration = useRef(0);
     const chatPlayingRef = useRef(false);
     const chatPlaybackPromiseRef = useRef(Promise.resolve());
 
@@ -153,8 +154,9 @@ export function useChatEngine({
     //   3. awaits the current item's URL and plays it
     // New items pushed mid-playback (streaming auto-TTS) are picked up automatically.
     const runChatPlayback = useCallback(async () => {
+        const generation = playbackGeneration.current;
         while (chatQueueRef.current.length > 0) {
-            if (!chatPlayingRef.current) return;
+            if (generation !== playbackGeneration.current || !chatPlayingRef.current) return;
             const item = chatQueueRef.current.shift();
             try {
                 if (item.kind === 'kokoro') {
@@ -163,7 +165,7 @@ export function useChatEngine({
                     if (chatQueueRef.current[0]) kickoffSynthesis(chatQueueRef.current[0]);
                     if (chatQueueRef.current[1]) kickoffSynthesis(chatQueueRef.current[1]);
                     const url = await item.urlPromise;
-                    if (!chatPlayingRef.current) {
+                    if (generation !== playbackGeneration.current || !chatPlayingRef.current) {
                         if (url) URL.revokeObjectURL(url);
                         return;
                     }
@@ -171,14 +173,14 @@ export function useChatEngine({
                     await playChatUrl(url);
                     URL.revokeObjectURL(url);
                 } else {
-                    if (!chatPlayingRef.current) return;
+                    if (generation !== playbackGeneration.current || !chatPlayingRef.current) return;
                     await playChatSpeech(item.text);
                 }
             } catch (e) {
                 console.error('Chat TTS playback error:', e);
             }
         }
-        chatPlayingRef.current = false;
+        if (generation === playbackGeneration.current) chatPlayingRef.current = false;
     }, [playChatUrl, playChatSpeech, kickoffSynthesis]);
 
     const ensurePlaybackRunning = useCallback(() => {
@@ -346,6 +348,7 @@ export function useChatEngine({
         // Cancel anything in flight before swapping content.
         if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
         chatPlayingRef.current = false;
+        playbackGeneration.current++;
         drainQueueAndRevoke();
         stopChatPlayback();
         setSpeaking(null);
@@ -377,6 +380,7 @@ export function useChatEngine({
     const newSession = useCallback(() => {
         if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
         chatPlayingRef.current = false;
+        playbackGeneration.current++;
         drainQueueAndRevoke();
         stopChatPlayback();
         setSpeaking(null);
@@ -464,6 +468,7 @@ export function useChatEngine({
     // Used by the per-message Stop button on assistant bubbles.
     const stopSpeaking = useCallback(() => {
         chatPlayingRef.current = false;     // signals runChatPlayback to exit on its next iteration
+        playbackGeneration.current++;
         drainQueueAndRevoke();
         stopChatPlayback();                 // pauses current audio + speech synthesis
         setSpeaking(null);
@@ -496,8 +501,9 @@ export function useChatEngine({
         ensurePlaybackRunning();
         // When the queue drains, clear the indicator — but only if we're still
         // speaking the same message (a later speakMessage / stopSpeaking may have replaced us).
+        const generation = playbackGeneration.current;
         chatPlaybackPromiseRef.current.then(() => {
-            if (speakingMessageIdRef.current === messageId) setSpeaking(null);
+            if (generation === playbackGeneration.current && speakingMessageIdRef.current === messageId) setSpeaking(null);
         });
     }, [stopSpeaking, makeQueueItem, ensurePlaybackRunning]);
 
@@ -597,6 +603,8 @@ export function useChatEngine({
         sentenceBufferRef.current = '';
         sendingRef.current = true;
         setIsStreaming(true);
+        if (readAloud && speakingMessageIdRef.current !== null) stopSpeaking();
+        const generation = playbackGeneration.current;
         if (readAloud) setSpeaking(assistantId);
         const controller = new AbortController();
         abortRef.current = controller;
@@ -683,14 +691,14 @@ export function useChatEngine({
                         // does); read aloud, it also ends the sentence before it.
                         replyText += '\n\n';
                         spoken?.onText('\n\n');
-                        if (modeForThisMsg === 'streaming') {
+                        if (generation === playbackGeneration.current && modeForThisMsg === 'streaming') {
                             sentenceBufferRef.current += '\n\n';
                             flushBufferedSentences();
                         }
                     } else if (ev.type === 'text-delta') {
                         replyText += ev.delta || '';
                         spoken?.onText(ev.delta || '');
-                        if (modeForThisMsg === 'streaming') {
+                        if (generation === playbackGeneration.current && modeForThisMsg === 'streaming') {
                             sentenceBufferRef.current += ev.delta || '';
                             flushBufferedSentences();
                         }
@@ -713,11 +721,11 @@ export function useChatEngine({
                 backendOfflineToastedRef.current = false;
             }
             if (completed) {
-                if (modeForThisMsg === 'streaming') {
+                if (generation === playbackGeneration.current && modeForThisMsg === 'streaming') {
                     const tail = sentenceBufferRef.current.trim();
                     if (tail) enqueueTts(tail);
                     sentenceBufferRef.current = '';
-                } else if (readAloud) {
+                } else if (readAloud && generation === playbackGeneration.current) {
                     replyText.replace(/\s+/g, ' ').split(SENTENCE_TERMINATOR)
                         .filter((s) => s.trim().length >= MIN_TTS_LENGTH)
                         .forEach(enqueueTts);
@@ -754,7 +762,7 @@ export function useChatEngine({
                 if (readAloud) {
                     const readId = assistantId;
                     chatPlaybackPromiseRef.current.then(() => {
-                        if (speakingMessageIdRef.current === readId) setSpeaking(null);
+                        if (generation === playbackGeneration.current && speakingMessageIdRef.current === readId) setSpeaking(null);
                     });
                 }
                 refreshSessions();
@@ -763,7 +771,7 @@ export function useChatEngine({
         }
         return refused ? giveBack : { sent: true };
     }, [selectedModel, chatTtsMode, chatAutoTts, inference, apiHost, apiPort, currentDocId, readScope, adoptScope, restoreScope, clearProject,
-        sessionStore, showToast, flushBufferedSentences, enqueueTts, refreshSessions, refreshEvents, refreshModels]);
+        sessionStore, showToast, stopSpeaking, flushBufferedSentences, enqueueTts, refreshSessions, refreshEvents, refreshModels]);
 
     // A reloaded chat whose reply the server is still writing: re-read it until
     // it settles. Server-side stale recovery (spec §5.5) guarantees it does,

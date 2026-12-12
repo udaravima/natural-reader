@@ -45,8 +45,9 @@ export function useKeyboardShortcuts({
             // Nor inside a dialog (Settings), a menu (the chat's scope chip) or
             // anything marked data-own-keys (the chat's web offer card): Space
             // there presses its buttons, and Escape closes it or means nothing
-            // to it, rather than stopping the narration. A plain button elsewhere
-            // still plays/pauses.
+            // to it, rather than stopping the narration.
+            if (e.defaultPrevented || e.target.isContentEditable) return;
+            if (e.key === ' ' && e.target.closest?.('button, [role="button"], [role="tab"], [role="switch"]')) return;
             if (e.target.closest?.('[role="dialog"], [role="menu"], [data-own-keys]')) return;
 
             const cb = callbacksRef.current;

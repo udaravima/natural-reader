@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-12
+
+### Changed
+
+- Redesigned the reader, chat, library, onboarding and admin console for desktop and narrow screens.
+- Added reading preferences, narration tracking, compact page controls and accessible voice playback pause. Improved citations and Talk feedback.
+- Matched Keycloak sign-in and account pages to the app. Fresh imports give the demo user self-service profile access. [Existing realm setup](docs/DEPLOYMENT.md#natural-reader-sign-in-and-account-theme).
+
 ## [2.16.0] - 2026-12-08
 
 ### Added

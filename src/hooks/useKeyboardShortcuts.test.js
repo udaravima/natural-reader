@@ -28,10 +28,9 @@ describe('useKeyboardShortcuts inside a dialog', () => {
         expect(cb.stopPlayback).not.toHaveBeenCalled();
     });
 
-    it('outside a dialog, Space still plays and pauses', () => {
+    it('on the page, Space still plays and pauses', () => {
         const cb = mount();
-        document.body.innerHTML = '<button id="b">x</button>';
-        press(document.getElementById('b'), ' ');
+        press(document.body, ' ');
         expect(cb.handlePlayPause).toHaveBeenCalledTimes(1);
     });
 });
@@ -59,11 +58,11 @@ describe('useKeyboardShortcuts inside a menu', () => {
         expect(cb.stopPlayback).not.toHaveBeenCalled();
     });
 
-    it('a plain toolbar button still plays and pauses on Space', () => {
+    it('Space activates the focused toolbar button', () => {
         const cb = mount();
         document.body.innerHTML = '<div role="toolbar"><button id="b">x</button></div>';
-        press(document.getElementById('b'), ' ');
-        expect(cb.handlePlayPause).toHaveBeenCalledTimes(1);
+        expect(press(document.getElementById('b'), ' ')).toBe(true);
+        expect(cb.handlePlayPause).not.toHaveBeenCalled();
     });
 });
 
@@ -93,7 +92,7 @@ describe('useKeyboardShortcuts inside a data-own-keys region', () => {
 
     it('a sibling of the region is not exempt', () => {
         const cb = mount();
-        document.body.innerHTML = '<div data-own-keys></div><button id="b">x</button>';
+        document.body.innerHTML = '<div data-own-keys></div><div id="b" tabindex="0">x</div>';
         press(document.getElementById('b'), ' ');
         expect(cb.handlePlayPause).toHaveBeenCalledTimes(1);
     });

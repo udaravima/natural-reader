@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CircleCheck, TriangleAlert, CircleAlert, CircleMinus, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../../utils/apiFetch';
 
 /**
@@ -13,36 +14,38 @@ import { apiFetch } from '../../utils/apiFetch';
  */
 
 const STATE = {
-  ok: { word: 'OK', cls: 'text-green-600' },
-  warn: { word: 'Warning', cls: 'text-amber-600' },
-  error: { word: 'Problem', cls: 'text-red-500' },
-  off: { word: 'Off', cls: '' },   // muted: the theme's colour is applied at render
+  ok: { word: 'OK', Icon: CircleCheck, cls: 'text-teal-800 bg-teal-50' },
+  warn: { word: 'Warning', Icon: TriangleAlert, cls: 'text-amber-900 bg-amber-100' },
+  error: { word: 'Problem', Icon: CircleAlert, cls: 'text-red-800 bg-red-100' },
+  off: { word: 'Off', Icon: CircleMinus, cls: 'text-slate-700 bg-slate-100' },
 };
 
 const fmtWindow = (n) => (n === null || n === undefined ? 'Unknown' : `${n.toLocaleString('en-US')} tokens`);
 
 function ContextItems({ theme, items }) {
   return (
-    <table className="text-[10px] w-full mt-2">
+    <div role="region" aria-label="Model context windows" tabIndex={0} className="overflow-x-auto mt-3">
+    <table className="text-xs w-full min-w-[28rem]">
       <thead>
         <tr className={`${theme.textMuted} text-left`}>
-          <th className="py-1 pr-2">Model</th>
-          <th className="py-1 pr-2">Window</th>
-          <th className="py-1 pr-2">Where it came from</th>
-          <th className="py-1">Room</th>
+          <th className="py-2 pr-2">Model</th>
+          <th className="py-2 pr-2">Window</th>
+          <th className="py-2 pr-2">Where it came from</th>
+          <th className="py-2">Room</th>
         </tr>
       </thead>
       <tbody>
         {items.map((it) => (
           <tr key={it.model} className={`border-t ${theme.border}`}>
-            <td className="py-1 pr-2 break-all">{it.model}</td>
-            <td className="py-1 pr-2 whitespace-nowrap">{fmtWindow(it.window)}</td>
-            <td className="py-1 pr-2">{it.source}</td>
-            <td className="py-1">{it.enough ? 'Yes' : 'No'}</td>
+            <td className="py-2 pr-2 break-all">{it.model}</td>
+            <td className="py-2 pr-2 whitespace-nowrap">{fmtWindow(it.window)}</td>
+            <td className="py-2 pr-2">{it.source}</td>
+            <td className="py-2">{it.enough ? 'Yes' : 'No'}</td>
           </tr>
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -75,36 +78,42 @@ export function OverviewSection({ theme, apiHost, apiPort, sectionLabel, onOpenS
 
   const checkAgain = () => { setLoading(true); load(); };
 
-  const sectionTitle = 'text-xs font-bold uppercase tracking-wider text-blue-500';
+  const flagged = checks?.filter(c => c.state === 'warn' || c.state === 'error').length;
+  const summary = !checks?.length ? 'No checks available.' : flagged
+    ? `Checks needing attention · ${flagged} of ${checks.length}`
+    : 'No problems reported.';
 
   return (
     <section className="flex flex-col gap-3" aria-label="Overview">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className={sectionTitle}>Overview</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-semibold">Overview</h2>
+          <p role="status" className={`text-sm ${theme.textSecondary}`}>
+            {loading ? 'Checking…' : failed ? "Couldn't run the checks." : summary}
+          </p>
+        </div>
         <button
           onClick={checkAgain}
           disabled={loading}
-          className="text-xs underline text-blue-500 min-h-11 md:min-h-0 disabled:opacity-40 disabled:no-underline"
+          className={`inline-flex items-center gap-2 text-sm font-semibold px-3 text-blue-600 min-h-11 disabled:opacity-60 rounded-lg border ${theme.border} ${theme.bgSecondary} ${theme.hover}`}
         >
-          Check again
+          <RefreshCw size={15} aria-hidden="true" /> Check again
         </button>
       </div>
-      {loading ? (
-        <p className={`text-xs ${theme.textMuted}`}>Checking…</p>
-      ) : failed ? (
-        <p className="text-xs text-red-500">Couldn&apos;t run the checks.</p>
-      ) : (
-        <ul className="flex flex-col gap-2">
+      {!loading && !failed && checks.length > 0 && (
+        <ul className={`rounded-xl border ${theme.border} ${theme.bgSecondary}`}>
           {checks.map((c) => {
-            const state = STATE[c.state] ?? { word: c.state, cls: '' };
+            const state = STATE[c.state] ?? { word: c.state, Icon: CircleMinus, cls: '' };
             return (
-              <li key={c.id} className={`flex flex-col p-3 rounded-lg border ${theme.border} ${theme.bgSecondary} text-xs`}>
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className={`font-bold w-16 shrink-0 ${state.cls || theme.textMuted}`}>{state.word}</span>
-                  <span className="font-bold">{c.title}</span>
-                  <span className={`flex-1 min-w-0 ${theme.textSecondary}`}>{c.summary}</span>
+              <li key={c.id} className={`min-w-0 p-4 border-b last:border-b-0 ${theme.border} text-sm`}>
+                <div className="admin-check">
+                  <span className={`inline-flex gap-1 items-center rounded-lg px-2 py-1 text-xs font-semibold ${state.cls || theme.textMuted}`}>
+                    <state.Icon aria-hidden="true" size={14} />{state.word}
+                  </span>
+                  <h3 className="font-semibold">{c.title}</h3>
+                  <p className={theme.textSecondary}>{c.summary}</p>
                   {c.section && (
-                    <button onClick={() => onOpenSection(c.section)} className="underline text-blue-500 min-h-11 md:min-h-0">
+                    <button onClick={() => onOpenSection(c.section)} className="text-blue-600 font-semibold hover:underline min-h-11 text-left">
                       Open {sectionLabel(c.section)}
                     </button>
                   )}

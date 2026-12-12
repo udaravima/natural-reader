@@ -1,3 +1,6 @@
+import { useEffect, useRef } from 'react';
+import { followNarration } from './followNarration';
+
 /**
  * Renders a pseudo-page of plain text as scrollable sentence spans.
  * Used in place of the PDF canvas when the active document is a .txt file.
@@ -11,16 +14,20 @@ export default function TextPageRenderer({
     sentences,
     currentSentenceIndex,
     scale,
-    effectiveIsMobile,
+    follow = true,
 }) {
-    const fontSize = Math.round(14 * scale);
+    const active = useRef(null);
+    useEffect(() => {
+        if (follow) followNarration(active.current);
+    }, [follow, currentSentenceIndex, sentences]);
+    const fontSize = Math.round(16 * scale);
 
     return (
         <div
-            className={`${darkMode ? 'bg-slate-900' : 'bg-white'} ${theme.text} px-6 md:px-12 py-8 md:py-12 leading-relaxed`}
+            className={`${darkMode ? 'bg-slate-900' : 'bg-white'} ${theme.text} reading-page`}
             style={{
                 fontSize: `${fontSize}px`,
-                width: effectiveIsMobile ? '100%' : 'min(820px, 100cqw)',
+                width: '100%',
                 minHeight: '60vh',
             }}
         >
@@ -29,11 +36,13 @@ export default function TextPageRenderer({
                     (Empty page)
                 </p>
             ) : (
-                <div className="space-y-1">
+                <div className="reading-column">
                     {sentences.map((text, i) => (
                         <span
                             key={i}
-                            className={`inline transition-colors duration-150 rounded-sm px-0.5 ${
+                            ref={currentSentenceIndex === i ? active : null}
+                            aria-current={currentSentenceIndex === i ? 'true' : undefined}
+                            className={`inline transition-colors duration-150 rounded-sm ${
                                 currentSentenceIndex === i
                                     ? darkMode
                                         ? 'bg-blue-500/30 text-white'
