@@ -902,6 +902,7 @@ file, upload the original file again.
 | Find a saved file by name | Reader home → **From Library** (since v2.17.1) |
 | Search names, descriptions or tags and filter by project | **Library → Documents** |
 | Filter one project by name, tag or description | **Library → Projects** → select a project → **Documents** |
+| Search across projects, uploads and shares with AI | Chat → scope menu → **All library documents**. Select this again after reopening the chat. |
 | Ask AI about content across files | Open the project and choose [Ask about this project](#asking-a-whole-project) |
 
 **From Library** works even when **Recently opened** is empty. Choose a project first, then a file. Use **Projects** to switch folders.
@@ -1087,10 +1088,13 @@ library stay there.
 header (shown to members who have the chat permission) starts a chat about all
 of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 
-A new version becomes current immediately. To inspect an earlier version,
-open it from history. There is no approval step, automatic comparison or
-separate document rename action. **PDF | Both | MD** compares a PDF with
-its converted Markdown for the same version.
+### Reviewing changes and managing storage
+
+- Open a file’s version count, choose **From** and **To**, then **Compare text**. This compares extracted text. For formatting or images, open each version. Maintainers and owners can choose **More actions → Rename** to change the current project filename while keeping its extension.
+- Choose **Upload new version** and select one of your library uploads. **Submit for review** lets maintainers see the text changes and publish the file. Upload local files to your personal library first. When review is optional, **Upload** publishes immediately.
+- Open **Reviews, snapshots and storage** to withdraw a proposal or review changes. Another maintainer or owner must approve. If the current version changes, withdraw the old proposal and submit again.
+- Maintainers and owners can name a snapshot. It keeps the list of filenames and versions visible to project members after files are removed. Opening a file still requires a retained copy in this project.
+- Owners can require review for contributor updates to existing files. They can also limit storage in MiB or versions per file. Reaching a limit blocks additions. Older versions stay available until explicitly removed.
 
 ## Chat: models and streaming
 

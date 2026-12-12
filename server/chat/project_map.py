@@ -132,6 +132,8 @@ def _line(d: ScopeDoc, outline: Outline | None, step: _Step) -> str:
 def _body(scope: ProjectScope, outlines: dict[str, Outline], step: _Step) -> list[str]:
     lines = [_line(d, outlines.get(d.doc.doc_id) if d.doc.state == INDEXED else None, step)
              for d in scope.docs]
+    if not lines and scope.project_id is None:
+        return ["The library has no documents yet."]
     return lines or ["The project has no documents yet."]
 
 
@@ -152,6 +154,18 @@ def build_map(scope: ProjectScope, outlines: dict[str, Outline], budget_chars: i
         text = "\n".join([head, *body, *([note] if shortened else []), tail])
         if len(text) <= budget_chars:
             break
+    # The library can span many projects. Bound its prompt, never its search:
+    # search results carry their own names and refs even for omitted files.
+    if scope.project_id is None and len(text) > budget_chars:
+        summary = "Partial list. Search covers all indexed files, including those omitted here."
+        kept = [head]
+        remaining = budget_chars - len(head) - len(summary) - len(tail) - 2
+        for line in body:
+            if len(line) + 1 > remaining:
+                break
+            kept.append(line)
+            remaining -= len(line) + 1
+        return ProjectMap("\n".join([*kept, summary, tail]), True)
     return ProjectMap(text, shortened)
 
 

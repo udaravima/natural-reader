@@ -1,3 +1,4 @@
+import { Compare } from './ProjectHistory';
 import { useEffect, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 
@@ -34,6 +35,10 @@ export default function VersionHistory({ theme, api, project, doc, busy, run, on
   if (versions === null) return <p className={`text-[10px] ${theme.textMuted}`}>Loading history…</p>;
   return (
     <ul className="flex flex-col gap-1 pl-2 border-l border-dashed">
+      {api.compare && versions.length > 1 && (
+        <li><Compare key={versions.map((v) => v.version).join()} versions={versions}
+          load={(a, b) => api.compare(project.id, doc.id, a, b)} /></li>
+      )}
       {versions.map((v) => (
         <li key={v.version} data-testid={`version-${v.version}`} className="flex flex-col gap-0.5 text-[10px]">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">

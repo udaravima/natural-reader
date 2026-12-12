@@ -14,7 +14,7 @@ function mount() {
     render(
         <div>
             <button>elsewhere</button>
-            <ProjectDocRow theme={theme} api={{}} project={{ id: 'p1', name: 'Q3', can }} doc={doc} others={[other]}
+            <ProjectDocRow theme={theme} api={{}} project={{ id: 'p1', name: 'Q3', can }} doc={doc} documents={[doc, other]} sameNames={new Map()}
                 mine={[]} busy={false} run={vi.fn()} onOpenDoc={vi.fn()} />
         </div>,
     );

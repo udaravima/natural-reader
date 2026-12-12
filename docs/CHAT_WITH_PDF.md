@@ -428,6 +428,8 @@ What follows from them:
 
 ### 6.6. Asking a whole project (C2.1)
 
+**All library documents** in the scope menu opts a chat into search across visible indexed uploads, shares and current project documents. Each turn sends `context.library=true` with `project_id=null` and requires Reader and Chat access. The server rechecks visibility every turn. Reopening a chat requires choosing this scope again.
+
 Project chat searches indexed current versions in one project. To ask about
 an older version, open it from history and use single-document chat.
 Searching the Library filters document metadata. It does not set chat scope.

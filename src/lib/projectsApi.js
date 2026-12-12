@@ -23,6 +23,7 @@ export function projectsApi(host, port) {
     return res.status === 204 ? null : res.json();
   };
   const project = (id) => `/v1/projects/${enc(id)}`;
+  const history = (id) => `${project(id)}/history`;
   // Multipart: no Content-Type header, so the browser sets the boundary.
   const upload = async (path, file, note) => {
     const form = new FormData();
@@ -85,6 +86,16 @@ export function projectsApi(host, port) {
     events: (id, before) => call(`${project(id)}/events?limit=50${before ? `&before=${enc(before)}` : ''}`),
     fileDoc: (id, contentId, choice) => fileInto(id, contentId, choice),
     documents: (id) => call(documents(id)),
+    history: (id) => call(history(id)),
+    savePolicy: (id, body) => call(`${history(id)}/policy`, { method: 'PUT', body }),
+    snapshot: (id, name) => call(`${history(id)}/snapshots`, { method: 'POST', body: { name } }),
+    manifest: (id, key) => call(`${history(id)}/snapshots/${enc(key)}`),
+    deleteSnapshot: (id, key) => call(`${history(id)}/snapshots/${enc(key)}`, { method: 'DELETE' }),
+    renameDocument: (id, doc, name, version) => call(`${history(id)}/${enc(doc)}/name`, { method: 'PATCH', body: { name, version } }),
+    compare: (id, doc, before, after) => call(`${history(id)}/${enc(doc)}/compare?before=${enc(before)}&after=${enc(after)}`),
+    propose: (id, doc, doc_id, note) => call(`${history(id)}/${enc(doc)}/reviews`, { method: 'POST', body: { doc_id, note } }),
+    preview: (id, key) => call(`${history(id)}/reviews/${enc(key)}/changes`),
+    decide: (id, key, approve) => call(`${history(id)}/reviews/${enc(key)}`, { method: 'POST', body: { approve } }),
     versions: (id, docId) => call(`${document(id, docId)}/versions`),
     uploadVersion: (id, docId, file, note) => upload(`${document(id, docId)}/versions`, file, note),
     versionFromLibrary: (id, docId, contentId, note) => call(`${document(id, docId)}/versions/from-library`,

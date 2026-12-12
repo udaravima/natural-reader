@@ -26,7 +26,7 @@ from starlette.types import Receive, Scope, Send
 
 from ..auth.authz import require_project_role
 from ..auth.capabilities import may_talk
-from ..auth.deps import Principal, require_capability
+from ..auth.deps import Principal, check_capability, require_capability
 from ..chat import store
 from ..chat.config import get_chat_config
 from ..chat.orchestrator import TurnRequest, abandon_turn, run_turn
@@ -103,6 +103,8 @@ class ContextIn(BaseModel):
     # C2.1 (ruling R5): a project scopes the chat; null clears its scope;
     # left out, the chat keeps the scope it has.
     project_id: UUID | None = None
+    # Explicit on every turn. Never widen a stored session's scope implicitly.
+    library: bool = Field(default=False, strict=True)
     timezone: str | None = Field(default=None, max_length=64)
     web: WebIn | None = None
     diagram_fix: DiagramFixIn | None = None
@@ -113,6 +115,8 @@ class ContextIn(BaseModel):
 
     def requested_scope(self) -> Any:
         """The scope this turn asks for: a project id, None, or store.KEEP."""
+        if self.library:
+            return None  # clear a previously stored project
         if "project_id" not in self.model_fields_set:
             return store.KEEP
         return str(self.project_id) if self.project_id is not None else None
@@ -358,6 +362,10 @@ async def post_turn(session_id: SessionId, request: Request,
     except ValidationError as e:
         raise refusal(422, "invalid_request", "The request is malformed.",
                       errors=e.errors(include_url=False, include_input=False, include_context=False))
+    if body.context.library:
+        check_capability(principal, "reader")
+        if body.context.project_id is not None:
+            raise refusal(422, "invalid_request", "Choose a project or the whole library.")
     if body.context.spoken and not may_talk(principal.capabilities):
         raise HTTPException(status_code=403, detail={"error": "missing_capability", "capability": "talk"})
 
@@ -412,6 +420,7 @@ async def post_turn(session_id: SessionId, request: Request,
         real_values=any(a.real_values for a in attachments),
         settings=settings,
         doc_id=body.context.doc_id, timezone=body.context.timezone, project_id=project_id,
+        library=body.context.library,
         web_query=body.context.web.query if body.context.web else None, spoken=body.context.spoken,
         diagram_fix=(body.context.diagram_fix.source, body.context.diagram_fix.error)
         if body.context.diagram_fix else None,
