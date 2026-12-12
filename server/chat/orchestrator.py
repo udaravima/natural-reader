@@ -45,7 +45,7 @@ from .context import TurnInput, build_context, history_real_values, today_text
 from .evidence import EvidencePool
 from .privacy import PrivacyEnvelope
 from .project_map import ProjectMap, build_doc_outline_map, build_map
-from .project_scope import ProjectScope, load_project_scope
+from .project_scope import ProjectScope, load_library_scope, load_project_scope
 from .prompt import OUTLINE, document_tools_offered
 from .strategies import pages_per_call_for
 from .reader import BatchCall, ReaderConfig, get_reader_config, resolve_model
@@ -141,6 +141,7 @@ class TurnRequest:
     channel: str = "chat"
     # The profile the person picked for this turn (chat/profile_text.py); None: the chat's own, else the default.
     profile_id: str | None = None
+    library: bool = False
 
 
 @dataclass
@@ -702,8 +703,8 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
     """The turn's model, scope, map, web mode and tools, read and decided once. `history` is the chat's stored
     messages (a file sent with its real values in it changes the web mode); `web_query` an approved search, cleaned."""
     caps = await _capabilities(router, req.model_id)
-    project = await _project_scope(req) if req.project_id else None
-    doc = None if req.project_id else await _open_doc(req)
+    project = await _project_scope(req) if req.project_id or req.library else None
+    doc = None if project is not None else await _open_doc(req)
     # One context size per self-hosted Ollama model, for every call of the turn and for the trimming window:
     # Ollama loads a model at 4,096 tokens unless the request names a size (services/model_settings.py).
     # `models_cfg` and `settings` are what the turn's other parts (the reader) are handed. A phone line's load
@@ -724,10 +725,10 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
     prof_policy = profile.tool_policy if profile is not None else None
 
     web_mode = privacy.clamp_web_mode(options.web_search, prof_web)
-    base_rounds = cfg.project_max_tool_rounds if req.project_id else cfg.max_tool_rounds
+    base_rounds = cfg.project_max_tool_rounds if project is not None else cfg.max_tool_rounds
     if prof_rounds is not None and base_rounds > 0:
         max_rounds = prof_rounds
-    elif not req.project_id and base_rounds > 0 and prof_mode != "librarian" and web_mode != "off":
+    elif project is None and base_rounds > 0 and prof_mode != "librarian" and web_mode != "off":
         max_rounds = max(base_rounds, 5)
     else:
         max_rounds = base_rounds
@@ -1042,6 +1043,8 @@ async def _project_scope(req: TurnRequest) -> ProjectScope:
     """The project's documents. Not caught: a project turn without them would
     answer as if the project were empty."""
     async with get_pool().connection() as conn:
+        if req.library:
+            return await load_library_scope(conn, req.user_id, open_doc_id=req.doc_id)
         return await load_project_scope(conn, req.user_id, req.project_id, open_doc_id=req.doc_id)
 
 

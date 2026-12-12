@@ -147,7 +147,60 @@ describe('ProjectDocsTab', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as newer version of…' }));
     const options = within(screen.getByLabelText('Mark report-final.pdf as a newer version of'))
       .getAllByRole('option').slice(1).map((o) => o.textContent);
-    expect(options).toEqual(['report.pdf · v4 · Cara', 'report.pdf · v1 · Olive']);
+    expect(options).toEqual(['report.pdf · 1 of 2 · v4 · Cara', 'report.pdf · 2 of 2 · v1 · Olive']);
+  });
+
+  it('keeps duplicate filenames distinguishable when a filter hides one', async () => {
+    const twin = { ...report, id: 'z', doc_id: 'other', description: 'proofread' };
+    const props = mount(project(), api({ documents: vi.fn(async () => [report, twin, final]) }));
+    const filter = await screen.findByLabelText('Filter documents');
+    expect(screen.getAllByText(/Same filename/)).toHaveLength(2);
+    fireEvent.change(filter, { target: { value: 'proofread' } });
+    expect(screen.getByText('Same filename · 2 of 2')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Open report.pdf · 2 of 2/ }));
+    expect(props.onOpenDoc).toHaveBeenCalledWith({ doc_id: 'other', file_name: 'report.pdf' });
+  });
+
+  const uploads = Array.from({ length: 15 }, (_, i) => ({ ...mineFree, doc_id: `d${i}`, file_name: `Notes_${i}.pdf` }));
+  const pick = async (label, search, text) => {
+    fireEvent.click(await screen.findByLabelText(label));
+    const box = screen.getByRole('searchbox', { name: search });
+    fireEvent.change(box, { target: { value: text } });
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1);
+    fireEvent.keyDown(box, { key: 'Enter' });
+  };
+
+  it('files the selected document from a long library', async () => {
+    const a = api({ myDocs: vi.fn(async () => uploads) });
+    mount(project(), a);
+    await pick('File a document into this project', 'Find a library document', 'notes 14');
+    await waitFor(() => expect(a.fileDoc).toHaveBeenCalledWith('p1', 'd14'));
+  });
+
+  it('searches library versions and clears a previous file choice', async () => {
+    const a = api({ myDocs: vi.fn(async () => uploads) });
+    mount(project(), a);
+    fireEvent.click(await screen.findByLabelText('More actions for report.pdf'));
+    fireEvent.click(screen.getByText('Upload new version'));
+    fireEvent.change(screen.getByLabelText('Choose a file for the new version of report.pdf'),
+      { target: { files: [new File(['x'], 'old.pdf')] } });
+    await pick('New version from my library', 'Find a library version', 'notes 13');
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    await waitFor(() => expect(a.versionFromLibrary).toHaveBeenCalledWith('p1', 'x', 'd13', ''));
+    expect(a.uploadVersion).not.toHaveBeenCalled();
+  });
+
+  it('searches all merge targets even when the main list is filtered', async () => {
+    const docs = uploads.map((d) => ({ ...final, id: d.doc_id, doc_id: d.doc_id, name: d.file_name }));
+    const a = api({ documents: vi.fn(async () => [report, ...docs]) });
+    mount(maintainer(), a);
+    fireEvent.change(await screen.findByLabelText('Filter documents'), { target: { value: 'report.pdf' } });
+    fireEvent.click(screen.getByLabelText('More actions for report.pdf'));
+    fireEvent.click(screen.getByText('Mark as newer version of…'));
+    await pick('Mark report.pdf as a newer version of', 'Find a document to replace', 'notes 12');
+    expect(a.mergeDocuments).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm merge' }));
+    await waitFor(() => expect(a.mergeDocuments).toHaveBeenCalledWith('p1', 'd12', 'x'));
   });
 
   it("refreshes an open history when another row's merge adds a version to it", async () => {
@@ -266,6 +319,15 @@ describe('ProjectDocsTab while content is indexing', () => {
     expect(badge()).toBe('Indexed');
     await advance(30000);
     expect(documents).toHaveBeenCalledTimes(3);
+  });
+
+  it('polls only project rows while indexing', async () => {
+    const a = api({ documents: vi.fn(async () => [{ ...report, state: 'indexing' }]) });
+    mount(project(), a);
+    await flush();
+    await advance(3000);
+    expect(a.documents).toHaveBeenCalledTimes(2);
+    expect(a.myDocs).toHaveBeenCalledTimes(1);
   });
 
   it('never starts a read while the previous one is still out', async () => {
@@ -498,5 +560,35 @@ describe('ProjectDocsTab: bulk upload', () => {
         vi.useRealTimers();
       }
     });
+  });
+});
+
+describe('Project history controls', () => {
+  afterEach(cleanup);
+  it('renames the selected version and compares retained text on demand', async () => {
+    const a = api({ renameDocument: vi.fn(), compare: vi.fn(async () => ({ lines: ['+added'] })) });
+    mount(maintainer(), a);
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for report.pdf' }));
+    fireEvent.click(screen.getByText('Rename'));
+    fireEvent.change(screen.getByLabelText('New file name'), { target: { value: 'copy.pdf' } });
+    fireEvent.click(screen.getByText('Save name'));
+    await waitFor(() => expect(a.renameDocument).toHaveBeenCalledWith('p1', 'x', 'copy.pdf', 2));
+    fireEvent.click(screen.getByRole('button', { name: 'History of report.pdf' }));
+    fireEvent.click(await screen.findByText('Compare text'));
+    expect(await screen.findByText('+added')).toBeTruthy();
+    expect(a.compare).toHaveBeenCalledWith('p1', 'x', 1, 2);
+  });
+
+  it('loads history only on expansion and sends owner limits as bytes', async () => {
+    const a = api({ history: vi.fn(async () => ({ reviews: [], snapshots: [], used_bytes: 0 })), savePolicy: vi.fn() });
+    mount({ ...maintainer(), my_role: 'owner' }, a);
+    expect(a.history).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Reviews, snapshots and storage'));
+    fireEvent.change(await screen.findByLabelText('Storage (MiB)'), { target: { value: '2' } });
+    fireEvent.click(screen.getByLabelText(/Require review/));
+    fireEvent.click(screen.getByText('Save project settings'));
+    await waitFor(() => expect(a.savePolicy).toHaveBeenCalledWith('p1', {
+      max_bytes: 2097152, max_versions: null, review_required: true,
+    }));
   });
 });

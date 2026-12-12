@@ -631,8 +631,8 @@ uploader information to distinguish identical names.
 
 While indexing or helper work is active, the tab refreshes after each
 completed poll, initially every three seconds and every 15 seconds after
-200 polls. Contributors and above also refresh their upload choices on
-each poll. **Retry index** is available to them for an unqueued current
+200 polls. Upload choices refresh when the tab loads or a change completes.
+Indexing polls only reload project documents. **Retry index** is available to them for an unqueued current
 document that is not indexed.
 
 The **upload/register surface** (`src/components/PdfViewer.jsx` toolbar)
@@ -709,7 +709,8 @@ always gets type-ahead over everyone.
 - History supports opening, restoring and deleting old versions. Merging
   preserves the versions and has no undo action. **Keep both** during filing
   creates a separate document and does not reconstruct a previous history.
-- Document names follow the current file. There is no independent rename,
-  comparison between revisions, approval queue or point-in-time project view.
-- Project versions have no automatic expiry or per-project storage quota.
-  Upload size limits and limits on project creation are separate controls.
+- Choose **All library documents** explicitly in Chat to search indexed files visible in Library. Visibility is checked on each turn.
+- Under `/v1/projects/{id}/history`, members can view snapshots and compare two verified versions. Comparison is limited to extracted text with at most 1,000 chunks, 4,096 characters per chunk, 200,000 characters and 2,000 lines per file.
+- Maintainers and owners can rename the current version and create or remove snapshots. Each snapshot retains names and version numbers even after removal. It grants no file access and provides no backup.
+- Contributors can propose a verified personal upload for an existing document. A different maintainer or owner may approve it while the base version is current and the submitter still has contributor access. Removing the source library entry or membership withdraws the proposal.
+- Owners can require review for contributor updates and set optional limits on retained versions and bytes. Distinct content counts once per project across history. Limits reject writes without deleting files. Upload size limits are separate.

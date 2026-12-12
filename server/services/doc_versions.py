@@ -29,7 +29,7 @@ from psycopg import errors as pg_errors
 from ..audit import audit
 from ..auth.authz import visible_projects_params, visible_projects_where
 from ..http_errors import refusal
-from . import describe_queue, doc_content, people, project_events
+from . import describe_queue, doc_content, people, project_events, project_history
 
 DOCUMENT_NOT_FOUND = "This document isn't in the project, or it was removed."
 
@@ -330,6 +330,7 @@ async def _append(conn, project_id, document_id, *, doc_id, file_name, note, ori
     §4.3. The savepoint makes the unique indexes spec §4.4's last net: a
     concurrent action that made this content current elsewhere first becomes
     a 409, never a 500."""
+    await project_history.check_write(conn, project_id, document_id=document_id, actor=added_by, content=doc_id)
     try:
         async with conn.transaction():
             cur = await conn.execute(
@@ -353,6 +354,7 @@ async def create_document(conn, user_id: str, project_id, doc_id: str, *, file_n
     """A new project document with `doc_id` as its v1 (spec §4.2 step 4).
     Returns its id. Content already current here (a concurrent filing) → 409
     current_elsewhere."""
+    await project_history.check_write(conn, project_id, content=doc_id)
     try:
         async with conn.transaction():
             cur = await conn.execute(
@@ -473,6 +475,7 @@ async def merge_documents(conn, user_id: str, project_id, into_id, from_id) -> N
         "SELECT version, verified FROM project_documents WHERE project_doc_id = %s "
         "ORDER BY version", (from_id,))
     moving = await cur.fetchall()
+    await project_history.check_write(conn, project_id, document_id=into_id, actor=user_id, extra=len(moving))
     start = last[str(into_id)]
     async with conn.transaction():
         await conn.execute("UPDATE project_documents SET is_current = false "

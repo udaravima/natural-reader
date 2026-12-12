@@ -59,7 +59,7 @@ if (!window.__readAloudInjected) {
         frame.title = 'Read aloud';
         frame.allow = 'autoplay';
         frame.style.cssText = 'all: initial; position: fixed; z-index: 2147483647; bottom: 12px; left: 50%;'
-            + ' transform: translateX(-50%); width: 660px; height: 60px; max-width: 100vw;'
+            + ' transform: translateX(-50%); width: 700px; height: 60px; max-width: 100vw;'
             + ' border: 0; background: transparent; color-scheme: normal;';
         document.documentElement.appendChild(frame);
     }

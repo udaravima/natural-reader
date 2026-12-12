@@ -1173,6 +1173,7 @@ export default function App() {
     onOpenSpeechSettings: () => openSettings('chat'),
     openDocName: currentDocId ? pdfFileName : null,
     openDocVersion: currentDocId && versionOld ? versionOld.version : null,
+    allowLibrary: canReader,
     openDocProjects: docProjects,
     scope: chatScope,
     setScope: chatSetScope,

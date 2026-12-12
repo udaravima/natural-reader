@@ -436,6 +436,17 @@ describe('useChatEngine — chat scope (C2.1 Task 17)', () => {
     const PROJECT_GONE = refusal(404, { error: 'not_found', message: "This project doesn't exist or you don't have access." });
     const CHAT_GONE = refusal(404, { error: 'not_found', message: "This chat doesn't exist or you don't have access." });
 
+    it('requires an explicit library choice and clears it when leaving that scope', async () => {
+        const { result } = renderHook(() => useChatEngine(baseProps({ userId: 'u1' })));
+        act(() => result.current.setScope({ kind: 'library' }));
+        await sendOk(result);
+        expect(lastContext()).toMatchObject({ library: true, project_id: null, doc_id: null });
+        expect(result.current.scope.kind).toBe('library');
+        act(() => result.current.setScope({ kind: 'none' }));
+        await sendOk(result);
+        expect(lastContext()).not.toHaveProperty('library');
+    });
+
     it('sends project_id and the open doc in project scope', async () => {
         const { result } = renderHook(() => useChatEngine(baseProps({ userId: 'u1' })));
         act(() => result.current.startProjectChat(Q3));

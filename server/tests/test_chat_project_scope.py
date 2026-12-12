@@ -571,3 +571,31 @@ async def test_a_project_turn_prefetches_across_the_whole_project(db_conn, monke
     saved = (await cur.fetchone())[0]["notes"]
     assert saved[:2] == [note, scope]                                  # then the sources note, written at the end
     assert saved[2]["kind"] == "sources" and [d["pages"] for d in saved[2]["documents"]] == [[1], [4]]
+
+
+async def test_library_scope_rechecks_access_and_excludes_old_versions(db_conn):
+    from server.chat.project_scope import load_library_scope
+    alice, pid = await _two_doc_project(db_conn)
+    await db_conn.execute("DELETE FROM library_entries WHERE user_id = %s", (alice.user_id,))
+    bob = await member(db_conn, "bob")
+    await _doc(db_conn, C, bob, "Private")
+    await _doc(db_conn, D, alice, "My notes")
+    scope = await load_library_scope(db_conn, alice.user_id, open_doc_id=C)
+    assert {d.doc.doc_id for d in scope.docs} == {A2, B, D}
+    assert not any(d.open_in_reader for d in scope.docs)
+    await db_conn.execute("DELETE FROM project_members WHERE project_id = %s", (pid,))
+    scope = await load_library_scope(db_conn, alice.user_id, open_doc_id=A2)
+    assert [d.doc.doc_id for d in scope.docs] == [D]
+
+
+async def test_library_turn_requires_reader_and_unambiguous_scope(db_conn, app):
+    alice = await member(db_conn, "alice")
+    body = {"message": {"content": "Find notes"}, "model": "ollama:m", "context": {"library": True}}
+    assert (await _post(app, alice, body=body)).status_code == 403
+    reader = await member(db_conn, "reader", caps=("chat", "reader"))
+    await _doc(db_conn, C, reader, "notes.md")
+    mixed = {**body, "context": {"library": True, "project_id": "11111111-1111-1111-1111-111111111111"}}
+    assert (await _post(app, reader, body=mixed)).status_code == 422
+    response = await _post(app, reader, body=body)
+    assert response.status_code == 200
+    assert 'notes.md' in app[1].calls[0]["messages"][0].content

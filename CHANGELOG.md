@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.18.0] - 2026-12-12
+
+- Chrome extension 0.3.0 adds a responsive player, light and dark themes, grouped voices, pause during loading, bounded playback memory and server-specific token handling.
+
+- Search long project selectors, distinguish duplicate names and avoid reloading personal files on every indexing poll.
+- Choose **All library documents** in Chat to search visible indexed documents across projects, uploads and shares.
+- Rename a current project file, compare extracted version text and submit a library file for review.
+- Record named project snapshots and set optional storage and version limits. Migration 038 adds the tables. Existing projects start with unlimited storage, unlimited versions and optional review.
+
 ## [2.17.1] - 2026-12-12
 
 ### Added
