@@ -34,6 +34,47 @@ describe('one voice at a time', () => {
         setStatus: vi.fn(), showToast: vi.fn(), ...over,
     });
 
+    it('holds a pending clip, resumes in place and releases it on stop', async () => {
+        const { result } = renderHook(() => useTtsEngine(props()));
+        act(() => result.current.toggleChatPause());
+        let done;
+        act(() => { done = result.current.playChatUrl('blob:reply'); });
+        expect(playing.size).toBe(0);
+        act(() => result.current.toggleChatPause());
+        const [audio] = playing;
+        audio.currentTime = 3;
+        act(() => result.current.toggleChatPause());
+        expect(playing.size).toBe(0);
+        act(() => result.current.toggleChatPause());
+        expect(playing.has(audio)).toBe(true);
+        expect(audio.currentTime).toBe(3);
+        act(() => result.current.toggleChatPause());
+        act(() => result.current.stopChatPlayback());
+        await done;
+        expect(result.current.chatPaused).toBe(false);
+        expect(playing.size).toBe(0);
+    });
+
+    it('pauses and resumes browser speech without repeating the utterance', async () => {
+        const synth = window.speechSynthesis;
+        synth.pause = vi.fn();
+        synth.resume = vi.fn();
+        vi.stubGlobal('SpeechSynthesisUtterance', class {});
+        try {
+            const { result } = renderHook(() => useTtsEngine(props()));
+            const done = result.current.playChatSpeech('Read this once.');
+            act(() => result.current.toggleChatPause());
+            expect(synth.pause).toHaveBeenCalledOnce();
+            act(() => result.current.toggleChatPause());
+            expect(synth.resume).toHaveBeenCalledOnce();
+            expect(synth.speak).toHaveBeenCalledOnce();
+            synth.speak.mock.calls[0][0].onend();
+            await done;
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('a reply read aloud pauses the narration, and Read resumes it', async () => {
         const setStatus = vi.fn();
         const { result, unmount } = renderHook(() => useTtsEngine(props({ setStatus })));

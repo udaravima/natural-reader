@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import {
-    MoreHorizontal, Zap, Moon, Sun, Download, Keyboard, Maximize2,
+    MoreHorizontal, Upload, Zap, Moon, Sun, Download, Keyboard, Maximize2,
     Home, Headphones, Loader2, X,
 } from 'lucide-react';
 import { useMenuDismiss } from '../hooks/useMenuDismiss';
@@ -35,6 +35,7 @@ export default function HeaderOverflowMenu({
     onShowShortcuts,
     onEnterDistractionFree,
     onGoHome,
+    onOpenFile,
     onDownloadBookAudio, onCancelBookDownload, bookProgress,
     hasDocument,
 }) {
@@ -48,6 +49,12 @@ export default function HeaderOverflowMenu({
     const close = () => setOpen(false);
 
     const actions = [
+        onOpenFile && {
+            key: 'open',
+            label: 'Open file',
+            Icon: Upload,
+            onClick: () => { close(); onOpenFile(); },
+        },
         hasDocument && onGoHome && {
             key: 'home',
             label: 'Back to library',
@@ -124,7 +131,7 @@ export default function HeaderOverflowMenu({
             {open && (
                 <div
                     role="menu"
-                    className={`absolute right-0 mt-2 w-64 rounded-xl shadow-2xl border ${theme.border} ${theme.bgSecondary} overflow-hidden z-40`}
+                    className={`absolute right-0 mt-2 w-64 max-h-[70dvh] overflow-y-auto rounded-xl shadow-2xl border ${theme.border} ${theme.bgSecondary} z-40`}
                 >
                     {actions.map(({ key, label, sublabel, Icon, onClick, disabled, tone }) => (
                         <button

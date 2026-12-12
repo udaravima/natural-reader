@@ -4,7 +4,7 @@ import { clipTimes, medianFirstSound } from '../../lib/speech/clipTimes';
 import { SpeakingSwitch } from './SpeakingSwitch';
 
 const WORDS = {
-  starting: 'Starting', listening: 'Listening', hearing: 'Hearing you', checking: 'Checking', thinking: 'Thinking',
+  starting: 'Starting', listening: 'Listening', hearing: 'Hearing you', checking: 'Checking', thinking: 'Preparing reply',
   speaking: 'Speaking',
 };
 const CUT_IN = 'Talk, or tap the circle, to cut in.';

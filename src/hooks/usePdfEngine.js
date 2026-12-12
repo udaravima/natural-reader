@@ -69,7 +69,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     useEffect(() => {
         pdfjsLibRef.current = pdfjsLib;
         setIsLibLoaded(true);
-        setStatus('Ready to Open PDF');
+        setStatus('Ready to read');
 
         // Load recent books from IndexedDB
         const loadRecentBooks = async () => {
@@ -595,7 +595,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         setCurrentSentenceIndex(-1);
         sentenceRefs.current = [];
         playbackIndexRef.current = -1;
-        setStatus('Ready to Open PDF');
+        setStatus('Ready to read');
         // Refresh the library snapshot so the welcome screen shows the latest
         // lastOpened ordering when the user lands back on it.
         getRecentBooks().then(setRecentBooks).catch(() => {});

@@ -126,7 +126,7 @@ describe.each(Object.entries(MENUS))('the %s beside the reader (narration shortc
     it('the narration keys still work away from the menu', async () => {
         const user = userEvent.setup();
         const { cb } = mount(menu);
-        screen.getByRole('button', { name: 'page body' }).focus();
+        document.activeElement.blur();
         await user.keyboard('{Escape}');
         await user.keyboard(' ');
         expect(cb.stopPlayback).toHaveBeenCalledTimes(1);

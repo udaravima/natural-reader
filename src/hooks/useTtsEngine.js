@@ -185,39 +185,70 @@ export function useTtsEngine({
         setStatus('Paused for the chat reply');
     }, [setStatus]);
 
+    // A pause can arrive during synthesis, before there is a clip to pause.
+    const [chatPaused, setChatPaused] = useState(false);
+    const pausedRef = useRef(false);
+    const clipRef = useRef(null);
+
+    const toggleChatPause = useCallback(() => {
+        pausedRef.current = !pausedRef.current;
+        setChatPaused(pausedRef.current);
+        if (pausedRef.current) clipRef.current?.pause();
+        else clipRef.current?.resume();
+    }, []);
+
     const stopChatPlayback = useCallback(() => {
         chatAudioRef.current.pause();
         chatAudioRef.current.currentTime = 0;
         window.speechSynthesis.cancel();
+        if (pausedRef.current && clipRef.current?.speech) window.speechSynthesis.resume();
+        clipRef.current?.finish();
+        pausedRef.current = false;
+        setChatPaused(false);
     }, []);
 
-    // Play an already-fetched audio blob URL on the chat audio channel; resolves on end/error.
-    // Used by the chat playback loop so synthesis can be prefetched (mirrors reader's pattern).
-    const playChatUrl = useCallback((url) => {
-        return new Promise((resolve) => {
-            if (!url) { resolve(); return; }
-            pauseReaderForChat();
-            chatAudioRef.current.volume = volume;
-            chatAudioRef.current.src = url;
-            chatAudioRef.current.onended = () => resolve();
-            chatAudioRef.current.onerror = () => resolve();
-            chatAudioRef.current.play().catch(() => resolve());
-        });
-    }, [volume, pauseReaderForChat]);
+    const playClip = useCallback((speech, source) => new Promise((resolve) => {
+        if (!source) return resolve();
+        pauseReaderForChat();
+        const player = speech ? new SpeechSynthesisUtterance(source) : chatAudioRef.current;
+        player.volume = volume;
+        let started = false;
+        const clip = {
+            speech,
+            finish() {
+                if (clipRef.current === clip) clipRef.current = null;
+                resolve();
+            },
+            pause() {
+                if (speech) window.speechSynthesis.pause();
+                else player.pause();
+            },
+            resume() {
+                if (speech) {
+                    if (started) window.speechSynthesis.resume();
+                    else window.speechSynthesis.speak(player);
+                    started = true;
+                } else {
+                    player.play().catch(() => {
+                        if (!pausedRef.current) clip.finish();
+                    });
+                }
+            },
+        };
+        clipRef.current = clip;
+        if (speech) {
+            player.rate = playbackSpeed;
+            player.onend = clip.finish;
+        } else {
+            player.src = source;
+            player.onended = clip.finish;
+        }
+        player.onerror = clip.finish;
+        if (!pausedRef.current) clip.resume();
+    }), [volume, playbackSpeed, pauseReaderForChat]);
 
-    // Play a fallback (Web Speech API) utterance; resolves on end/error.
-    const playChatSpeech = useCallback((text) => {
-        return new Promise((resolve) => {
-            if (!text || !text.trim()) { resolve(); return; }
-            pauseReaderForChat();
-            const ut = new SpeechSynthesisUtterance(text);
-            ut.rate = playbackSpeed;
-            ut.volume = volume;
-            ut.onend = () => resolve();
-            ut.onerror = () => resolve();
-            window.speechSynthesis.speak(ut);
-        });
-    }, [playbackSpeed, volume, pauseReaderForChat]);
+    const playChatUrl = useCallback(url => playClip(false, url), [playClip]);
+    const playChatSpeech = useCallback(text => playClip(true, text?.trim()), [playClip]);
 
     // --- VOLUME CONTROL ---
     useEffect(() => {
@@ -987,7 +1018,7 @@ export function useTtsEngine({
         playSentence,        // legacy synth+play (kept for any callers that want both in one)
         playChatUrl,         // play a pre-fetched blob URL on the chat audio channel
         playChatSpeech,      // Web Speech API fallback for !isLocalhost
-        stopChatPlayback,
+        stopChatPlayback, chatPaused, toggleChatPause,
         isLocalhost,
         selectedVoice,
         playbackSpeed,

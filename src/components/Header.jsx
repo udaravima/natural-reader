@@ -1,5 +1,6 @@
+import SoundBook from './SoundBook';
 import {
-    Play, Pause, Square, Upload, Volume2, SkipForward, SkipBack,
+    Play, Pause, Square, Upload, SkipForward, SkipBack,
     Loader2, Download, Keyboard, Clock,
     PanelLeftClose, Menu, Home, Headphones, X, Maximize2, Settings as SettingsIcon, MessagesSquare
 } from 'lucide-react';
@@ -65,21 +66,22 @@ export default function Header({
     // in the reader view only — not in chat, not in the admin console.
     const inReader = viewMode === 'reader';
     return (
-        <header className={`h-16 ${theme.bgSecondary} border-b ${theme.border} px-2 md:px-6 flex items-center justify-between z-20 sticky top-0 shadow-sm transition-colors duration-300`}>
-            <div className="flex items-center gap-2 md:gap-3">
-                {/* Sidebar Toggle Button */}
+        <header className={`reader-header min-h-[52px] md:min-h-16 max-md:flex-wrap shrink-0 ${theme.bgSecondary} border-b ${theme.border} px-2 md:px-6 flex items-center justify-between z-20 sticky top-0 transition-colors duration-300`}>
+            <div className="flex items-center gap-0 md:gap-3">
+                {(viewMode === 'chat' || (inReader && hasDocument)) && (
                 <button
+                    aria-expanded={sidebarOpen}
                     onClick={() => setSidebarOpen(!sidebarOpen)}
                     className={`p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500`}
                     title={sidebarOpen ? "Hide Sidebar" : "Show Sidebar"}
                 >
                     {sidebarOpen ? <PanelLeftClose size={20} /> : <Menu size={20} />}
-                </button>
-                <div className="hidden sm:flex w-10 h-10 bg-gradient-to-br from-blue-500 to-cyan-600 rounded-xl items-center justify-center text-white shadow-lg shadow-blue-500/30">
-                    <Volume2 size={22} />
+                </button>)}
+                <div className={`${inReader && !hasDocument ? "flex max-[359px]:hidden" : "hidden sm:flex"} w-10 items-center text-blue-500`}>
+                    <SoundBook className="w-full" />
                 </div>
                 <div className="hidden lg:block">
-                    <h1 className={`text-sm font-bold uppercase tracking-tighter ${theme.textSecondary}`}>Neural PDF</h1>
+                    <h1 className={`text-base font-semibold tracking-tight ${theme.text}`}>Neural Reader</h1>
                     <p className="text-[10px] font-bold text-blue-500 truncate max-w-[200px]">{status}</p>
                 </div>
                 {workspaceName && (
@@ -91,8 +93,8 @@ export default function Header({
             </div>
 
             {/* PLAYBACK CONTROLS — reader mode only */}
-            {inReader && (
-            <div className={`${showHeaderControlsOnMobile ? 'flex' : 'hidden md:flex'} items-center gap-2 ${theme.bgTertiary} p-1 rounded-xl border ${theme.border} shadow-inner`}>
+            {inReader && hasDocument && (
+            <div className={`max-md:order-last max-md:w-full max-md:justify-center ${showHeaderControlsOnMobile ? 'flex' : 'hidden md:flex'} items-center gap-2 ${theme.bgTertiary} p-1 rounded-xl border ${theme.border} shadow-inner`}>
                 <button
                     onClick={skipToPrevSentence}
                     className={`p-2 ${theme.hover} rounded-lg transition-colors ${theme.textSecondary}`}
@@ -144,7 +146,7 @@ export default function Header({
             )}
 
             {/* RIGHT CONTROLS */}
-            <div className="flex items-center gap-0.5 md:gap-3">
+            <div className="header-actions flex items-center gap-0.5 md:gap-3 max-sm:flex-1">
                 {inReader && onToggleChatPanel && (
                     <button
                         onClick={onToggleChatPanel}
@@ -162,7 +164,7 @@ export default function Header({
                 <ViewSwitcher theme={theme} viewMode={viewMode} setViewMode={setViewMode} isAdmin={isAdmin} canReader={canReader} canChat={canChat}
                     className={inReader ? 'hidden xl:flex' : 'hidden sm:flex'} />
                 <ViewMenu theme={theme} viewMode={viewMode} setViewMode={setViewMode} isAdmin={isAdmin} canReader={canReader} canChat={canChat}
-                    className={inReader ? 'xl:hidden' : 'sm:hidden'} />
+                    className={inReader ? 'xl:hidden max-sm:mr-auto' : 'sm:hidden mr-auto'} />
 
                 {/* Notifications, Settings gear, profile menu — persistent, all widths */}
                 {notifications && (
@@ -170,11 +172,10 @@ export default function Header({
                         count={notifications.count} action={notifications.action}
                         onRefresh={notifications.refresh} onOpenTarget={onOpenNotice} />
                 )}
-                {/* Below 360 px the reader's row (menu, view, bell, gear, profile, more, upload) is 16 px too wide for
-                    a 320 px phone: the gear goes there, since the profile menu has Settings too. */}
+                {/* On phones Settings is in the account menu. */}
                 <button
                     onClick={() => onOpenSettings?.()}
-                    className={`p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500 ${inReader ? 'max-[359px]:hidden' : ''}`}
+                    className={`p-2.5 ${theme.bgTertiary} rounded-xl ${theme.hover} transition-all ${theme.textSecondary} hover:text-blue-500 hidden md:block`}
                     title="Settings"
                 >
                     <SettingsIcon size={20} />
@@ -282,6 +283,7 @@ export default function Header({
                         isLocalhost={isLocalhost}
                         setIsLocalhost={setIsLocalhost}
                         setDarkMode={setDarkMode}
+                        onOpenFile={() => fileInputRef.current.click()}
                         onDownloadPageAudio={downloadPageAudio}
                         isDownloading={isDownloading}
                         downloadEnabled={hasDocument && isLocalhost && textItems.length > 0}
@@ -298,8 +300,9 @@ export default function Header({
                 {/* Upload Button — reader mode only */}
                 {inReader && (
                     <button
+                        aria-label="Open file"
                         onClick={() => fileInputRef.current.click()}
-                        className="p-2.5 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl hover:from-slate-600 hover:to-slate-700 transition-all shadow-md"
+                        className="hidden lg:block p-2.5 bg-gradient-to-r from-slate-700 to-slate-800 text-white rounded-xl hover:from-slate-600 hover:to-slate-700 transition-all shadow-md"
                     >
                         <Upload size={20} />
                     </button>

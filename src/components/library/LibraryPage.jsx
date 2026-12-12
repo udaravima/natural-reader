@@ -433,14 +433,14 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
     <div className={`h-full w-full overflow-y-auto ${theme.bg} ${theme.text}`}>
       <div className="max-w-4xl mx-auto px-4 md:px-8 py-6 flex flex-col gap-6">
         <div className="flex items-center justify-between">
-          <h1 className="text-lg font-bold flex items-center gap-2">
-            <FolderOpen size={18} className="text-blue-500" />
+          <h1 className="reader-title flex items-center gap-2">
+            <FolderOpen size={26} className="text-blue-500" />
             Library
           </h1>
           {!creatingProject && (
             <button
               onClick={() => setCreatingProject(true)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border ${theme.border} ${theme.bgTertiary} hover:text-blue-500`}
+              className={`flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700`}
             >
               <FolderPlus size={14} /> New project
             </button>

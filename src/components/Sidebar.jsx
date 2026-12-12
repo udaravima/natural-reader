@@ -1,3 +1,4 @@
+import SidebarFrame from './SidebarFrame';
 import { List, BookOpen } from 'lucide-react';
 
 export default function Sidebar({
@@ -5,6 +6,7 @@ export default function Sidebar({
     darkMode,
     effectiveIsMobile,
     sidebarOpen,
+    onClose,
     sidebarTab, setSidebarTab,
     // PDF state
     hasDocument,
@@ -20,14 +22,7 @@ export default function Sidebar({
     handleChapterNavigation,
 }) {
     return (
-        <aside className={`
-      ${effectiveIsMobile
-                ? `fixed inset-y-0 left-0 z-40 w-80 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`
-                : `relative ${sidebarOpen ? 'w-80' : 'w-0'} overflow-hidden`
-            }
-      ${theme.bgSecondary} border-r ${theme.border} flex flex-col shadow-xl transition-all duration-300 ease-in-out
-      ${effectiveIsMobile && sidebarOpen ? 'pt-16' : ''}
-    `}>
+        <SidebarFrame mobile={effectiveIsMobile} open={sidebarOpen} onClose={onClose} theme={theme} label="Reader navigation">
             <div className={`${effectiveIsMobile ? '' : 'w-80'} flex flex-col h-full`}>
 
                 {/* Reading Stats */}
@@ -35,7 +30,7 @@ export default function Sidebar({
                     <div className={`px-4 py-3 border-b ${theme.borderSecondary} ${darkMode ? 'bg-slate-800/30' : 'bg-blue-50/50'}`}>
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
-                                <div className="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center text-white text-xs font-black">
+                                <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white text-xs font-black">
                                     {calculateReadingProgress()}%
                                 </div>
                                 <div>
@@ -80,8 +75,8 @@ export default function Sidebar({
                 {/* Sentence List */}
                 {sidebarTab === 'sentences' && (
                     <div className={`flex-1 overflow-y-auto p-2 space-y-1 ${darkMode ? 'bg-slate-800/30' : 'bg-slate-50/30'} custom-scrollbar`}>
-                        <h3 className={`px-3 py-2 text-[10px] font-black ${theme.textMuted} uppercase tracking-widest`}>Page Contents</h3>
-                        {textItems.length === 0 && <p className={`text-xs ${theme.textMuted} p-3 italic`}>Upload a PDF or TXT file to see text segments...</p>}
+                        <h3 className={`px-3 py-2 text-sm font-semibold ${theme.text}`}>Page Contents</h3>
+                        {textItems.length === 0 && <p className={`text-xs ${theme.textMuted} p-3 italic`}>No readable text on this page.</p>}
                         {textItems.map((text, i) => (
                             <button
                                 key={i}
@@ -89,7 +84,7 @@ export default function Sidebar({
                                 onClick={() => handleMobileSentenceClick(i)}
                                 onContextMenu={(e) => handleSentenceContextMenu(e, i)}
                                 className={`w-full text-left p-3 rounded-xl text-xs leading-relaxed transition-all ${currentSentenceIndex === i
-                                    ? 'bg-blue-600 text-white shadow-lg scale-[1.02] font-medium'
+                                    ? 'bg-blue-600 text-white shadow-sm font-medium'
                                     : `${theme.hover} ${theme.textSecondary} hover:shadow-sm`
                                     }`}
                             >
@@ -108,7 +103,7 @@ export default function Sidebar({
                 {/* Chapters List (TOC) */}
                 {sidebarTab === 'chapters' && pdfOutline.length > 0 && (
                     <div className={`flex-1 overflow-y-auto p-2 space-y-1 ${darkMode ? 'bg-slate-800/30' : 'bg-slate-50/30'} custom-scrollbar`}>
-                        <h3 className={`px-3 py-2 text-[10px] font-black ${theme.textMuted} uppercase tracking-widest`}>Table of Contents</h3>
+                        <h3 className={`px-3 py-2 text-sm font-semibold ${theme.text}`}>Table of Contents</h3>
                         {pdfOutline.map((item, i) => (
                             <button
                                 key={i}
@@ -144,6 +139,6 @@ export default function Sidebar({
                     </div>
                 )}
             </div>
-        </aside>
+        </SidebarFrame>
     );
 }

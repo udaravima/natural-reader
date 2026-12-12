@@ -1,3 +1,4 @@
+import SidebarFrame from './SidebarFrame';
 import { useEffect, useMemo, useState } from 'react';
 import {
     Trash2, RefreshCw, MessageSquare, Bot,
@@ -20,6 +21,7 @@ export default function ChatSidebar({
     darkMode,
     effectiveIsMobile,
     sidebarOpen,
+    onClose,
     selectedModel, setSelectedModel,
     availableModels,
     inferenceBudget,
@@ -49,18 +51,12 @@ export default function ChatSidebar({
     useEffect(() => { refreshHelper?.(); }, [refreshHelper]);
     const userMessageCount = messages.filter(m => m.role === 'user').length;
     return (
-        <aside className={`
-            ${effectiveIsMobile
-                ? `fixed inset-y-0 left-0 z-40 w-80 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`
-                : `relative ${sidebarOpen ? 'w-80' : 'w-0'} overflow-hidden`}
-            ${theme.bgSecondary} border-r ${theme.border} flex flex-col shadow-xl transition-all duration-300 ease-in-out
-            ${effectiveIsMobile && sidebarOpen ? 'pt-16' : ''}
-        `}>
+        <SidebarFrame mobile={effectiveIsMobile} open={sidebarOpen} onClose={onClose} theme={theme} label="Chat controls">
             <div className={`${effectiveIsMobile ? '' : 'w-80'} flex flex-col h-full overflow-hidden`}>
                 {/* HEADER (sticky at top) */}
                 <div className={`px-4 py-3 border-b ${theme.borderSecondary} flex items-center gap-2 shrink-0`}>
                     <MessageSquare size={14} className={theme.textMuted} />
-                    <h3 className={`text-[10px] font-black ${theme.textMuted} uppercase tracking-widest`}>Chat</h3>
+                    <h3 className={`text-sm font-semibold ${theme.text}`}>Chat</h3>
                 </div>
 
                 {/* All sections live inside one outer scroll container so they stack
@@ -76,12 +72,12 @@ export default function ChatSidebar({
                     bodyClassName="px-4 py-4 space-y-4 max-h-[60vh] overflow-y-auto custom-scrollbar"
                 >
                     <div className="flex items-center justify-between gap-2 mt-1">
-                            <span className={`text-[10px] ${reachable === null ? theme.textMuted : reachable ? 'text-green-500' : 'text-red-400'}`}>
+                            <span className={`text-[10px] ${reachable === null ? theme.textMuted : reachable ? darkMode ? 'text-green-300' : 'text-green-700' : darkMode ? 'text-red-300' : 'text-red-700'}`}>
                                 {reachable === null ? '⏳ Checking...' : reachable ? '✓ Connected' : '✗ Unreachable'}
                             </span>
                             <button
                                 onClick={refreshModels}
-                                className={`text-[10px] font-bold px-2 py-1 rounded-lg ${theme.hover} ${theme.textSecondary} hover:text-blue-500 transition-colors flex items-center gap-1`}
+                                className={`text-xs font-semibold px-3 py-2 rounded-lg ${theme.hover} ${theme.textSecondary} hover:text-blue-500 transition-colors flex items-center gap-1`}
                             >
                                 <RefreshCw size={10} /> Refresh
                             </button>
@@ -122,16 +118,12 @@ export default function ChatSidebar({
                     count={sessions.length}
                     defaultOpen={true}
                     headerAction={
-                        <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => { e.stopPropagation(); newSession(); }}
-                            onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); newSession(); } }}
-                            className={`text-[10px] font-bold px-2 py-1 rounded-lg ${theme.hover} ${theme.textSecondary} hover:text-blue-500 transition-colors flex items-center gap-1 cursor-pointer`}
+                        <button onClick={() => { newSession(); if (effectiveIsMobile) onClose?.(); }}
+                            className={`text-xs font-semibold px-3 py-2 rounded-lg ${theme.hover} ${theme.textSecondary} hover:text-blue-500 transition-colors flex items-center gap-1 cursor-pointer`}
                             title="Start a new chat"
                         >
                             <Plus size={10} /> New
-                        </span>
+                        </button>
                     }
                     bodyClassName="px-4 py-2 max-h-[40vh] overflow-y-auto custom-scrollbar"
                 >
@@ -192,7 +184,7 @@ export default function ChatSidebar({
                                             ) : (
                                                 <>
                                                     <button
-                                                        onClick={() => switchToSession(s.id)}
+                                                        onClick={() => { switchToSession(s.id); if (effectiveIsMobile) onClose?.(); }}
                                                         className="flex-1 min-w-0 text-left"
                                                         title={`${s.messageCount} message${s.messageCount === 1 ? '' : 's'} · ${new Date(s.updatedAt).toLocaleString()}`}
                                                     >
@@ -258,16 +250,12 @@ export default function ChatSidebar({
                     title="Conversation"
                     defaultOpen={true}
                     headerAction={messages.length > 0 ? (
-                        <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => { e.stopPropagation(); clearHistory(); }}
-                            onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); clearHistory(); } }}
-                            className={`text-[10px] font-bold px-2 py-1 rounded-lg ${theme.hover} ${theme.textMuted} hover:text-red-500 transition-colors flex items-center gap-1 cursor-pointer`}
+                        <button onClick={() => { clearHistory(); if (effectiveIsMobile) onClose?.(); }}
+                            className={`text-xs font-semibold px-3 py-2 rounded-lg ${theme.hover} ${theme.textMuted} hover:text-red-500 transition-colors flex items-center gap-1 cursor-pointer`}
                             title="Start a fresh chat (saved session preserved)"
                         >
                             <Plus size={10} /> New chat
-                        </span>
+                        </button>
                     ) : null}
                     bodyClassName="px-4 py-3 max-h-[30vh] overflow-y-auto"
                 >
@@ -311,7 +299,7 @@ export default function ChatSidebar({
 
                 </div>
             </div>
-        </aside>
+        </SidebarFrame>
     );
 }
 
@@ -324,21 +312,19 @@ function Section({ theme, title, icon, count, defaultOpen = true, headerAction, 
     const [open, setOpen] = useState(defaultOpen);
     return (
         <div className={`border-b ${theme.borderSecondary} flex flex-col shrink-0`}>
-            <div
-                onClick={() => setOpen((o) => !o)}
-                className={`w-full flex items-center justify-between gap-2 px-4 py-2.5 ${theme.hover} transition-colors cursor-pointer select-none`}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen((o) => !o); } }}
-            >
-                <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 pr-2">
+                <button
+                    onClick={() => setOpen((o) => !o)}
+                    aria-expanded={open}
+                    className={`flex flex-1 items-center gap-2 min-w-0 px-4 py-3 ${theme.hover}`}
+                >
                     {open ? <ChevronDown size={12} className={theme.textMuted} /> : <ChevronRight size={12} className={theme.textMuted} />}
                     {icon}
-                    <h4 className={`text-[10px] font-black ${theme.textMuted} uppercase tracking-widest truncate`}>{title}</h4>
+                    <span className={`text-sm font-semibold ${theme.text} truncate`}>{title}</span>
                     {count !== undefined && (
                         <span className={`text-[10px] ${theme.textMuted}`}>{count}</span>
                     )}
-                </div>
+                </button>
                 {headerAction}
             </div>
             {open && (
