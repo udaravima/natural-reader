@@ -33,6 +33,7 @@ export default function PdfViewer({
     fileInputRef,
     recentBooks,
     openFromLibrary,
+    onOpenLibraryDoc,
     removeFromLibrary,
     markdownPageData,
     onAskAboutPage,
@@ -431,6 +432,8 @@ export default function PdfViewer({
                             fileInputRef={fileInputRef}
                             recentBooks={recentBooks}
                             openFromLibrary={openFromLibrary}
+                            onOpenLibraryDoc={onOpenLibraryDoc}
+                            apiHost={apiHost} apiPort={apiPort}
                             removeFromLibrary={removeFromLibrary}
                             openFolder={openFolder}
                             onOpenSample={onOpenSample}

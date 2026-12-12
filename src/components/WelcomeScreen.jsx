@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import LibraryPicker from './LibraryPicker';
 import ReadingSample from './ReadingSample';
 import { FolderOpen, Upload, BookOpen, FileText, FileCode, Trash2, Library } from 'lucide-react';
 
@@ -6,11 +8,13 @@ export default function WelcomeScreen({
     fileInputRef,
     recentBooks,
     openFromLibrary,
+    onOpenLibraryDoc, apiHost, apiPort,
     removeFromLibrary,
     openFolder,
     onOpenSample,
     canChat,
 }) {
+    const [showLibrary, setShowLibrary] = useState(false);
     return (
         <div className="welcome">
             <div className="welcome-layout">
@@ -19,15 +23,26 @@ export default function WelcomeScreen({
                     <p className={theme.textSecondary}>
                         {canChat ? 'Listen to a document, pin a passage and ask AI to explain it in simpler terms.' : 'Open a document and follow the text as your chosen voice reads it aloud.'}
                     </p>
-                    <div className="flex flex-wrap gap-3">
+                    <div className="flex flex-wrap gap-2 text-sm">
                         <button onClick={() => fileInputRef.current.click()} className="bg-blue-600 text-white hover:bg-blue-700">
                             <Upload size={18} aria-hidden="true" /> Choose file
                         </button>
+                        {onOpenLibraryDoc && (
+                            <button aria-expanded={showLibrary} aria-controls="home-library"
+                                onClick={() => setShowLibrary(value => !value)}
+                                className={`border ${theme.border} ${theme.bgSecondary} ${theme.hover} aria-expanded:text-blue-600`}>
+                                <Library size={18} aria-hidden="true" /> From Library
+                            </button>
+                        )}
                         {openFolder && (
                             <button onClick={openFolder} className={`border ${theme.border} ${theme.bgSecondary} ${theme.hover}`}>
                                 <FolderOpen size={18} aria-hidden="true" /> Open folder
                             </button>
                         )}
+                    </div>
+                    <div id="home-library" hidden={!showLibrary} data-own-keys
+                        className={`mt-3 rounded-xl border p-2 text-sm ${theme.border} ${theme.bgSecondary}`}>
+                        {showLibrary && <LibraryPicker theme={theme} apiHost={apiHost} apiPort={apiPort} onOpen={onOpenLibraryDoc} />}
                     </div>
                     <div className={`mt-4 text-sm ${theme.textMuted}`}>
                         <span className="hidden md:inline">Or drop a file here · </span>PDF, TXT or Markdown
@@ -35,7 +50,7 @@ export default function WelcomeScreen({
                     <details className="mt-4 text-sm">
                         <summary className="cursor-pointer py-3 font-semibold text-blue-600">Getting started</summary>
                         <ol className={`list-decimal pl-5 space-y-2 leading-relaxed ${theme.textSecondary}`}>
-                            <li>Choose a file or open the sample story.</li>
+                            <li>Choose a file, open a saved document from Library or try the sample story.</li>
                             <li>Press play to listen. Open Reading preferences to adjust the speed.</li>
                             {canChat && <li>Select a passage and choose Ask AI to add it to a chat. Review the passage before sending.</li>}
                         </ol>

@@ -62,3 +62,28 @@ it('keeps the sample readable without chat access', () => {
     expect(screen.queryByText('AI example')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open sample story' })).toBeVisible();
 });
+
+describe('From Library', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('loads on demand and opens the selected server document without local history', async () => {
+        const docs = Array.from({ length: 15 }, (_, i) => ({ doc_id: String(i), file_name: 'Notes_' + i + '.pdf' }));
+        const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => docs });
+        vi.stubGlobal('fetch', fetch);
+        const { onOpenLibraryDoc } = mount({ recentBooks: [], onOpenLibraryDoc: vi.fn(), apiHost: '' });
+        expect(fetch).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'From Library' }));
+        fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'notes 14' } });
+        expect(screen.queryByText('Notes_2.pdf')).toBeNull();
+        await userEvent.click(screen.getByText('Notes_14.pdf'));
+        expect(onOpenLibraryDoc).toHaveBeenCalledWith(docs[14]);
+    });
+
+    it('can retry a failed request and shows an empty library', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue({ ok: true, json: async () => [] }));
+        mount({ onOpenLibraryDoc: vi.fn(), apiHost: '' });
+        fireEvent.click(screen.getByText('From Library'));
+        fireEvent.click(await screen.findByText('Retry'));
+        expect(await screen.findByText(/No saved documents/)).toBeVisible();
+    });
+});
