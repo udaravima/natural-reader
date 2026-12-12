@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -223,3 +224,22 @@ def test_the_keycloak_entrypoint_never_lets_a_placeholder_through_empty(tmp_path
     assert all(re.fullmatch(r"[0-9a-f]{64}", r) for r in randoms) and len(set(randoms)) == 3
     assert "KC_SEED_USER_PASSWORD is not set" in warned and not any(r in warned for r in randoms)
     assert got["PROXY"] == "unset" and got["ARGS"] == "start-dev --import-realm"
+
+
+def test_keycloak_reader_theme():
+    compose = yaml.safe_load((REPO / "docker-compose.yml").read_text())
+    mount = "./deploy/themes/natural-reader:/opt/keycloak/themes/natural-reader:ro"
+    assert mount in compose["services"]["keycloak"]["volumes"]
+    realm = json.loads((REPO / "deploy/keycloak/realm-export.json").read_text())
+    theme = REPO / "deploy/themes/natural-reader"
+    for section, parent in (("login", "keycloak.v2"), ("account", "keycloak.v3")):
+        assert realm[f"{section}Theme"] == theme.name
+        properties = (theme / section / "theme.properties").read_text()
+        assert f"parent={parent}" in properties.splitlines()
+        assert "css/reader.css" in properties
+        assert (theme / section / "resources/css/reader.css").is_file()
+    assert (theme / "account/resources/account-menu.js").is_file()
+    assert (theme / "login/resources/img/crossing.svg").read_bytes() == (
+        REPO / "src/components/crossing.svg"
+    ).read_bytes()
+    assert set(realm["users"][0]["clientRoles"]["account"]) == {"manage-account", "view-profile"}
