@@ -172,3 +172,47 @@ async def test_proposal_requires_another_reviewer_and_matching_base(db_conn, pro
         assert "stale_version" in (await b.post(review, json={"approve": True})).text
         assert (await a.post(review, json={"approve": False})).status_code == 204
         assert (await b.get(base)).json()["reviews"] == []
+
+
+async def test_snapshot_recovery_and_opt_in_retention(db_conn, proj):
+    alice, pid, x = proj
+    bob = await member(db_conn, "retain-bob", caps=("reader",))
+    await seed.add_member(db_conn, pid, bob.user_id)
+    base = f"/v1/projects/{pid}/history"
+    docs = f"/v1/projects/{pid}/documents"
+    add = f"{docs}/{x}/versions/from-library"
+    async with _client(db_conn, alice) as a, _client(db_conn, bob) as b:
+        rule = dict(max_versions=1, max_bytes=None, review_required=False, prune_versions=True)
+        assert (await a.put(base+"/policy", json=rule)).status_code == 422
+        rule["max_versions"] = 2
+        assert (await b.put(base+"/policy", json=rule)).status_code == 403
+        assert (await a.put(base+"/policy", json=rule)).status_code == 204
+        assert (await a.get(base)).json()["prune_versions"]
+        sid = (await a.post(base+"/snapshots", json={"name": "stable"})).json()["id"]
+        restore = f"{base}/snapshots/{sid}/restore"
+        assert (await a.post(add, json={"doc_id": C2})).status_code == 201
+        assert (await b.post(restore)).status_code == 403
+        assert (await a.post(add, json={"doc_id": C3})).status_code == 409
+        rule["max_versions"] = 3
+        await a.put(base+"/policy", json=rule)
+        assert (await a.post(add, json={"doc_id": C3})).status_code == 201
+        assert (await a.post(restore)).json() == {"changed": 1}
+        assert (await a.post(restore)).json() == {"changed": 0}
+        versions = (await a.get(f"{docs}/{x}/versions")).json()
+        assert [v["version"] for v in versions] == [4, 3, 1]
+        assert versions[0]["doc_id"] == C1
+        assert versions[0]["file_name"] == "report.pdf"
+
+
+async def test_snapshot_missing_file_rolls_back_earlier_restores(db_conn, proj):
+    alice, pid, x = proj
+    y = await seed.place_doc(db_conn, pid, C3, alice.user_id, file_name="zzz.pdf")
+    base = f"/v1/projects/{pid}/history"
+    docs = f"/v1/projects/{pid}/documents"
+    async with _client(db_conn, alice) as a:
+        sid = (await a.post(base+"/snapshots", json={"name": "two"})).json()["id"]
+        assert (await a.post(f"{docs}/{x}/versions/from-library", json={"doc_id": C2})).status_code == 201
+        assert (await a.delete(f"{docs}/{y}")).status_code == 204
+        assert (await a.post(f"{base}/snapshots/{sid}/restore")).status_code == 409
+        assert (await a.get(docs)).json()[0]["doc_id"] == C2
+        assert len((await a.get(f"{docs}/{x}/versions")).json()) == 2

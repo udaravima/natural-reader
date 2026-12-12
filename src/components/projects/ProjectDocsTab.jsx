@@ -37,9 +37,10 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
   const { can } = project;
 
   const revision = useRef(0);
+  const invalidate = useCallback(() => ++revision.current, []);
   const load = useCallback(async (poll = false) => {
     if (!member) return;
-    const ticket = ++revision.current;
+    const ticket = invalidate();
     try {
       const [inProject, all] = await Promise.all([
         api.documents(project.id),
@@ -52,9 +53,9 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
     } catch (e) {
       if (ticket === revision.current) setError(e.message);
     }
-  }, [api, project.id, can.file_docs, member]);
+  }, [api, project.id, can.file_docs, member, invalidate]);
 
-  useEffect(() => { load(); return () => { revision.current++; }; }, [load]);
+  useEffect(() => { load(); return () => { invalidate(); }; }, [load, invalidate]);
 
   // Whether a helper model is set up: Generate, "Write tags" and the upload's tick are offered only then.
   const [helperOn, setHelperOn] = useState(false);

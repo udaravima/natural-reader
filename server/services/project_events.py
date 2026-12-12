@@ -28,6 +28,7 @@ KINDS = frozenset({
     "document.added", "document.removed",
     # V1 (spec §4.1): a document's history changed.
     "document.version_added", "document.version_restored", "document.merged",
+    "document.version_expired", "project.snapshot_restored",
     "document.version_deleted", "document.renamed", "document.proposed", "document.approved",
     "document.rejected", "project.snapshot", "project.snapshot_removed", "project.history_policy",
 })
