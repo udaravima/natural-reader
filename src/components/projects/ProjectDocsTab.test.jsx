@@ -588,7 +588,44 @@ describe('Project history controls', () => {
     fireEvent.click(screen.getByLabelText(/Require review/));
     fireEvent.click(screen.getByText('Save project settings'));
     await waitFor(() => expect(a.savePolicy).toHaveBeenCalledWith('p1', {
-      max_bytes: 2097152, max_versions: null, review_required: true,
+      max_bytes: 2097152, max_versions: null, review_required: true, prune_versions: false,
     }));
+  });
+});
+
+describe('Snapshot recovery', () => {
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  const entries = { snapshots: [{ id: 's1', label: 'stable', count: 2, taken_at: '2026-12-12' }], reviews: [], used_bytes: 0 };
+  it('requires confirmation before restoring a snapshot', async () => {
+    const a = api({ history: vi.fn(async () => entries), restoreSnapshot: vi.fn(async () => ({ changed: 1 })) });
+    mount(maintainer(), a);
+    fireEvent.click(screen.getByText('Reviews, snapshots and storage'));
+    const button = await screen.findByText('Restore snapshot');
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(button);
+    expect(a.restoreSnapshot).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(a.restoreSnapshot).toHaveBeenCalledWith('p1', 's1'));
+  });
+  it('lets readers view the manifest without recovery or policy controls', async () => {
+    mount(project({ my_role: 'reader', can: can() }), api({ history: vi.fn(async () => entries) }));
+    fireEvent.click(screen.getByText('Reviews, snapshots and storage'));
+    expect(await screen.findByText('View files')).toBeTruthy();
+    expect(screen.queryByText('Restore snapshot')).toBeNull();
+    expect(screen.queryByText(/Automatically remove/)).toBeNull();
+  });
+  it('requires confirmation before enabling automatic removal', async () => {
+    const a = api({ history: vi.fn(async () => entries), savePolicy: vi.fn() });
+    mount({ ...maintainer(), my_role: 'owner' }, a);
+    fireEvent.click(screen.getByText('Reviews, snapshots and storage'));
+    fireEvent.change(await screen.findByLabelText('Versions per file'), { target: { value: '3' } });
+    fireEvent.click(screen.getByLabelText(/Automatically remove/));
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByText('Save project settings'));
+    expect(a.savePolicy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Save project settings'));
+    await waitFor(() => expect(a.savePolicy).toHaveBeenCalledWith('p1', expect.objectContaining({
+      max_versions: 3, prune_versions: true,
+    })));
   });
 });

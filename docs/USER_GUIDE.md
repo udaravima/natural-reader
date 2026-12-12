@@ -1094,7 +1094,9 @@ of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 - Choose **Upload new version** and select one of your library uploads. **Submit for review** lets maintainers see the text changes and publish the file. Upload local files to your personal library first. When review is optional, **Upload** publishes immediately.
 - Open **Reviews, snapshots and storage** to withdraw a proposal or review changes. Another maintainer or owner must approve. If the current version changes, withdraw the old proposal and submit again.
 - Maintainers and owners can name a snapshot. It keeps the list of filenames and versions visible to project members after files are removed. Opening a file still requires a retained copy in this project.
-- Owners can require review for contributor updates to existing files. They can also limit storage in MiB or versions per file. Reaching a limit blocks additions. Older versions stay available until explicitly removed.
+- Owners can require review for contributor updates to existing files. They can also limit storage in MiB or versions per file. Reaching a limit blocks additions. By default, older versions stay available until explicitly removed.
+
+**Unreleased recovery controls.** Maintainers and owners can choose **Restore snapshot**. Verify the snapshot list before confirming. The action restores retained files and names together, leaves later additions alone and stops if a required file is missing. Owners can enable **Automatically remove the oldest eligible version** with a version limit of at least two. Each update at the limit can permanently remove one earlier version. Current files and content in snapshots are skipped. Keep independent backups.
 
 ## Chat: models and streaming
 

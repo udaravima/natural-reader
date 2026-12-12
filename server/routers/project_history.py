@@ -23,6 +23,7 @@ class Policy(BaseModel):
     max_bytes: int | None = Field(ge=1, le=2**53 - 1)
     max_versions: int | None = Field(ge=1, le=1_000_000)
     review_required: bool
+    prune_versions: bool = False
 
 
 class Name(BaseModel):
@@ -41,9 +42,9 @@ class Decision(BaseModel):
 @router.get("")
 async def overview(project_id: UUID, principal: Reader, conn: Connection):
     access = await require_project_role(conn, principal, project_id, None, admin_ok=False)
-    cur = await conn.execute("SELECT max_bytes, max_versions, review_required FROM project_history_policy "
+    cur = await conn.execute("SELECT max_bytes, max_versions, review_required, prune_versions FROM project_history_policy "
                              "WHERE project_id = %s", (project_id,))
-    size, count, review = await cur.fetchone() or (None, None, False)
+    size, count, review, prune = await cur.fetchone() or (None, None, False, False)
     cur = await conn.execute("SELECT id, label, taken_at, jsonb_array_length(manifest) FROM project_snapshots "
                              "WHERE project_id = %s ORDER BY taken_at DESC", (project_id,))
     snapshots = [dict(id=r[0], label=r[1], taken_at=r[2], count=r[3]) for r in await cur.fetchall()]
@@ -54,18 +55,21 @@ async def overview(project_id: UUID, principal: Reader, conn: Connection):
         "ORDER BY r.submitted_at", (project_id, principal.user_id, role_at_least(access.role, "maintainer")))
     reviews = [dict(id=r[0], name=r[1], note=r[2], base=r[3], mine=str(r[4]) == str(principal.user_id),
                     target=r[5], stale=r[3] != r[6]) for r in await cur.fetchall()]
-    return dict(max_bytes=size, max_versions=count, review_required=review,
+    return dict(max_bytes=size, max_versions=count, review_required=review, prune_versions=prune,
                 used_bytes=await project_history.usage(conn, project_id), snapshots=snapshots, reviews=reviews)
 
 
 @router.put("/policy", status_code=204)
 async def policy(project_id: UUID, body: Policy, principal: Reader, conn: Connection):
     await require_project_role(conn, principal, project_id, "owner", lock=True, admin_ok=False)
+    if body.prune_versions and (body.max_versions or 0) < 2:
+        raise refusal(422, "invalid_limit", "Set a limit of at least two versions for automatic removal.")
     await conn.execute(
-        "INSERT INTO project_history_policy(project_id,max_bytes,max_versions,review_required) VALUES (%s,%s,%s,%s) "
+        "INSERT INTO project_history_policy(project_id,max_bytes,max_versions,review_required,prune_versions) VALUES (%s,%s,%s,%s,%s) "
         "ON CONFLICT (project_id) DO UPDATE SET max_bytes=excluded.max_bytes, "
-        "max_versions=excluded.max_versions, review_required=excluded.review_required",
-        (project_id, body.max_bytes, body.max_versions, body.review_required))
+        "max_versions=excluded.max_versions, review_required=excluded.review_required, "
+        "prune_versions=excluded.prune_versions",
+        (project_id, body.max_bytes, body.max_versions, body.review_required, body.prune_versions))
     await project_events.record(conn, project_id, principal.user_id, "project.history_policy", details=body.model_dump())
     return Response(status_code=204)
 
@@ -93,6 +97,40 @@ async def manifest(project_id: UUID, snapshot_id: UUID, principal: Reader, conn:
                              (project_id,))  # HISTORY
     available = {r[0] for r in await cur.fetchall()}
     return [{**item, "doc_id": item["doc_id"] if item["doc_id"] in available else None} for item in row[0]]
+
+
+@router.post("/snapshots/{snapshot_id}/restore")
+async def restore_snapshot(project_id: UUID, snapshot_id: UUID, principal: Reader, conn: Connection):
+    """Restore the recorded files together. Never remove files added after capture."""
+    await require_project_role(conn, principal, project_id, "maintainer", lock=True, admin_ok=False)
+    items = await manifest(project_id, snapshot_id, principal, conn)
+    current = {d["id"]: d for d in await doc_versions.list_project_documents(conn, project_id, show_email=False)}
+    changed = 0
+    wake = False
+    async with conn.transaction():
+        for item in items:
+            key = item["id"]
+            now = current.get(key)
+            if not now or not item["doc_id"]:
+                raise refusal(409, "snapshot_incomplete", "A file was removed or merged. No changes were made.")
+            content_changed = now["doc_id"] != item["doc_id"]
+            if content_changed:
+                versions = await doc_versions.list_versions(conn, project_id, key, show_email=False)
+                source = next((v for v in versions if v["doc_id"] == item["doc_id"]), None)
+                if not source:
+                    raise refusal(409, "snapshot_incomplete", "A version is unavailable. No changes were made.")
+                await doc_versions.restore_version(conn, principal.user_id, project_id, key, source["version"])
+                wake |= await queue_helper(conn, key, principal.user_id)
+            if content_changed or now["name"] != item["name"]:
+                await conn.execute("UPDATE project_documents SET file_name=%s WHERE project_doc_id=%s AND is_current",
+                                   (item["name"], key))  # CURRENT
+                changed += 1
+        if changed:
+            await project_events.record(conn, project_id, principal.user_id, "project.snapshot_restored",
+                                        details={"count": changed})
+    if wake:
+        doc_pipeline.wake()
+    return {"changed": changed}
 
 
 @router.delete("/snapshots/{snapshot_id}", status_code=204)

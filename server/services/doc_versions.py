@@ -330,7 +330,7 @@ async def _append(conn, project_id, document_id, *, doc_id, file_name, note, ori
     §4.3. The savepoint makes the unique indexes spec §4.4's last net: a
     concurrent action that made this content current elsewhere first becomes
     a 409, never a 500."""
-    await project_history.check_write(conn, project_id, document_id=document_id, actor=added_by, content=doc_id)
+    expire = await project_history.check_write(conn, project_id, document_id=document_id, actor=added_by, content=doc_id)
     try:
         async with conn.transaction():
             cur = await conn.execute(
@@ -345,6 +345,14 @@ async def _append(conn, project_id, document_id, *, doc_id, file_name, note, ori
                 "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,true,%s,true)",
                 (project_id, document_id, n, doc_id, file_name, note, origin, origin_version,
                  added_by))
+            if expire is not None:
+                # The startup orphan sweep handles bytes only after commit. A later
+                # rollback (e.g. another file in a snapshot) must leave them intact.
+                await conn.execute("DELETE FROM project_documents WHERE project_doc_id=%s "
+                                   "AND version=%s AND NOT is_current", (document_id, expire))  # HISTORY
+                await project_events.record(conn, project_id, added_by, "document.version_expired",
+                                            details={"name": file_name, "version": expire})
+                audit("version.expired", project=project_id, document=document_id, version=expire, by=added_by)
     except pg_errors.UniqueViolation:
         raise await _lost_race(conn, project_id, doc_id, document_id)
     return n
