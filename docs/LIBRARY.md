@@ -601,8 +601,9 @@ each indexed document gets up to 5 tags and a one-line description.
 
 **Reader home** (since v2.17.1) offers **From Library** even
 without local history. `WelcomeScreen` mounts `LibraryPicker` on demand.
-It requests `GET /v1/docs` and filters filenames locally with `FilterList`
-above eight rows. Selecting a row passes its document ID and filename to
+It lists memberships from `GET /v1/projects`, then loads current files from
+`GET /v1/projects/{id}/documents`. The personal folder shows only
+`in_library` entries from `GET /v1/docs`. Both steps filter locally above eight rows. Selecting a row passes its document ID and filename to
 the same `openServerDoc` path as Library. **Recently opened** uses the
 account’s browser storage instead.
 
