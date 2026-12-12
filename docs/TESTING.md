@@ -133,12 +133,12 @@ Backend test conventions that matter when writing new cases:
 
 ## Feature → test ownership
 
-### Shared inference settings after v2.17.0
+### Shared inference settings after v2.17.1
 
 - `test_chat_turns.py` sends legacy overrides to the HTTP endpoint and checks the provider settings for typed and spoken turns.
 - `test_helper.py` checks running Ollama context reuse, model matching, overrides, unavailable status and the context ceiling using a simulated provider.
 
-### Reader home and navigation on development after v2.17.0
+### Reader home and navigation since v2.17.1
 
 | Test file under `src/` | What it checks |
 |---|---|

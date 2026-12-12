@@ -4,11 +4,11 @@
 
 ---
 
-## 2026-12-12 — development after v2.17.0 (START HERE)
+## 2026-12-12 — v2.17.1 (START HERE)
 
 Commit `582c297` adds the Reader home Library picker, long-list search,
-stable header positions and updated icons. These changes are unreleased.
-See the [changelog](CHANGELOG.md#unreleased) and [feature status guide](docs/README.md#checking-feature-status).
+stable header positions and updated icons. This release also moves model settings to the server. See the [upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.17.1.md).
+See the [changelog](CHANGELOG.md#2171---2026-12-12) and [feature status guide](docs/README.md#checking-feature-status).
 
 Older handoffs predate project chat, bulk uploads, the indexing queue and
 **Retry index**. Check [current Library behavior](docs/LIBRARY.md#frontend)
