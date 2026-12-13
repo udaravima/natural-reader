@@ -1,3 +1,4 @@
+import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -46,7 +47,8 @@ export default defineConfig({
   // backend — the OIDC session cookie only rides same-origin fetches. In a real
   // deployment the system nginx does this (see docs/sample_configs/).
   server: {
-    watch: {
+    // Optional on shared hosts with no remaining inotify watches.
+    watch: process.env.NR_NO_WATCH === '1' ? null : {
       // Avoid watching the large pdf.worker.min.js file from pdfjs-dist
       ignored: ['**/.venv/**', '**/node_modules/**', '**/data/**', '**/logs/**'],
     },

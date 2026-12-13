@@ -2,15 +2,28 @@
 
 This short tour uses fictional sites. You can try it without uploading private documents. Use a test account that can create projects. Chat needs a configured model and indexed files.
 
+## Before you start
+
+You can listen without setting up AI. Choose **Open sample story** on Reader home, press **Play**, then **Stop**. Use the close-document button to return home.
+
+For project questions, set up a chat model and embeddings **before uploading**. On a default Linux quickstart with Ollama running locally, check `ollama list`. If needed, download the default embedding model and a chat model that supports tool calls. For example, if your machine can run Gemma 4 E4B:
+
+```bash
+ollama pull nomic-embed-text
+ollama pull gemma4:e4b
+```
+
+Skip models already available. If using a different provider, check [model configuration](../../.env.example). Chat and indexing can use different providers.
+
 ## Find the right file
 
 1. Download the three Markdown files in [harbor](harbor/README.md), [hill](hill/README.md) and [revision](revision/README.md). Keep them in separate folders with their original filename. A repository checkout already has all three.
-2. In **Library → Projects**, create **Harbor** and **Hill**. Upload the corresponding file to each project's **Documents** tab.
+2. In **Library → Projects**, create **Harbor** and **Hill**. Open each project, choose **Documents → Upload files**, select the corresponding file and confirm **Upload 1**. Wait for **Indexed** before asking a question.
 3. On Reader home, choose **From Library → Hill → README.md**. Read the first line aloud. It should mention the observatory. Switch to Harbor and you should hear about the lighthouse.
 
 ## Check the answer against the source
 
-When both files are indexed, open Harbor and choose **Ask about this project**. Ask *How often does the lighthouse flash?* Open the citation. The document says twice every 30 seconds.
+When both files are indexed, open Harbor and choose **Ask about this project**. If the chat asks for a model, select one under **Model** in the sidebar. Confirm **Project: Harbor**, then ask *How often does the lighthouse flash?* Under **Sources**, select **p. 1** beside the filename to open the passage. The document says twice every 30 seconds.
 
 For a longer reply, ask for a visitor briefing based on the same document. Reopen the chat while it is writing and check the saved text. If a document tool ran, expand its line to see the result. With steering enabled in your build, type *Make it two sentences* and choose **Steer now**. Check that the partial briefing is still visible and the correction appears once.
 
