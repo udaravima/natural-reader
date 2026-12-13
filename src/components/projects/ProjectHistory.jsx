@@ -69,9 +69,14 @@ function Policy({ data, busy, save }) {
   function submit(e) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
+    const prune = form.has('prune');
+    const count = Number(form.get('count')) || null;
+    if (prune && (!data.prune_versions || count !== data.max_versions)
+        && !window.confirm('At the limit, each new version will permanently remove the oldest eligible previous version. Enable automatic removal?')) return;
     save({
       max_bytes: form.get('size') ? Math.ceil(Number(form.get('size')) * mib) : null,
-      max_versions: Number(form.get('count')) || null,
+      max_versions: count,
+      prune_versions: prune,
       review_required: form.has('review'),
     });
   }
@@ -84,7 +89,9 @@ function Policy({ data, busy, save }) {
         <label>Versions per file <input className={field + ' w-28'} name="count" type="number" min="1" max="1000000"
           defaultValue={data.max_versions ?? ''} placeholder="Unlimited" /></label>
       </div>
-      <p>Leave blank for unlimited storage or versions. Limits block new writes and keep existing files.</p>
+      <label><input type="checkbox" name="prune" defaultChecked={data.prune_versions} /> Automatically remove the oldest eligible version at the limit</label>
+      <p>Leave limits blank for unlimited storage or versions. Automatic removal requires a limit of at least two versions.
+        It skips the current file and files in snapshots. If nothing qualifies, the update stops.</p>
       <button disabled={busy} className={action}>Save project settings</button>
     </form>
   );
@@ -161,6 +168,12 @@ export default function ProjectHistory({ theme, api, project, busy, run, onOpenD
                         </div>
                       )) : <p>No documents.</p>}
                     </Preview>
+                    {manage && s.count > 0 && <button className={action + ' mr-4'} disabled={busy} onClick={() => {
+                      if (window.confirm('Restore names and retained files from “' + s.label + '”? Changed files get new versions under your retention settings. Files added later stay in place.')) {
+                        run(() => api.restoreSnapshot(id, s.id), ({ changed }) => changed
+                          ? 'Restored ' + changed + (changed === 1 ? ' file.' : ' files.') : 'Files already match this snapshot.');
+                      }
+                    }}>Restore snapshot</button>}
                     {manage && <button className={action} disabled={busy} onClick={() => {
                       if (window.confirm('Delete snapshot “' + s.label + '”? Files will stay in the project.')) {
                         run(() => api.deleteSnapshot(id, s.id), 'Snapshot deleted.');

@@ -56,7 +56,7 @@ function showError(err) {
 }
 
 async function synthesize({ sentences, voice, speed }) {
-    const reply = await chrome.runtime.sendMessage({ type: 'read-aloud:synthesize', sentences, voice, speed });
+    const reply = await chrome.runtime.sendMessage({ type: 'read-aloud:synthesize', sid, sentences, voice, speed });
     if (!reply || !reply.ok) throw new Error((reply && reply.error) || 'TTS request failed');
     return base64ToBlob(reply.audio);
 }
@@ -78,12 +78,22 @@ async function main() {
     let ready = false;
     let index = 0;
     let next;
+    const replaced = (changes, area) => {
+        if (area === 'session' && changes.activeRead && changes.activeRead.newValue !== sid) finish();
+    };
     const finish = () => {
+        if (stopped) return;
         stopped = true;
+        chrome.storage.onChanged.removeListener(replaced);
+        chrome.runtime.sendMessage({ type: 'read-aloud:stop', sid }).catch(() => {});
         audio.pause();
         if (url) URL.revokeObjectURL(url);
         tell('close');
     };
+    chrome.storage.onChanged.addListener(replaced);
+    window.addEventListener('pagehide', finish, { once: true });
+    const { activeRead } = await chrome.storage.session.get('activeRead');
+    if (activeRead !== sid || stopped) { finish(); return; }
     bar.querySelector('[data-act="close"]').addEventListener('click', finish);
     bar.querySelector('[data-act="stop"]').addEventListener('click', finish);
 
@@ -135,7 +145,12 @@ async function main() {
         render();
         const pending = next || fetchChunk(index);
         next = null;
-        const blob = await pending;
+        let blob;
+        try { blob = await pending; }
+        catch (err) {
+            if (!stopped) throw err;
+            return;
+        }
         if (stopped) return;
         url = URL.createObjectURL(blob);
         audio.src = url;

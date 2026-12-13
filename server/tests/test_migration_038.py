@@ -22,8 +22,8 @@ async def test_038_preserves_project_and_defaults_to_no_limits():
             await seed.place_doc(conn, project, doc, owner)
             before = await _one(conn, query, (project,))
             assert before
-        await apply_migrations(url)
-        await apply_migrations(url)
+        await apply_migrations(url, max_version=38)
+        await apply_migrations(url, max_version=38)
         async with await AsyncConnection.connect(url) as conn:
             assert await _one(conn, query, (project,)) == before
             for table in ("project_reviews", "project_snapshots", "project_history_policy"):
