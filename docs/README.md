@@ -17,7 +17,7 @@ See the [v2.20.0 release notes](Release_notes/RELEASE_NOTES_v2.20.0.md) for chat
 | Understand access and storage | [Identity and roles](IDENTITY_AND_ROLES.md) · [Library](LIBRARY.md) · [Report a vulnerability](../SECURITY.md) |
 | Develop or test | [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) · [Contributing](../CONTRIBUTING.md) |
 | Use the browser extension | [Chrome Read Aloud](../extension/README.md) |
-| Maintain the project | [Handover](../HANDOVER.md) · [Sustainability](SUSTAINABILITY.md) |
+| Maintain the project | [Roadmap](ROADMAP.md) · [Handover](../HANDOVER.md) · [Sustainability](SUSTAINABILITY.md) |
 
 ## Historical references
 
