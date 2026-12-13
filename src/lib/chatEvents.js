@@ -16,6 +16,7 @@ const TOOL_STATUS = {
     read_web_pages: 'Reading web pages…',
     offer_web_search: 'Offering a web search…',
     current_time: 'Checking the time…',
+    generate_media: "Preparing a media proposal…",
 };
 
 export function toolStatusFor(toolName, round) {
