@@ -60,6 +60,20 @@ def _turn(**over):
     return TurnInput(**base)
 
 
+async def test_sinhala_talk_instruction_tracks_the_current_question():
+    question = "අද කාලගුණය කොහොමද?"
+    for text, spoken, channel, expected in [
+        (question, True, "chat", True),
+        ("What is the weather today?", True, "chat", False),
+        (question, False, "chat", False),
+        (question, True, "phone", False),
+    ]:
+        turn = _turn(text=text, spoken=spoken, channel=channel, profile_mode="analyst")
+        built = await build_context(turn, ChatConfig())
+        assert ("පිළිතුර ස්වාභාවික සිංහලෙන්" in built.messages[0].content) == expected
+        assert built.messages[-1].content == text
+
+
 def test_config_defaults_and_bad_values(caplog):
     assert load_chat_config({}) == ChatConfig()
     with caplog.at_level(logging.WARNING):

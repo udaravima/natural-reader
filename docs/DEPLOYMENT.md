@@ -1939,7 +1939,7 @@ role, or an API that's off, named with its project.
 - **Talk's language:** the person's own **Speech language** when they chose one, else
   `SPEECH_WINDOW_LANGUAGE` (empty by default). Auto lets the recognizer choose. Google may
   hear only the first recognizer’s language. Choose **Speaking → Sinhala** for a Sinhala
-  recognizer and use a Google reply voice with Gemini-TTS configured.
+  recognizer. Kokoro uses eSpeak for Sinhala. Google voices require Gemini-TTS for Sinhala.
 - **Speaking:** one call per sentence, at most 4,000 bytes. Each sentence's language comes
   from its letters: mostly Sinhala is `si-LK`, mostly Tamil `ta-IN`, anything else
   `GOOGLE_TTS_LANGUAGE`. If Google fails, the sentence is skipped and the person sees

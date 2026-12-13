@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ..chat_voice import language_of
 from ..db import get_pool
 from ..llm.types import Attachment, Message, ToolCall
 from ..services.doc_search import ReadableDoc, search_scope
@@ -504,6 +505,10 @@ async def build_context(turn: TurnInput, cfg: ChatConfig) -> BuiltContext:
                          has_map=bool(turn.project_map), project=getattr(turn.tool_ctx, "project", None),
                          spoken=turn.spoken, phone=turn.channel == "phone", mode=turn.profile_mode,
                          has_doc_outline=bool(turn.doc_outline_map), has_user_context=bool(user_block))
+    if turn.spoken and turn.channel != "phone" and language_of(turn.text, env={}) == "si-LK":
+        rules += ("\n\nThe current question is in Sinhala. Unless the speaker requests another language, "
+                  "answer in Sinhala even if earlier turns were in English. "
+                  "පිළිතුර ස්වාභාවික සිංහලෙන්, සිංහල අකුරින් දෙන්න.")
     system = Message("system", "\n\n".join(
         c for c in (rules, turn.project_map, turn.doc_outline_map, user_block, pin_text(turn.pins)) if c))
     # The new message's text files cost their characters; only images and audio take the flat estimate.

@@ -146,7 +146,7 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
           <ul className="list-disc pl-5 space-y-1 mt-1">
             <li>Describe who this profile helps and choose a task mode. Use Backstory for personality and Rules for actions. Put instructions shared by all profiles in House rules.</li>
             <li>A tutor’s rule could be “Explain one idea at a time, then ask the learner to try an example.”</li>
-            <li>Talk follows the speaker’s language. Avoid fixing a language unless the task requires it. Recognition and reply voices are set in Chat options. Kokoro cannot read Sinhala aloud.</li>
+            <li>Talk follows the speaker’s language. Avoid fixing a language unless the task requires it. Recognition and reply voices are set in Chat options. Kokoro can read Sinhala through eSpeak.</li>
             <li>Phone lines play the introduction. Verified lines also check the phone ID and PIN, greet the caller and ask how to help. Start with the caller’s question.</li>
             <li>Use Try it to check the tone. Test Talk and phone calls separately with the actual voice.</li>
           </ul>
