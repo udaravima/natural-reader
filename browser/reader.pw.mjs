@@ -17,11 +17,13 @@ function wav() {
 
 const projects = ['Hill', 'Harbor'].map(name => {
     const id = name.toLowerCase();
-    const body = readFileSync('docs/demo/' + id + '/README.md', 'utf8');
+    // Fill the first page so opening the right file alone cannot satisfy the citation test.
+    const intro = id === 'harbor' ? 'The keeper checks the weather.\n\n'.repeat(40) : '';
+    const body = intro + readFileSync('docs/demo/' + id + '/README.md', 'utf8');
     return { id, name, body, doc_id: createHash('sha256').update(body).digest('hex') };
 });
 
-async function start(page, signedIn = true) {
+async function start(page, signedIn = true, citedPage = 2) {
     const routes = {
         '/v1/auth/me': { id: 'test', email: 'reader@example.org', capabilities: ['reader', 'chat'] },
         '/v1/health': { status: 'ok', database: 'ok', model_loaded: true },
@@ -37,8 +39,8 @@ async function start(page, signedIn = true) {
         if (path === '/v1/auth/me' && !signedIn) return route.fulfill({ status: 401, json: {} });
         if (path.endsWith('/turns')) {
             const events = loadFixture('context');
-            events.find(e => e.type === 'text-delta').delta = 'Twice every 30 seconds (page 1).';
-            Object.assign(events[1].items[0], { docId: projects[1].doc_id, docName: 'README.md', pages: [1] });
+            events.find(e => e.type === 'text-delta').delta = `Twice every 30 seconds (page ${citedPage}).`;
+            Object.assign(events[1].items[0], { docId: projects[1].doc_id, docName: 'README.md', pages: [citedPage] });
             return route.fulfill({ contentType: 'text/event-stream', body: sseText(events) });
         }
         const file = projects.find(doc => path === '/v1/docs/' + doc.doc_id + '/file');
@@ -116,13 +118,34 @@ for (const width of [360, 1280]) {
     });
 }
 
-test('chat citation opens the source document', async ({ page }) => {
-    await start(page);
+async function askAboutLighthouse(page, citedPage = 2) {
+    await start(page, true, citedPage);
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
     await page.locator('textarea:visible').fill('Find the lighthouse');
     await page.getByTitle('Send (Enter)').click();
-    await page.getByTitle('Open page 1').last().click();
+    return page.getByTitle(`Open page ${citedPage}`).last();
+}
+
+test('unavailable chat citation keeps the answer visible', async ({ page }) => {
+    const citation = await askAboutLighthouse(page);
+    await page.route('**/v1/docs/*/file', route => route.fulfill({ status: 404, json: {} }));
+    await citation.click();
+    await expect(page.getByText(/Could not open "README.md"/).first()).toBeVisible();
+    await expect(citation).toBeVisible();
+    await expect(page.getByText(/Twice every 30 seconds/).first()).toBeVisible();
+});
+
+test('out-of-range citation warns before the fallback page can be mistaken for evidence', async ({ page }) => {
+    const citation = await askAboutLighthouse(page, 42);
+    await citation.click();
+    await expect(page.getByText('Cited page 42 is unavailable. Showing page 2 instead.').first()).toBeVisible();
+    await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+});
+
+test('chat citation opens the cited passage on page two', async ({ page }) => {
+    const citation = await askAboutLighthouse(page);
+    await citation.click();
     await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
 });
 
