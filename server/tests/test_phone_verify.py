@@ -668,3 +668,11 @@ async def test_after_warm_a_check_runs_one_scrypt_whatever_the_answer(pool, line
         runs.clear()
         await attempt(pool, line, phone_id, pin, clock=clock)
         assert len(runs) == 1
+
+
+async def test_project_menu_refuses_a_caller_without_projects(pool, line, outsider, clock):
+    from dataclasses import replace
+    menu = replace(line, access="verified", caller_projects=True)
+    assert await attempt(pool, menu, outsider.phone_id, outsider.pin, clock=clock) == MISMATCH
+    assert await notices(pool, "phone.refused", outsider.user_id) == [
+        (REFUSED + "you have no projects to choose from", 1, None)]

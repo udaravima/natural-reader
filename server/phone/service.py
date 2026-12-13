@@ -63,7 +63,7 @@ import string
 import unicodedata
 from collections import Counter
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import psycopg
 
@@ -77,7 +77,7 @@ from ..llm.types import CallSettings, ProviderError, ProviderTimeout, ProviderUn
 from ..services import (chat_options, deployment_settings, inference_budget, inference_limits, model_router,
                         model_settings)
 from ..speech import service as speech_service, window
-from . import audiosocket, store, vad, verify, voice
+from . import audiosocket, projects, store, vad, verify, voice
 from .call import (CallDeps, CallOutcome, CallSession, Hearing, log_step_timings, model_keep_alive, phone_settings,
                    turn_request)
 from .clips import DEFAULT_CLIP_TEXTS, VERIFIED_KINDS, ClipCache
@@ -507,7 +507,7 @@ class PhoneService:
         the call's end gives it up (`_give_up`), and so does stop(). Each call reads its own: two lines on one model
         have different prompts. Returns the read's task, or None."""
         cfg, line = self._config(), gate.line
-        if model_keep_alive(cfg) is None:
+        if line.caller_projects or model_keep_alive(cfg) is None:
             return None
         try:
             router = _router()
@@ -805,11 +805,12 @@ class PhoneService:
             cur = await conn.execute("SELECT first_name, display_name FROM users WHERE id = %s", (user_id,))
             first, display = await cur.fetchone()
         names = ((first or "").strip() or display or "").split()
-        if not names or len(names[0]) > 48 or not names[0][0].isalpha():
+        valid = (names and len(names[0]) <= 48 and names[0][0].isalpha()
+                 and all(c.isalpha() or unicodedata.category(c).startswith("M") or c in "-'’" for c in names[0]))
+        if not valid and not line.caller_projects:
             return None
-        if not all(c.isalpha() or unicodedata.category(c).startswith("M") or c in "-'’" for c in names[0]):
-            return None
-        words = f"Hello, {names[0]}! How can I help?"
+        hello = f"Hello, {names[0]}!" if valid else "Hello!"
+        words = hello + " " + (projects.PROMPT if line.caller_projects else "How can I help?")
         return words, await voice.render(words, line.voice)
 
     async def _verified_call(self, media: CallMedia, live: _Live, gate: _Gate,
@@ -817,7 +818,7 @@ class PhoneService:
         """Spec 5.2 steps 2 to 6, on a "verified users only" line. The row is written first (bounded like the gate;
         a failure is `busy`, with nothing to close), then the keypad phase runs on the call's shared media. Any
         outcome but a match hangs up and closes the row with that outcome, or `shutdown` when stop() hung up. A match
-        writes the caller's own chat onto the row while the keypad's pacer still sends, then that pacer stops and the
+        opens a fixed project chat immediately. Voice selection delays the chat until confirmation. The keypad stops and the
         conversation runs as the caller, counted from the call's connect; a chat that can't be written is `busy` and
         an `error` row. Never two pacers at once (R35), and nothing after the 0x00: stop()'s hang-up stops the
         keypad's pacer, or the conversation's, as it stops the keep-alive."""
@@ -866,8 +867,9 @@ class PhoneService:
                 await self._close(call_id, "error")
                 return
             try:
-                await asyncio.wait_for(self._open_call(line, session_id, call_id=call_id,
-                                                       caller_user_id=result.user_id), GATE_S)
+                if not line.caller_projects:
+                    await asyncio.wait_for(self._open_call(line, session_id, call_id=call_id,
+                                                           caller_user_id=result.user_id), GATE_S)
             except Exception as exc:
                 logger.warning("phone call %s: the caller's chat couldn't be opened (%s)", call_id,
                                type(exc).__name__)
@@ -886,6 +888,12 @@ class PhoneService:
                     clips["verified"] = [pcm]
                     opening = ("verified", words)
             except Exception:
+                if line.caller_projects:
+                    await pad.quiet()
+                    if not live.shutdown:
+                        await self._say_and_hang_up(live, self._first(clips, "busy"))
+                    await self._close(call_id, "shutdown" if live.shutdown else "error")
+                    return
                 logger.warning("phone call %s: using recorded greeting", call_id)
             # Keep sending silence during the pause. Chat setup and speech synthesis count toward it.
             remaining = greet_after - loop.time()
@@ -898,7 +906,10 @@ class PhoneService:
             # No await from the check above until run() has started its pacer: stop() either found the shutdown
             # there, or its hang-up stops that pacer first (stop_senders).
             try:
-                session = CallSession(shared, line, clips, session_id, self._deps(line, gate),
+                deps = self._deps(line, gate)
+                if line.caller_projects:
+                    self._project_menu(deps, line, result.user_id, call_id, session_id)
+                session = CallSession(shared, line, clips, session_id, deps,
                                       user_id=result.user_id, opening=opening, started_at=live.connected_at)
                 live.stop_senders = session.quiet
                 outcome = await session.run()
@@ -911,6 +922,27 @@ class PhoneService:
         finally:
             live.stop_senders = None
             await pad.quiet()              # handle() itself was cancelled: nothing may keep sending
+
+    def _project_menu(self, deps: CallDeps, line: Line, user_id: str, call_id: str, session_id: str) -> None:
+        menu = projects.ProjectMenu()
+
+        async def choose(text: str):
+            async with asyncio.timeout(GATE_S):
+                async with self._connection() as conn:
+                    available = await store.caller_projects(conn, line.id, user_id)
+                project_id, prompt = menu.respond(text, available)
+                if not project_id:
+                    return None, prompt
+                selected = replace(line, project_id=project_id)
+                await self._open_call(selected, session_id, call_id=call_id, caller_user_id=user_id)
+                return selected, prompt
+
+        async def allowed(project_id: str) -> bool:
+            async with asyncio.timeout(GATE_S), self._connection() as conn:
+                return await store.project_allowed(conn, line.id, user_id, project_id)
+
+        deps.choose_project = choose
+        deps.project_allowed = allowed
 
     @staticmethod
     def _connection():

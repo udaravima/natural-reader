@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Let verified callers choose a project by name or spoken number on one extension. [Enable it per line](docs/PHONE_LINES.md#one-extension-for-many-projects) after migration 041. Existing lines keep their fixed project by default.
 - Refresh verified phone calls and their open transcripts while Chat is visible.
 - Pause for at least one second after verification before greeting the caller.
 - Add a **My projects** shortcut to the chat composer.

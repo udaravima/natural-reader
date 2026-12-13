@@ -1,11 +1,12 @@
 # Phone lines
 
 A **phone line** lets someone ring a number and talk to an assistant that answers
-from one project's documents. The caller needs nothing but a phone (and, on a
+from one project's documents per call. A verified line can let each caller [choose a project by voice](#one-extension-for-many-projects). The caller needs nothing but a phone (and, on a
 members-only line, a phone id and PIN they set up in the app). It is the same
 conversation as **Talk** in the chat (listen, think, speak, and a caller who talks
 over the answer cuts it off), run on the server and fed by your phone system.
 
+- [One extension for many projects](#one-extension-for-many-projects)
 - [What a line is](#what-a-line-is)
 - [Who may call, and the keypad](#who-may-call-and-the-keypad)
 - [What works today](#what-works-today)
@@ -58,6 +59,19 @@ shows it as the call's transcript. On a **verified** line the chat belongs to th
 caller, who finds it in their own chat list (see below), and the console shows only the
 call's row.
 
+## One extension for many projects
+
+After migration 041, attach a project and choose **Verified users only** on its **Phone** tab. In **Admin → Phone lines**, edit the saved line, select **Let verified callers choose a project by voice** and save. Use a general introduction and profile suitable for every caller. Check which providers handle recognition, speech and answers. Spoken queries go to the configured recognizer and the voice provider may receive project names.
+
+**Who can use it?** An active caller with phone sign-in, chat access, remaining budget and at least one direct project membership. They need no membership in the attached project. That project still controls the line's setup and must keep the line's service account as a reader. The service account gains no access to the caller's other projects. Switching to **Anyone** or detaching the project clears this option.
+
+1. Enter your phone ID and PIN as usual. After the pause, the assistant greets you and asks which project to use.
+2. Say a name or part of it, such as “Harbor”. The app searches your own memberships. It can suggest close spellings. To hear three options at a time, say “list projects”, then “next” or a spoken number such as “two”.
+3. Listen for the name. Say “yes” to confirm or “no” to start again. If names sound identical, give them distinct names before relying on voice selection.
+4. The assistant asks “How can I help?” Ask your question. To use another project, call again.
+
+The line uses its configured English recognizer, model, profile and voice. The server checks membership again on confirmation and before each question. The caller's chat starts after confirmation and records the chosen project. The name search and menu replies stay out of the chat. Hanging up before confirming leaves a call record without a chat.
+
 ## Who may call, and the keypad
 
 Each time a project is put on a line, whoever does it picks **Who may call**:
@@ -80,7 +94,7 @@ session in the browser to do it. With no PIN set, verified lines don't let them 
 
 1. The line plays its introduction. In **Admin → Phone lines**, choose **Use introduction only** and save. Check older custom welcomes for an early help question.
 2. The line asks for the six-digit phone ID and then the PIN. Finish each entry with `#`. Press `*` to clear the current entry. Keypad values stay out of speech, transcripts and model input.
-3. After verification, the line pauses for at least one second. The assistant then greets the caller and asks “How can I help?” For example, “Hello, Maya! How can I help?” The line uses the first name or the first word of the display name when suitable. If the name or personalized audio is unavailable, the fallback is “Hello! How can I help?”
+3. After verification, the line pauses for at least one second. On a fixed project line the assistant then greets the caller and asks “How can I help?” For example, “Hello, Maya! How can I help?” The line uses the first name or the first word of the display name when suitable. If the name or personalized audio is unavailable, the fallback is “Hello! How can I help?”
 4. The conversation proceeds under the verified member's access and budget. The assistant profile should leave this opening to the line.
 
 Test both a public and a verified line when changing a shared welcome. Public lines do not prompt for a phone ID or PIN. The browser's text queue, background web lookup and media tools are separate from phone calls.
@@ -90,7 +104,7 @@ Please try again." An unknown id, a wrong PIN, a locked id, a person who is no l
 member of the project, and a person who has used up their budget all sound identical, and
 cost the same time, so a stranger who guesses a right PIN learns nothing from the reply.
 If the PIN was right but something stopped the call (the account is switched off, can't
-use chat, isn't a member of the line's project, or its daily limit is spent), the **real
+use chat, has no eligible project, or its daily limit is spent), the **real
 reason goes to that person's notifications** (the bell in the header), once per call: "A
 call to <line name> couldn't start: <why>". It uses one of the call's three tries.
 
@@ -398,7 +412,7 @@ or ends a call.
 
 ## How a line finds its answers
 
-**Before the model answers a caller, the app searches the line's project with the
+**Before the model answers a caller, the app searches the selected or fixed project with the
 caller's words,** and hands what it finds to the model as the result of a document
 search made on its behalf. The search tool stays offered, so the model can still
 search again in its own words when that first search doesn't answer the question.

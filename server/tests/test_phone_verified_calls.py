@@ -912,3 +912,43 @@ async def test_a_stop_while_open_call_runs_sends_nothing_after_the_hang_up(pool,
     assert BUSY not in played(media)
     rows = [c["end_reason"] for c in await calls_of(pool, line.id)]
     assert rows == ([] if (access, ends) == ("anyone", "fails") else ["shutdown"])
+
+
+async def test_voice_project_choice(pool, real_call, line, outsider):
+    from server.tests import seed
+    from server.tests.test_phone_service import SaysInTurn
+
+    async with pool.connection() as conn:
+        await conn.execute("UPDATE phone_lines SET caller_projects = TRUE WHERE id = %s", (line.id,))
+        pid = await seed.make_project(conn, outsider.user_id, "Harbor Budget")
+        await seed.make_project(conn, outsider.user_id, "Roads")
+        options = await store.caller_projects(conn, line.id, outsider.user_id)
+        assert [name for _, name in options] == ["Harbor Budget", "Roads"]
+    real_call.ears = SaysInTurn(["Harbor", "Yes.", QUESTION])
+    media = Keyer(line.id, [(outsider.phone_id, outsider.pin)])
+    running = asyncio.create_task(service.PhoneService(CFG).handle(media))
+    try:
+        await until(lambda: 101 in media.heard())
+        assert "Which project" in real_call.voice.calls[0][1]
+        media.speak(START, END)
+        await until(lambda: 102 in media.heard())
+        assert "Harbor Budget" in real_call.voice.calls[1][1]
+        assert not real_call.router.calls
+        assert (await calls_of(pool, line.id))[0]["session_id"] is None
+        media.speak(START, END)
+        await until(lambda: 103 in media.heard())
+        assert real_call.voice.calls[2][1] == "How can I help?"
+        media.speak(START, END)
+        await until(lambda: 104 in media.heard())
+    finally:
+        media.caller_hangs_up()
+        await asyncio.wait_for(running, 5)
+    [call] = await calls_of(pool, line.id)
+    assert call["project_id"] == pid and call["turns"] == 1
+    assert await one(pool, "SELECT scope_project_id::text, user_id::text FROM chat_sessions WHERE id = %s",
+                     call["session_id"]) == (pid, outsider.user_id)
+    assert [text for role, text, _ in await messages_of(pool, call["session_id"]) if role == "user"] == [QUESTION]
+    async with pool.connection() as conn:
+        await conn.execute("DELETE FROM project_members WHERE project_id = %s AND user_id = %s",
+                           (pid, outsider.user_id))
+        assert not await store.project_allowed(conn, line.id, outsider.user_id, pid)

@@ -135,6 +135,7 @@ class LinePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Name | None = None
     enabled: StrictBool | None = None
+    callerProjects: StrictBool | None = None
     extension: Extension | None = None
     managers: Managers | None = None
     model: ModelId | None = None
@@ -148,13 +149,13 @@ class LinePatch(BaseModel):
     @model_validator(mode="after")
     def _required_stay_set(self):
         for field in ("name", "enabled", "model", "voice", "language", "greeting", "maxCallS", "maxCalls",
-                      "managers"):
+                      "managers", "callerProjects"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} can't be null")
         return self
 
 
-_STORE_FIELDS = {"name": "name", "enabled": "enabled", "extension": "extension", "model": "model_id",
+_STORE_FIELDS = {"callerProjects": "caller_projects", "name": "name", "enabled": "enabled", "extension": "extension", "model": "model_id",
                  "voice": "voice", "greeting": "greeting", "maxCallS": "max_call_s",
                  "maxCalls": "max_calls", "dailyTokens": "daily_tokens"}
 
@@ -351,7 +352,7 @@ async def line_views(conn, lines: list[Line]) -> list[dict]:
             "language": ln.language, "greeting": ln.greeting, "maxCallS": ln.max_call_s, "maxCalls": ln.max_calls,
             "dailyTokens": ln.daily_tokens, "callsToday": today, "lastCallAt": last,
             "transcripts": transcripts,                                    # what deleting the line takes with it
-            "extension": ln.extension, "access": ln.access,                # 'anyone' | 'verified'
+            "extension": ln.extension, "access": ln.access, "callerProjects": ln.caller_projects,                # 'anyone' | 'verified'
             "projectAccess": (ln.id in access) if ln.project_id else None,  # is the line's user still a member
             "attachedBy": attachers.get(ln.attached_by), "attachedAt": ln.attached_at,
             "managers": managers[ln.id],

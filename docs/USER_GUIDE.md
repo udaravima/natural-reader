@@ -268,7 +268,7 @@ jump to the first and last.
 | **Documents** | Limits on Docling conversion ([below](#documents-what-a-conversion-may-use)) |
 | **Chat** | The assistant's profile, the web search mode and whether the microphone is on ([below](#speaking-a-message)) |
 | **Defaults for users** | Defaults for speech and reading preferences, plus the shared thinking setting for typed chats |
-| **Phone lines** | Numbers people can ring to talk to an assistant that knows one project: the line's extension, model and managers ([below](#phone-lines-calls-answered-from-a-project)) |
+| **Phone lines** | Numbers people can ring to talk to an assistant that uses one project per call: the line's extension, model and managers ([below](#phone-lines-calls-answered-from-a-project)) |
 | **Usage** | Token use by model, by person and by day ([below](#usage-who-spent-tokens-on-which-model)) |
 | **Deployment** | The deployment timezone, and the server's own values read-only |
 
@@ -764,7 +764,7 @@ query.
 ### Phone lines: calls answered from a project
 
 A **phone line** lets someone ring a number and talk to an assistant that answers from
-one project's documents. Setup, the settings and troubleshooting for whoever runs the
+one project's documents per call. Admins can [enable spoken project choice](PHONE_LINES.md#one-extension-for-many-projects) on verified lines. Setup, the settings and troubleshooting for whoever runs the
 server are in [PHONE_LINES.md](PHONE_LINES.md). Four people each do a part, each in a
 different place:
 
@@ -879,10 +879,12 @@ Open Settings (the gear) and choose **Phone**. It shows **Your
 phone id** (six digits, kept as text so a leading zero stays) and lets you set, **Change PIN** or **Remove PIN**.
 A PIN is 4 to 8 digits, not one digit repeated and not a straight run like 1234; you type it twice. It
 needs your browser sign-in. On a members-only line you key the id and `#`, then the PIN and `#`; with no PIN set
-you can't get in. You also need chat access, to be a member of the line's project and to have budget left: if the
+you can't get in. You also need chat access, remaining budget and membership in the line's project or, on a line with voice selection, at least one project. If the
 PIN is right but one of these stops the call, the caller hears only "That didn't match", and the real reason
 appears under the bell (notifications): "A call to <line> couldn't start: …". Five wrong PINs on your id pause phone
 sign-in for 15 minutes, and the bell tells you.
+
+**Choosing by voice.** If asked which project to use, say a name or “list projects”. Say “next” to hear more, or say a number from the last group. Confirm the name with “yes” before asking your question. Say “no” to choose again. The line uses one project per call.
 
 **After a members-only call.** It appears in your chat list with a phone icon, titled "Phone call · <line name>".
 Open it to read it or to keep typing as in any chat; delete it like any chat. Removing a line or its call record

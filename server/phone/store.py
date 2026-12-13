@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # What update_line accepts. `language` is fixed to 'en' in phase 1.
 # The project, profile and access are not here: they change only through attach and detach, which check who may.
 _CHANGEABLE = frozenset({"name", "enabled", "model_id", "voice", "greeting", "max_call_s", "max_calls",
-                         "daily_tokens", "extension"})
+                         "daily_tokens", "extension", "caller_projects"})
 
 
 class LineTaken(Exception):
@@ -75,6 +75,7 @@ class Line:
     access: str = "anyone"        # who may call: 'anyone', or 'verified' (callers prove who they are)
     attached_by: str | None = None
     attached_at: datetime | None = None
+    caller_projects: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,7 +91,7 @@ class Clip:
 _LINE_SQL = (
     "SELECT l.id, l.name, l.enabled, l.profile_id, l.project_id, l.model_id, l.voice, l.language, l.greeting, "
     "l.max_call_s, l.max_calls, l.service_user_id, u.inference_daily_token_budget, "
-    "l.extension, l.access, l.attached_by, l.attached_at "
+    "l.extension, l.access, l.attached_by, l.attached_at, l.caller_projects "
     "FROM phone_lines l JOIN users u ON u.id = l.service_user_id")
 
 
@@ -100,13 +101,13 @@ def _str_or_none(value) -> str | None:
 
 def _line(row) -> Line:
     (lid, name, enabled, profile_id, project_id, model_id, voice, language, greeting, max_call_s, max_calls,
-     service_user_id, daily_tokens, extension, access, attached_by, attached_at) = row
+     service_user_id, daily_tokens, extension, access, attached_by, attached_at, caller_projects) = row
     return Line(id=str(lid), name=name, enabled=enabled, profile_id=_str_or_none(profile_id),
                 project_id=_str_or_none(project_id), model_id=model_id,
                 voice=LineVoice(voice["engine"], voice["voice"], voice.get("accent")),
                 language=language, greeting=greeting, max_call_s=max_call_s, max_calls=max_calls,
                 service_user_id=str(service_user_id), daily_tokens=daily_tokens, extension=extension,
-                access=access, attached_by=_str_or_none(attached_by), attached_at=attached_at)
+                access=access, attached_by=_str_or_none(attached_by), attached_at=attached_at, caller_projects=caller_projects)
 
 
 def _voice_json(voice: LineVoice) -> Jsonb:
@@ -225,6 +226,10 @@ async def update_line(conn, principal, line_id: str, **changes: Any) -> Line:
     try:
         async with conn.transaction():
             project_id, user_id = await _locked(conn, line_id)
+            if changes.get("caller_projects"):
+                line = await get_line(conn, line_id)
+                if line.access != "verified" or not project_id:
+                    raise ValueError("Project choice requires a verified line with an attached project.")
             if changes.get("enabled") and project_id is None:
                 raise ValueError("a line without a project can't be switched on")
             sets, params = [], []
@@ -265,9 +270,10 @@ async def attach(conn, principal, line_id: str, *, project_id: str, profile_id: 
             raise LineTaken(f"phone line {line_id} is on another project")
         await conn.execute(
             "UPDATE phone_lines SET project_id = %s, profile_id = %s, access = %s, updated_at = now(), "
+            "caller_projects = caller_projects AND %s = 'verified' AND project_id IS NOT NULL, "
             "attached_by = CASE WHEN project_id IS NULL THEN %s ELSE attached_by END, "
             "attached_at = CASE WHEN project_id IS NULL THEN now() ELSE attached_at END WHERE id = %s",
-            (project_id, profile_id, access, principal.user_id, line_id))
+            (project_id, profile_id, access, access, principal.user_id, line_id))
         await put_member(conn, principal, project_id, user_id, "reader", show_email=False, line=True)
     logger.info("phone line %s attached to project %s by %s", line_id, project_id, principal.user_id)
     return await get_line(conn, line_id)
@@ -282,7 +288,7 @@ async def detach(conn, principal, line_id: str) -> Line:
         await _drop_memberships(conn, principal, user_id, keep_project=None)
         await conn.execute(
             "UPDATE phone_lines SET project_id = NULL, profile_id = NULL, attached_by = NULL, attached_at = NULL, "
-            "access = 'anyone', enabled = FALSE, updated_at = now() WHERE id = %s", (line_id,))
+            "access = 'anyone', caller_projects = FALSE, enabled = FALSE, updated_at = now() WHERE id = %s", (line_id,))
     logger.info("phone line %s detached by %s", line_id, principal.user_id)
     return await get_line(conn, line_id)
 
@@ -388,13 +394,33 @@ async def clips_stamp(conn, line_id: str) -> datetime | None:
     return (await cur.fetchone())[0]
 
 
+async def project_allowed(conn, line_id: str, user_id: str, project_id: str) -> bool:
+    cur = await conn.execute(
+        "SELECT 1 FROM phone_lines l JOIN project_members m ON m.project_id = %s AND m.user_id = %s "
+        "JOIN users u ON u.id = m.user_id WHERE l.id = %s AND l.enabled AND l.caller_projects "
+        "AND l.access = 'verified' AND u.status = 'active' AND 'chat' = ANY(u.capabilities) FOR SHARE OF l, m",
+        (project_id, user_id, line_id))
+    return await cur.fetchone() is not None
+
+
+async def caller_projects(conn, line_id: str, user_id: str) -> list[tuple[str, str]]:
+    """Direct memberships only, including for administrators."""
+    cur = await conn.execute(
+        "SELECT p.id, p.name FROM projects p JOIN project_members m ON m.project_id = p.id "
+        "JOIN users u ON u.id = m.user_id JOIN phone_lines l ON l.id = %s "
+        "WHERE m.user_id = %s AND u.status = 'active' AND 'chat' = ANY(u.capabilities) "
+        "AND l.enabled AND l.caller_projects AND l.access = 'verified' "
+        "ORDER BY lower(p.name), p.id", (line_id, user_id))
+    return [(str(pid), name) for pid, name in await cur.fetchall()]
+
+
 async def start_call(conn, line: Line) -> str:
-    """A call to a members-only line, as its keypad phase starts: the row alone, on the line's project, with no chat
-    and no caller yet. It is in progress from now (the console's view, the delete-line guard), and a refused call
+    """A call to a members-only line, as its keypad phase starts: the row alone, with no chat
+    and no caller yet. Voice selection leaves the project empty until confirmation. It is in progress from now (the console's view, the delete-line guard), and a refused call
     gets its real length. `open_call(call_id=...)` attaches the chat after a match. Returns the call id."""
     async with conn.transaction():
         cur = await conn.execute("INSERT INTO phone_calls (line_id, project_id) VALUES (%s, %s) RETURNING id",
-                                 (line.id, line.project_id))
+                                 (line.id, None if line.caller_projects else line.project_id))
         call_id = str((await cur.fetchone())[0])
     logger.info("phone call %s started on line %s", call_id, line.id)
     return call_id
@@ -409,12 +435,17 @@ async def open_call(conn, line: Line, *, session_id: str, now_ms: int, call_id: 
     With no `caller_user_id` (an "anyone" line) the chat is the line's user's, titled with the local time, and the
     row is written here. With one (a verified caller) the chat is the caller's own, titled `Phone call · <line>`,
     which stays readable after the line is gone (spec 5.8). `call_id` is the row `start_call` wrote: it gets the
-    chat and the caller, and keeps the project it was started on (written once). LookupError when that row is gone,
+    chat and caller, and the confirmed project on a choice line. LookupError when that row is gone,
     and nothing is written. ValueError, before any write, for a `call_id` with no `caller_user_id`: a verified call
     is never given to the line's own user."""
     if call_id is not None and caller_user_id is None:
         raise ValueError("a verified call's chat needs its caller")
     async with conn.transaction():
+        if line.caller_projects:
+            if not caller_user_id or not call_id or line.access != "verified":
+                raise ValueError("Project choice needs a verified caller")
+            if not await project_allowed(conn, line.id, caller_user_id, line.project_id):
+                raise ValueError("Project unavailable")
         if caller_user_id is None:
             zone = await deployment_zone(conn, os.environ)
             title = "Call " + datetime.fromtimestamp(now_ms / 1000, zone).strftime("%Y-%m-%d %H:%M")
@@ -435,6 +466,11 @@ async def open_call(conn, line: Line, *, session_id: str, now_ms: int, call_id: 
             cur = await conn.execute(
                 "INSERT INTO phone_calls (line_id, session_id, project_id, caller_user_id) VALUES (%s, %s, %s, %s) "
                 "RETURNING id", (line.id, session_id, line.project_id, caller_user_id))
+        elif line.caller_projects:
+            cur = await conn.execute(
+                "UPDATE phone_calls SET session_id = %s, caller_user_id = %s, project_id = %s "
+                "WHERE id = %s AND line_id = %s AND session_id IS NULL AND ended_at IS NULL RETURNING id",
+                (session_id, caller_user_id, line.project_id, call_id, line.id))
         else:
             cur = await conn.execute(
                 "UPDATE phone_calls SET session_id = %s, caller_user_id = %s WHERE id = %s RETURNING id",

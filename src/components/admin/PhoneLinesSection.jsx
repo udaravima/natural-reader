@@ -56,7 +56,7 @@ function formOf(line) {
     name: line.name, extension: line.extension ?? '', managers: line.managers, model: line.model,
     engine: line.voice.engine, voice: line.voice.voice, accent: line.voice.accent ?? '',
     greeting: line.greeting, greetingTouched: true, maxCallMin: minutesText(line.maxCallS),
-    maxCalls: String(line.maxCalls),
+    maxCalls: String(line.maxCalls), callerProjects: !!line.callerProjects,
     dailyTokens: line.dailyTokens == null ? '' : String(line.dailyTokens), enabled: line.enabled,
   };
 }
@@ -79,6 +79,7 @@ function patchBody(f, line) {
   const next = createBody(f);
   const was = createBody(formOf(line));
   const out = {};
+  if (line.access === 'verified' && f.callerProjects !== !!line.callerProjects) out.callerProjects = f.callerProjects;
   for (const key of ['name', 'enabled', 'extension', 'model', 'greeting', 'maxCallS', 'maxCalls', 'dailyTokens']) {
     if (next[key] !== was[key]) out[key] = next[key];
   }
@@ -431,6 +432,19 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
       </Field>
       <Field theme={theme} label="Project">
         <AttachmentLine theme={theme} line={saved ?? { project: null }} />
+        {saved?.access === 'verified' && saved.project && (
+          <div className="mt-2 space-y-1">
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={form.callerProjects} disabled={busy}
+                onChange={(e) => set({ callerProjects: e.target.checked })} />
+              Let verified callers choose a project by voice
+            </label>
+            <p className={`text-[11px] ${theme.textSecondary}`}>
+              Anyone with phone sign-in and chat access can use their own project memberships on this extension.
+              They need not belong to the attached project. This line’s profile, model and voice apply to all choices.
+            </p>
+          </div>
+        )}
         {saved?.projectAccess === false && (
           <p className="flex flex-wrap items-center gap-2 text-[10px] text-amber-500">
             No access to {saved.project?.name}
@@ -459,8 +473,10 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
         </div>
       </Field>
       <Field theme={theme} label="Welcome message">
-        <p className="text-xs">For verified calls, introduce the line here. Clara asks for the phone ID and PIN,
-          then greets the caller by first name when available and asks “How can I help?”</p>
+        <p className="text-xs">For verified calls, introduce the line here. The assistant asks for the phone ID and PIN,
+          then greets the caller by first name when available. {form.callerProjects
+            ? 'It confirms the project before asking “How can I help?”'
+            : 'It then asks “How can I help?”'}</p>
         {form.greeting.trim().endsWith(' How can I help?') && (
           <button type="button" className="min-h-11 md:min-h-0 text-xs underline"
             onClick={() => set({ greeting: form.greeting.trim().slice(0, -' How can I help?'.length), greetingTouched: true })}>

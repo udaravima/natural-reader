@@ -153,6 +153,8 @@ class CallDeps:
     cfg: PhoneConfig
     # (settings, cfg.max_utterance_s). R9.1: tests may script the VAD's events
     hearing: Callable[[dict, float | None], Hearing] = Hearing
+    choose_project: Callable[[str], Awaitable[tuple[Line | None, str]]] | None = None
+    project_allowed: Callable[[str], Awaitable[bool]] | None = None
 
 
 @dataclass(frozen=True)
@@ -285,6 +287,10 @@ class CallSession:
         self._clips = clips
         self._session_id = session_id
         self._deps = deps
+        self._choosing = line.caller_projects
+        if self._choosing and (not user_id or line.access != "verified" or not deps.choose_project
+                               or not deps.project_allowed):
+            raise ValueError("Missing verified project selection")
         self._user_id = user_id or line.service_user_id
         self._opening = opening or ("greeting", line.greeting)
         self._started_at = started_at
@@ -623,6 +629,20 @@ class CallSession:
 
     async def _produce(self, turn: _Turn) -> None:
         """Claim, read the model's events, voice the sentences; returns when the last sentence is in the pacer."""
+        if self._choosing:
+            # Reuse the call's normal recognition, echo checks and barge-in. No model or chat claim yet.
+            selected, prompt = await self._deps.choose_project(turn.text)
+            if selected:
+                self._line = selected
+                self._choosing = False
+            prompts = asyncio.Queue()
+            prompts.put_nowait(Piece(prompt, len(prompt)))
+            prompts.put_nowait(None)
+            await self._voice(turn, prompts)
+            return
+        if self._line.caller_projects and not await self._deps.project_allowed(self._line.project_id):
+            self._end("error", "closed", cut=True)
+            return
         req = turn_request(self._line, self._session_id, self._deps.cfg, turn.text, user_id=self._user_id)
         pieces: asyncio.Queue[Piece | None] = asyncio.Queue()
         voice = asyncio.create_task(self._voice(turn, pieces))

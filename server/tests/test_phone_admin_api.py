@@ -232,7 +232,7 @@ async def test_create_line_renders_clips_and_shows_snippet(admin_client, db_conn
         "id": lid, "name": "Front desk", "enabled": False, "profile": None, "project": None,
         "model": "ollama:m1", "voice": KOKORO, "language": "en", "greeting": GREETING, "maxCallS": 600,
         "maxCalls": 2, "dailyTokens": 5000, "callsToday": 0, "lastCallAt": None, "transcripts": 0,
-        "extension": None, "access": "anyone", "projectAccess": None, "attachedBy": None, "attachedAt": None,
+        "extension": None, "access": "anyone", "callerProjects": False, "projectAccess": None, "attachedBy": None, "attachedAt": None,
         "managers": [], "closedReason": "off",
         "snippet": "exten => 810,1,Answer()\n"
                    f" same => n,AudioSocket({lid},192.0.2.10:9092)\n"
@@ -1027,3 +1027,12 @@ async def test_on_the_real_pool_saves_commit_and_hold_no_connection(pool_of_one,
             assert [ln.name for ln in await store.list_lines(conn)] == ["Real desk"]
         assert (await c.delete(f"/v1/admin/phone/lines/{lid}")).json() == {"transcripts": 0}
         assert (await c.get(f"/v1/admin/phone/lines/{lid}")).status_code == 404
+
+
+async def test_project_menu_requires_verified_line(admin_client, db_conn, world, line):
+    path = f"/v1/admin/phone/lines/{line['id']}"
+    assert (await admin_client.patch(path, json={"callerProjects": True})).status_code == 422
+    await _attach(db_conn, world, line["id"], access="verified")
+    assert (await admin_client.patch(path, json={"callerProjects": True})).json()["callerProjects"]
+    await _attach(db_conn, world, line["id"], access="anyone")
+    assert not (await admin_client.get(path)).json()["callerProjects"]

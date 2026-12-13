@@ -66,6 +66,7 @@ function mount({ lines = [line()], calls = [call()], status = { listening: true,
       const at = state.lines.findIndex((l) => l.id === id);
       state.lines[at] = { ...state.lines[at], ...(body.name && { name: body.name }), ...('enabled' in body && { enabled: body.enabled }),
         ...(body.greeting && { greeting: body.greeting }), ...(body.voice && { voice: { accent: null, ...body.voice } }),
+        ...('callerProjects' in body && { callerProjects: body.callerProjects }),
         ...('extension' in body && { extension: body.extension }),
         ...(body.managers && { managers: body.managers.map((id) => ({ id, name: id === ANA ? 'Ana Perera' : 'Ben Silva' })) }) };
       return json(200, state.lines[at]);
@@ -312,6 +313,20 @@ describe('PhoneLinesSection', () => {
     expect(await screen.findByText('Product docs · Anyone may call · answers as Default profile')).toBeTruthy();
     expect(screen.getByText('Anyone who calls this line hears answers drawn from this project.')).toBeTruthy();
     expect(screen.queryByLabelText('Knows')).toBeNull();
+  });
+
+  it('lets an admin enable voice project selection only for verified lines', async () => {
+    const { state } = mount({ lines: [line({ access: 'verified' })] });
+    await editFirst();
+    const option = await screen.findByLabelText('Let verified callers choose a project by voice');
+    expect(option.checked).toBe(false);
+    fireEvent.click(option);
+    fireEvent.click(screen.getByRole('button', { name: 'Save line' }));
+    await waitFor(() => expect(state.sent.at(-1)?.body).toEqual({ callerProjects: true }));
+    cleanup();
+    mount();
+    await editFirst();
+    expect(screen.queryByLabelText('Let verified callers choose a project by voice')).toBeNull();
   });
 
   it('names the extension clash', async () => {
