@@ -334,7 +334,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             web_run = await app_web_search(tool_ctx, web_query)
             timings.web_search_s = time.monotonic() - t0
             timings.web_search_failed = not web_run.ok
-            state.tool_calls.append(web_run.summary)
+            state.tool_calls.append(dict(web_run.summary, offset=0, thinkingOffset=0))
             yield tool_result(web_run)
             app_exchange = app_web_exchange(web_run)
         elif web_query:
@@ -562,10 +562,13 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 run = await turn_tools.run(call, tools_now)
                 timings.tool(call.name, tools_now, time.monotonic() - t0, run.ok)
                 runs.append(run)
+                # Match JS string slicing in the live reducer, including non-BMP characters.
+                offset = len(state.content.encode("utf-16-le")) // 2
+                thinking_offset = len(state.thinking.encode("utf-16-le")) // 2
                 media = run.summary["result_summary"].get("media")
                 if media:
-                    media["offset"] = len(state.content.encode("utf-16-le")) // 2
-                state.tool_calls.append(run.summary)
+                    media["offset"] = offset
+                state.tool_calls.append(dict(run.summary, offset=offset, thinkingOffset=thinking_offset))
                 yield tool_result(run)
                 first_offer = offer is None and (offer := web_offer(runs)) is not None
                 if first_offer and not text.strip():

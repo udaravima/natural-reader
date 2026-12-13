@@ -19,7 +19,7 @@ describe('applyEvent over the backend contract fixtures', () => {
     it('tool_round: a settled tool call and the answer', () => {
         const m = reduce(loadFixture('tool_round'));
         expect(m.toolCalls).toEqual([{
-            id: 'c1', name: 'web_search', arguments: { query: 'news' },
+            id: 'c1', name: 'web_search', offset: 14, thinkingOffset: 0, arguments: { query: 'news' },
             result_summary: { ok: true, chunk_count: null, query: 'news', summary_text: 'Web search for "news" returned 1 result(s).' },
         }]);
         expect(m.toolStatus).toBeUndefined();
