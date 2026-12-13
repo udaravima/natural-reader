@@ -6,8 +6,8 @@ answer (what the documents say and don't, and general knowledge, labelled): the 
 that step, and the card (`data-web-offer`) follows the answer's text. Otherwise the model takes no further step.
 
 The yes: the next turn carries `context.web = {query}`. The app runs that search itself before the model's first
-step, and the model finds the result as a tool exchange already in the prompt, call id `app-web-1`, the way it
-finds the document prefetch (context.py). The query is the user's: they typed it, or read it on the offer card
+step. Interactive text chat may do independent work while the result is pending. The final answer gets the
+result as a tool exchange, call id `app-web-1`, after document prefetch (context.py). The query is the user's: they typed it, or read it on the offer card
 and approved it. So it skips the guard that keeps document text off the web, which applies to queries the
 model writes. Its results are numbered into the turn's web results like any search, so read_web_pages can read
 them.
@@ -28,9 +28,9 @@ import re
 import unicodedata
 from typing import Any
 
-from ..llm.types import Message, ToolCall
+from ..llm.types import ToolCall
 from ..services import web_search as web_search_service
-from .tools import ToolContext, ToolRun, result_text, run_tool
+from .tools import ToolContext, ToolRun, run_tool
 from .tools import web_search as web_search_tool
 
 APP_WEB_CALL_ID = "app-web-1"
@@ -106,12 +106,6 @@ async def app_web_search(ctx: ToolContext, query: str) -> ToolRun:
     # copy shares ctx.web_results, so the numbering lands in the turn's own.
     unguarded = dataclasses.replace(ctx, seen_text=[])
     return await run_tool(call, unguarded, [web_search_tool.TOOL])
-
-
-def app_web_exchange(run: ToolRun) -> tuple[Message, Message]:
-    """The search as the model finds it: its own call, then the result."""
-    return (Message("assistant", "", tool_calls=(ToolCall(run.call_id, run.name, run.arguments),)),
-            Message("tool", result_text(run.result), tool_call_id=run.call_id, name=run.name))
 
 
 def web_offer(runs: list[ToolRun]) -> dict[str, Any] | None:

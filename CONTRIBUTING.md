@@ -1,7 +1,7 @@
 # Contributing to Natural Reader
 
 Thanks for your interest in contributing! Natural Reader is a local-first
-document reader with integrated Kokoro TTS, an Ollama-backed chat/RAG layer, and
+document reader with Kokoro TTS, multi-provider chat and document search, and
 a Chrome read-aloud extension. This guide covers how to get set up, the quality
 bar, and how to propose changes.
 
@@ -35,7 +35,7 @@ For a project permissions change, test the same action as an owner, contributor 
 - **Node.js** `^22.22.2` or `^24.15` (what `jsdom` 30 needs to run the tests) and **npm**
 - **Python** `3.12` or `3.13`, for the bare-metal backend and the test suite (the backend container needs none; 3.14 is untested)
 - **Docker or Podman** (for Postgres + SearXNG)
-- **Ollama** running locally, for the chat / embedding / web-search features
+- **Ollama** for local embeddings or local chat. Other configured chat providers also work. Web search uses SearXNG. Mocked tests need neither service.
 
 ## Getting set up
 
@@ -75,10 +75,9 @@ npm run test:run
 
 # Backend (pytest). The test harness is its own list, which the image never installs:
 .venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt
-# It needs a scratch Postgres with pgvector: without these two
-# variables it would use the app's own Postgres on 5433, and refuses to. See docs/TESTING.md.
-export TEST_ADMIN_DATABASE_URL=postgresql://natural_reader:<scratch-password>@127.0.0.1:5434/postgres
-export TEST_DATABASE_URL=postgresql://natural_reader:<scratch-password>@127.0.0.1:5434/natural_reader_test
+# First follow the scratch Postgres setup in docs/TESTING.md in this shell.
+: "${TEST_ADMIN_DATABASE_URL:?Set the scratch maintenance URL}"
+: "${TEST_DATABASE_URL:?Set the scratch test URL}"
 .venv/bin/python -m pytest server/tests
 
 # Lint the frontend
@@ -90,13 +89,24 @@ The backend logs to `logs/server.log` (rotating) and the console when running;
 
 ## Branching & pull requests
 
-- The default branch is **`master`**. Fork the repo, branch from `master`
-  (e.g. `feat/short-description`), and open your PR against `master`. The
-  maintainer integrates ongoing work via the `development` branch.
+- The default branch is **`master`**. For work that builds on unreleased changes, branch from `development` and target `development` in your PR. Check the base in GitHub before submitting.
 - Keep PRs focused — one logical change per PR is much easier to review.
 - Make sure `npm run test:run`, the backend tests above, and `npm run lint` are
   green before requesting review.
 - Update `CHANGELOG.md` under the `[Unreleased]` heading for any user-facing change.
+
+## Updating guides and preparing a release
+
+- Update the [guide for the affected audience](docs/README.md), including the default, how to enable the feature and any privacy or cost implications. Keep dated plans and evaluation fixtures stable.
+- For a chat tool, test every relevant profile mode and the denied path. Include a slow or failed tool and check the saved conversation after reload. See [chat release checks](docs/TESTING.md#chat-release-checks).
+- Compare the release commit with the previous tag. Move only included changes from Unreleased, check migration and restore instructions and verify package and lockfile versions. Keep the extension version independent unless its code changed.
+- For an additive change, prefer a minor release. For an incompatible API, extension, authentication, configuration or storage change, document the migration, transition period and rollback plan before choosing a major version.
+
+### What would justify v3?
+
+[Version 2.0](docs/Release_notes/RELEASE_NOTES_v2.0.0.md) changed the authentication contract for existing clients. A comparable v3 milestone could be a persistent task service for text, web research and media. A person could queue a task on one device, answer a clarification from another and resume after a worker restart without duplicating paid work.
+
+Those features can ship incrementally in 2.x if older clients and deployments keep working. A good reason to choose v3 would be retiring the existing turn API or requiring operators to migrate to a new job store. Publish the compatibility window, test the migration against existing conversations and give operators a way back before retiring the old path. This is a proposal.
 
 ## Commit messages
 

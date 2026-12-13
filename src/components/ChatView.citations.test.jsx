@@ -403,3 +403,19 @@ describe('ChatView — inline tool activity', () => {
         expect(screen.queryByText('Searching the web…')).toBeNull();
     });
 });
+
+it('keeps a web lookup visible during an independent step and settles only its own line', () => {
+    const current = (result_summary) => <ChatView {...baseProps({ isStreaming: true, messages: [q, reply('Background.', {
+        status: 'streaming', toolCalls: [
+            { name: 'web_search', offset: 0, thinkingOffset: 0, result_summary },
+            { name: 'current_time', offset: 11, thinkingOffset: 0, result_summary: { ok: true } },
+        ],
+    })] })} />;
+    const { rerender } = render(current(null));
+    fireEvent.click(screen.getByRole('button', { name: /Web search.*Running in background/ }));
+    expect(screen.getByText('Background.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Time check.*Done/ })).toBeInTheDocument();
+    rerender(current({ error: 'Timeout' }));
+    expect(screen.getByRole('button', { name: /Web search.*Failed/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /Time check.*Done/ })).toBeInTheDocument();
+});
