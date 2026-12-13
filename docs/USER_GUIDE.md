@@ -1111,13 +1111,16 @@ provider directly, and there's no per-device setup to do.
 
 **What happens when you send a message:** the server checks your document (if
 one's open) for relevant passages before the model even runs, then streams the
-reply back token by token, saving it as it goes. If you click **Stop**, close
-the tab, or lose your connection partway through, the partial reply is kept
-and marked **Stopped** rather than lost. If you open a chat whose reply is
-still being written somewhere else (another tab or device), you'll see
-**Still generating…** until it settles. Only one reply can be in flight per
-chat at a time — sending again while one is still streaming is blocked until
-it finishes or you stop it.
+reply back token by token, saving it as it goes. Once a text reply starts, you can switch
+chats, close the tab or lose your connection. The server keeps working and usage
+still counts. Reopen the chat to see saved progress under **Still generating…**.
+Only one reply can run in a chat at a time. **Stop** ends generation and keeps
+the partial reply. Live Talk sessions still end when you leave.
+
+If the latest reply fails, stops or reaches a limit, **Try again** replaces it
+using the original message and files with your current model and chat settings.
+For a partial answer, **Continue** keeps the text and sends a follow-up asking
+the model to pick up where it left off. Either action starts a new model request.
 
 **Who the assistant is.** A chip beside the message box says who answers,
 for example **Talking to: The Librarian**. It is there in the chat, in the chat

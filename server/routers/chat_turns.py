@@ -138,6 +138,8 @@ class HeardIn(BaseModel):
 class TurnIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: MessageIn
+    background: bool = False
+    retry_of: str | None = Field(default=None, min_length=1, max_length=100)
     model: str = Field(min_length=1, max_length=300)
     settings: SettingsIn = Field(default_factory=SettingsIn)
     context: ContextIn = Field(default_factory=ContextIn)
@@ -347,6 +349,88 @@ class _EagerCloseStreamingResponse(StreamingResponse):
                 await self._abandon()
 
 
+# Browser text turns outlive the streaming HTTP response. Talk and older
+# clients retain disconnect-to-cancel semantics. The database remains the
+# source of truth for a reopened chat, including on another worker.
+_WRITERS: dict[str, asyncio.Task] = {}
+
+
+async def stop_background_replies() -> None:
+    """Give detached turns a chance to persist partial answers before shutdown."""
+    tasks = list(_WRITERS.values())
+    for task in tasks:
+        if not task.cancelling():
+            task.cancel()
+    if tasks:
+        _, pending = await asyncio.wait(tasks, timeout=5)
+        if pending:
+            logger.warning("%d background replies still stopping at shutdown", len(pending))
+
+
+class _BackgroundReply(StreamingResponse):
+    def __init__(self, events, claim: store.TurnClaim, **kwargs):
+        self.frames: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=256)
+        self.attached = True
+        super().__init__(self._read(), **kwargs)
+        self.headers["X-Chat-Turn"] = claim.turn_id
+        task = asyncio.create_task(self._write(events, claim))
+        _WRITERS[claim.turn_id] = task
+        task.add_done_callback(lambda _: _WRITERS.pop(claim.turn_id, None))
+
+    def _publish(self, frame: bytes | None):
+        if not self.attached:
+            return
+        if self.frames.full():
+            # A stalled connection falls back to polling the saved reply.
+            self.attached = False
+            self.frames.get_nowait()
+            frame = None
+        self.frames.put_nowait(frame)
+
+    async def _write(self, events, claim):
+        writer = asyncio.current_task()
+
+        async def watch_stop():
+            while True:
+                await asyncio.sleep(store.FLUSH_EVERY_S)
+                try:
+                    if await store.stop_requested(claim) and not writer.cancelling():
+                        writer.cancel()
+                        return
+                except Exception:
+                    logger.warning("Could not check stop request for %s", claim.turn_id, exc_info=True)
+
+        watch = asyncio.create_task(watch_stop())
+        try:
+            async for frame in _sse(events):
+                self._publish(frame)
+        finally:
+            watch.cancel()
+            self._publish(None)
+            await asyncio.gather(watch, return_exceptions=True)
+
+    async def _read(self):
+        while (frame := await self.frames.get()) is not None:
+            yield frame
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.attached = False
+
+
+@router.post("/{session_id}/turns/{turn_id}/stop")
+async def stop_turn(session_id: SessionId, turn_id: str,
+                    principal: Principal = Depends(require_capability("chat"))):
+    if not await store.request_stop(session_id, principal.user_id, turn_id):
+        raise refusal(404, "not_found", NOT_FOUND)
+    task = _WRITERS.get(turn_id)
+    if task and not task.cancelling():
+        task.cancel()
+    return {"stopping": True}
+
+
 @router.post("/{session_id}/turns")
 async def post_turn(session_id: SessionId, request: Request,
                     principal: Principal = Depends(require_capability("chat"))):
@@ -375,9 +459,19 @@ async def post_turn(session_id: SessionId, request: Request,
     info = await store.session_info(session_id)
     if info is not None and info.owner_id != principal.user_id:
         raise refusal(404, "not_found", NOT_FOUND)
-    attachments = _decode(body.message.attachments)
+    retry_user = None
+    if body.retry_of:
+        prior = await store.retry_input(session_id, principal.user_id, body.retry_of)
+        if prior is None:
+            raise refusal(409, "retry_unavailable", "This reply has changed. Reopen the chat to see the latest reply.")
+        retry_user, text, attachments, original_model = prior
+        if any(a.real_values for a in attachments) and original_model != llm.canonical_id(body.model):
+            raise refusal(422, "invalid_request", "Choose the original model to retry with unmasked values.")
+    else:
+        text = body.message.content
+        attachments = _decode(body.message.attachments)
     pins = info.pins if info is not None else (body.session.pins if body.session else [])
-    if not body.message.content.strip() and not attachments and not pins:
+    if not text.strip() and not attachments and not pins:
         raise refusal(422, "empty_message", "Type a message or attach something first.")
     # The environment's list, the console's narrowing of it, then the provider's own list: the checks a phone call
     # and a line's save make too (model_settings.model_refusal, R10.10).
@@ -405,16 +499,19 @@ async def post_turn(session_id: SessionId, request: Request,
     try:
         claim = await store.begin_turn(
             session_id=session_id, user_id=principal.user_id, model_id=model_id,
-            text=body.message.content, attachments=attachments,
+            text=text, attachments=attachments,
+            retry_of=body.retry_of, retry_user=retry_user,
             heard=store.Heard(body.heard.message_id, body.heard.chars) if body.heard else None,
             new_session_pins=body.session.pins if body.session else None, scope_project_id=requested)
+    except store.RetryUnavailable:
+        raise refusal(409, "retry_unavailable", "This reply has changed. Reopen the chat to see the latest reply.")
     except store.NotOwner:
         raise refusal(404, "not_found", NOT_FOUND)
     except store.TurnInProgress:
         raise refusal(409, "turn_in_progress", "A reply is still being written in this chat.")
 
     req = TurnRequest(
-        user_id=principal.user_id, session_id=session_id, model_id=model_id, text=body.message.content,
+        user_id=principal.user_id, session_id=session_id, model_id=model_id, text=text,
         attachments=tuple(Attachment(a.kind, a.mime, base64.b64encode(a.data).decode("ascii"), a.name)
                           for a in attachments),
         real_values=any(a.real_values for a in attachments),
@@ -426,6 +523,8 @@ async def post_turn(session_id: SessionId, request: Request,
         if body.context.diagram_fix else None,
         profile_id=body.context.profile_id)
     events = run_turn(req, claim, router=llm, cfg=cfg, deployment_budget=budget)
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    if body.background and not body.context.spoken:
+        return _BackgroundReply(events, claim, media_type="text/event-stream", headers=headers)
     return _EagerCloseStreamingResponse(_sse(events), turn=events, abandon=lambda: abandon_turn(req, claim),
-                                        media_type="text/event-stream",
-                                        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+                                        media_type="text/event-stream", headers=headers)

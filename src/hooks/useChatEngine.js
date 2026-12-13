@@ -3,7 +3,7 @@ import { markdownToSpeech } from '../utils/markdownToSpeech';
 import { apiFetch } from '../utils/apiFetch';
 import { makeSessionStore } from '../lib/sessionStore';
 import { MODELS_PATH, budgetDetail, formatResetAt } from '../lib/chatTransport';
-import { postTurn, readEvents } from '../lib/chatStream';
+import { postTurn, readEvents, stopTurn } from '../lib/chatStream';
 import { applyEvent } from '../lib/chatEvents';
 import { describeRefusal, refusalMessage, PROJECT_NOT_FOUND } from '../lib/apiErrors';
 import { addPin as addPinReducer, removePin as removePinReducer, MAX_PINS } from './pins';
@@ -342,7 +342,7 @@ export function useChatEngine({
     const switchToSession = useCallback(async (id) => {
         if (!id) return;
         // Cancel anything in flight before swapping content.
-        if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
+        if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; sendingRef.current = false; }
         chatPlayingRef.current = false;
         playbackGeneration.current++;
         drainQueueAndRevoke();
@@ -374,7 +374,7 @@ export function useChatEngine({
 
     // Reset the chat view without deleting any saved sessions.
     const newSession = useCallback(() => {
-        if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
+        if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; sendingRef.current = false; }
         chatPlayingRef.current = false;
         playbackGeneration.current++;
         drainQueueAndRevoke();
@@ -503,17 +503,28 @@ export function useChatEngine({
         });
     }, [stopSpeaking, makeQueueItem, ensurePlaybackRunning]);
 
+    const requestStop = useCallback(async (sessionId, messageId) => {
+        try {
+            const res = await stopTurn(apiHost, apiPort, sessionId, messageId);
+            if (!res.ok && res.status !== 404) throw new Error();
+        } catch {
+            showToast?.('Could not confirm Stop. Reopen the chat to check the reply.', 5000);
+        }
+    }, [apiHost, apiPort, showToast]);
+
     const stopStream = useCallback(() => {
         if (abortRef.current) {
-            abortRef.current.abort();
-            abortRef.current = null;
+            abortRef.current.abort('stop');
+        } else {
+            const last = messagesRef.current.at(-1);
+            if (last?.status === 'streaming') requestStop(activeSessionIdRef.current, last.id);
         }
         // Hard stop: silence current audio, drop any queued sentences, reset playback state.
         // The user wants silence, not a partial sentence finishing.
         stopSpeaking();
         sentenceBufferRef.current = '';
         setIsStreaming(false);
-    }, [stopSpeaking]);
+    }, [stopSpeaking, requestStop]);
 
     // "Clear" in the sidebar starts a fresh blank session view. The active
     // session (if any) is preserved on disk and accessible via the sessions list.
@@ -530,10 +541,18 @@ export function useChatEngine({
     // the server shows the model the broken diagram; the visible text stays short.
     // `options.heard = {messageId, chars}` cuts an earlier reply to what was played.
     const sendMessage = useCallback(async (userText, attachments = [], options = {}) => {
+        const retryId = options?.retryOf;
+        const original = retryId ? messagesRef.current.slice(-2) : null;
+        if (retryId && (original[1]?.id !== retryId || original[0]?.role !== 'user')) return { sent: false };
+        const savedRetry = retryId && !retryId.startsWith('a-local-');
+        if (retryId && !savedRetry && original[0].model !== selectedModel && attachments.some((a) => a.sendReal)) {
+            showToast?.('Choose the original model to retry with unmasked values.', 5000);
+            return { sent: false };
+        }
         const trimmed = (userText || '').trim();
         const webQuery = typeof options?.web?.query === 'string' ? options.web.query.trim() : '';
         const cleanAttachments = (attachments || []).filter((a) => a && a.kind);
-        if (!trimmed && cleanAttachments.length === 0 && pinsRef.current.length === 0) return { sent: false };
+        if (!savedRetry && !trimmed && cleanAttachments.length === 0 && pinsRef.current.length === 0) return { sent: false };
         if (sendingRef.current) return { sent: false };
         const giveBack = { sent: false, refused: true, text: userText, attachments };
         if (!selectedModel) {
@@ -589,11 +608,19 @@ export function useChatEngine({
         }
 
         const now = Date.now();
-        let userId = `u-local-${now}`;
+        let userId = savedRetry ? original[0].id : `u-local-${now}`;
         let assistantId = `a-local-${now}`;
+        let acceptedId;
+        const acceptReply = (id) => {
+            if (!id || id === assistantId) return;
+            const previousId = assistantId;
+            acceptedId = assistantId = id;
+            setMessages((prev) => prev.map((m) => m.id === previousId ? { ...m, id } : m));
+            if (speakingMessageIdRef.current === previousId) setSpeaking(id);
+        };
         setMessages((prev) => [
-            ...(heard ? prev.map((m) => (m.id === heard.messageId ? { ...m, content: m.content.slice(0, heard.chars) } : m)) : prev),
-            { role: 'user', content: trimmed, attachments: cleanAttachments.map((a) => (a.kind === 'text' ? textAttachmentWire(a).meta : a)), id: userId, timestamp: now, model: selectedModel },
+            ...(retryId ? prev.slice(0, -2) : heard ? prev.map((m) => (m.id === heard.messageId ? { ...m, content: m.content.slice(0, heard.chars) } : m)) : prev),
+            retryId ? original[0] : { role: 'user', content: trimmed, attachments: cleanAttachments.map((a) => (a.kind === 'text' ? textAttachmentWire(a).meta : a)), id: userId, timestamp: now, model: selectedModel },
             { role: 'assistant', content: '', thinking: '', id: assistantId, timestamp: now + 1, status: 'streaming', model: selectedModel }]);
         sentenceBufferRef.current = '';
         sendingRef.current = true;
@@ -606,7 +633,9 @@ export function useChatEngine({
         const updateAssistant = (fn) => setMessages((prev) => prev.map((m) => (m.id === assistantId ? fn(m) : m)));
 
         const body = {
-            message: {
+            ...(!spoken ? { background: true } : {}),
+            ...(savedRetry ? { retry_of: retryId } : {}),
+            message: savedRetry ? {} : {
                 content: trimmed,
                 attachments: cleanAttachments.filter((a) => a.kind === 'text' || a.base64).map((a) => (a.kind === 'text'
                     ? textAttachmentWire(a).wire
@@ -638,7 +667,9 @@ export function useChatEngine({
         let completed = false;
         let replyText = '';
         try {
-            let res = await postTurn({ apiHost, apiPort, sessionId, body, signal: controller.signal });
+            let res = await postTurn({ apiHost, apiPort, sessionId, body, signal: controller.signal,
+                onStop: (id) => { acceptReply(id); requestStop(sessionId, assistantId); } });
+            if (res.ok && !spoken) acceptReply(res.headers?.get('X-Chat-Turn'));
             for (let tries = SAVE_WAIT_TRIES; spoken && res.status === 409 && tries > 0; tries -= 1) {
                 await new Promise((resolve) => { setTimeout(resolve, SAVE_WAIT_MS); });
                 res = await postTurn({ apiHost, apiPort, sessionId, body, signal: controller.signal });
@@ -660,6 +691,7 @@ export function useChatEngine({
                 }
             } else {
                 for await (const ev of readEvents(res.body)) {
+                    if (controller.signal.aborted) break;
                     if (ev.type === 'start') {
                         // Adopt the server's ids so reload, read-aloud and pins line up.
                         const [oldUser, oldAssistant] = [userId, assistantId];
@@ -667,8 +699,10 @@ export function useChatEngine({
                             m.id === oldUser ? { ...m, id: ev.userMessageId }
                                 : m.id === oldAssistant ? { ...m, id: ev.messageId } : m)));
                         if (speakingMessageIdRef.current === oldAssistant) setSpeaking(ev.messageId);
+                        if (isNew) refreshSessions();
                         userId = ev.userMessageId;
                         assistantId = ev.messageId;
+                        if (!spoken) acceptedId = ev.messageId;
                         spoken?.onStart(ev.messageId);
                         // The profile the server used is now the chat's own; a pick made here has been sent.
                         if ('profileId' in ev && activeSessionIdRef.current === sessionId) {
@@ -724,21 +758,32 @@ export function useChatEngine({
                 }
             }
         } catch (e) {
-            if (e.name === 'AbortError') {
-                updateAssistant((m) => ({ ...m, status: 'aborted', finishReason: 'aborted', toolStatus: undefined }));
-            } else {
-                console.error('Chat error:', e);
-                setReachable(false);
-                showToast?.(`Chat failed: ${e.message}`, 5000);
-                updateAssistant((m) => ({ ...m, status: 'error', toolStatus: undefined }));
+            if (!controller.signal.aborted || controller.signal.reason === 'stop') {
+                if (acceptedId && !controller.signal.aborted) {
+                    // A broken SSE connection can recover from the server's saved progress.
+                    showToast?.('Connection lost. Checking for the rest of the reply…', 4000);
+                } else if (savedRetry && !acceptedId) {
+                    setMessages((prev) => prev.at(-1)?.id === assistantId ? [...prev.slice(0, -2), ...original] : prev);
+                    if (!controller.signal.aborted) showToast?.('Could not retry. Check your connection.', 5000);
+                } else if (controller.signal.aborted || e.name === 'AbortError') {
+                    updateAssistant((m) => ({ ...m, status: 'aborted', finishReason: 'aborted', toolStatus: undefined,
+                        retryAttachments: acceptedId ? undefined : cleanAttachments }));
+                } else {
+                    console.error('Chat error:', e);
+                    setReachable(false);
+                    showToast?.(`Chat failed: ${e.message}`, 5000);
+                    updateAssistant((m) => ({ ...m, status: 'error', retryAttachments: cleanAttachments, toolStatus: undefined }));
+                }
             }
         } finally {
-            abortRef.current = null;
-            sendingRef.current = false;
-            setIsStreaming(false);
-            if (refused) {
+            if (abortRef.current === controller) {
+                abortRef.current = null;
+                sendingRef.current = false;
+                setIsStreaming(false);
+            }
+            if (refused && activeSessionIdRef.current === sessionId) {
                 const localIds = new Set([userId, assistantId]);
-                setMessages((prev) => prev.filter((m) => !localIds.has(m.id)));
+                setMessages((prev) => retryId ? [...prev.slice(0, -2), ...original] : prev.filter((m) => !localIds.has(m.id)));
                 if (isNew) setActive(null);
                 if (projectRefused) {
                     // The server has cleared a stored scope: mirror it, and re-read the list to match.
@@ -763,7 +808,7 @@ export function useChatEngine({
         }
         return refused ? giveBack : { sent: true };
     }, [selectedModel, chatTtsMode, chatAutoTts, apiHost, apiPort, currentDocId, readScope, adoptScope, restoreScope, clearProject,
-        sessionStore, showToast, stopSpeaking, flushBufferedSentences, enqueueTts, refreshSessions, refreshEvents, refreshModels]);
+        sessionStore, showToast, requestStop, stopSpeaking, flushBufferedSentences, enqueueTts, refreshSessions, refreshEvents, refreshModels]);
 
     // A reloaded chat whose reply the server is still writing: re-read it until
     // it settles. Server-side stale recovery (spec §5.5) guarantees it does,
@@ -772,16 +817,26 @@ export function useChatEngine({
     useEffect(() => {
         if (!hasRemoteStreaming || !activeSessionId) return undefined;
         const id = activeSessionId;
+        let closed = false;
+        let polling = false;
         const handle = setInterval(async () => {
-            const record = await sessionStore.getSession(id);
+            if (polling) return;
+            polling = true;
+            let record;
+            try { record = await sessionStore.getSession(id); }
+            catch { return; }
+            finally { polling = false; }
+            if (closed) return;
             if (!record || activeSessionIdRef.current !== id) return;
             if (abortRef.current) return;   // a local send started meanwhile: its stream owns the view
             setMessages(record.messages || []);
+            setReachable(true);
+            if (!record.messages?.some((m) => m.status === 'streaming')) refreshSessions();
             eventsRef.current = record.events || [];
             setEvents(eventsRef.current);
         }, POLL_MS);
-        return () => clearInterval(handle);
-    }, [hasRemoteStreaming, activeSessionId, sessionStore]);
+        return () => { closed = true; clearInterval(handle); };
+    }, [hasRemoteStreaming, activeSessionId, sessionStore, refreshSessions]);
 
     return {
         messages,

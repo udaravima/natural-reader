@@ -795,3 +795,51 @@ describe('useChatEngine — a diagram fix (rich markdown Task 11)', () => {
         expect(lastBody().context).not.toHaveProperty('diagram_fix');
     });
 });
+
+describe('background reply recovery', () => {
+    const original = [{ id: 'u1', role: 'user', content: '', attachments: [{ kind: 'image', name: 'pic.png' }] },
+        { id: 'a1', role: 'assistant', content: 'Partial', status: 'aborted' }];
+
+    it('retries a stored attachment-only prompt without duplicating it or losing it on refusal', async () => {
+        store.getSession.mockResolvedValue({ id: 's-1', messages: original });
+        const { result } = renderHook(() => useChatEngine(baseProps()));
+        await act(async () => result.current.switchToSession('s-1'));
+        postTurn.mockResolvedValueOnce(refusal(409, { error: 'retry_unavailable' }));
+        await act(async () => result.current.sendMessage('', [], { retryOf: 'a1' }));
+        expect(result.current.messages).toEqual(original);
+        postTurn.mockResolvedValueOnce(ok(loadFixture('plain')));
+        await act(async () => result.current.sendMessage('', [], { retryOf: 'a1' }));
+        expect(postTurn.mock.calls[1][0].body).toMatchObject({ background: true, retry_of: 'a1', message: {} });
+        expect(result.current.messages).toHaveLength(2);
+        expect(result.current.messages[0].attachments).toEqual(original[0].attachments);
+        expect(result.current.messages[1].status).toBe('complete');
+    });
+
+    it('detaches on switching chats and a late failure cannot overwrite the new chat', async () => {
+        let rejectOld;
+        postTurn.mockImplementationOnce(() => new Promise((_, reject) => { rejectOld = reject; }));
+        store.getSession.mockResolvedValue({ id: 's-other', messages: original });
+        const { result } = renderHook(() => useChatEngine(baseProps()));
+        let first;
+        act(() => { first = result.current.sendMessage('Old chat'); });
+        const request = postTurn.mock.calls[0][0];
+        expect(request.body.background).toBe(true);
+        await act(async () => result.current.switchToSession('s-other'));
+        expect(request.signal.aborted).toBe(true);
+        expect(request.signal.reason).not.toBe('stop');
+        await act(async () => {
+            rejectOld(new DOMException('Detached', 'AbortError'));
+            await first;
+        });
+        expect(result.current.messages).toEqual(original);
+        expect(result.current.isStreaming).toBe(false);
+    });
+
+    it('stops the exact streaming reply on reopening', async () => {
+        store.getSession.mockResolvedValue({ id: 's-1', messages: [{ id: 'a1', role: 'assistant', status: 'streaming' }] });
+        const { result } = renderHook(() => useChatEngine(baseProps()));
+        await act(async () => result.current.switchToSession('s-1'));
+        act(() => result.current.stopStream());
+        expect(apiFetch).toHaveBeenCalledWith('', '8000', '/v1/chat/sessions/s-1/turns/a1/stop', { method: 'POST' });
+    });
+});

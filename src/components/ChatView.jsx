@@ -2,6 +2,7 @@ import SoundBook from "./SoundBook";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Send,
+  RotateCcw,
   Square,
   Bot,
   User,
@@ -468,11 +469,12 @@ export default function ChatView({
 
   // A pin counts as send-worthy on its own (e.g. user clicked "Ask page"
   // and just wants the model's take without typing anything).
+  const replyPending = isStreaming || messages.at(-1)?.status === "streaming";
   const canSend =
     (draft.trim().length > 0 ||
       pendingAttachments.length > 0 ||
       pins.length > 0) &&
-    !isStreaming &&
+    !replyPending &&
     !!selectedModel &&
     reachable !== false &&
     inferenceBudget?.remaining_tokens !== 0;
@@ -613,7 +615,12 @@ export default function ChatView({
                   }
                   onOpenCitation={onOpenCitation}
                   offerIsOpen={isLatestAssistant}
-                  searchDisabled={isStreaming}
+                  searchDisabled={replyPending}
+                  onContinue={() => sendMessage("Continue from where your previous reply stopped, in the same language, without repeating it.")}
+                  onRetry={isLatestAssistant && !replyPending && !talking && messages[i - 1]?.role === "user"
+                    && (["error", "aborted"].includes(m.status) || ["length", "max-steps", "interrupted"].includes(m.finishReason))
+                    ? () => sendMessage(messages[i - 1].content, m.retryAttachments || [], { retryOf: m.id })
+                    : null}
                   onWebSearch={handleWebSearch}
                   onWebDismiss={focusComposer}
                   onFixDiagram={isLatestAssistant && !isStreaming ? handleFixDiagram : null}
@@ -772,7 +779,7 @@ export default function ChatView({
                     files are refused; speaking is the microphone beside it) */}
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={isStreaming}
+                  disabled={replyPending}
                   className={`p-3 rounded-xl border ${theme.border} ${theme.bgTertiary} ${theme.textSecondary} hover:text-blue-500 transition-colors disabled:opacity-50`}
                   title="Attach an image or a text file"
                 >
@@ -792,9 +799,9 @@ export default function ChatView({
                 <div className="flex-1" />
                 {talk && (
                   <TalkButton theme={theme} status={talk.status} selectedModel={reachable === false ? '' : selectedModel}
-                    busy={isStreaming || voice.phase !== 'idle'} onStart={speech.start} />
+                    busy={replyPending || voice.phase !== 'idle'} onStart={speech.start} />
                 )}
-                {isStreaming ? (
+                {replyPending ? (
                   <button
                     onClick={stopStream}
                     className="p-3 rounded-xl bg-red-500 hover:bg-red-600 text-white shadow-md transition-colors"
@@ -844,6 +851,8 @@ function MessageBubble({
   onWebSearch,
   onWebDismiss,
   onFixDiagram = null,
+  onRetry,
+  onContinue,
 }) {
   const isUser = message.role === "user";
   const Icon = isUser ? User : Bot;
@@ -1018,6 +1027,20 @@ function MessageBubble({
             >
               <Copy size={12} />
               <span>Copy</span>
+            </button>
+          </div>
+        )}
+        {onRetry && (
+          <div className={`flex flex-wrap items-center gap-2 text-xs font-semibold ${theme.textSecondary}`}>
+            {hasContent && (
+              <button type="button" onClick={onContinue} title="Keep this reply and ask the model to continue"
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 md:min-h-0 md:py-1.5 hover:text-blue-500 ${theme.border}`}>
+                <Play size={14} /> Continue
+              </button>
+            )}
+            <button type="button" onClick={onRetry} title="Replace this reply using the original message and attachments"
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 md:min-h-0 md:py-1.5 hover:text-blue-500 ${theme.border}`}>
+              <RotateCcw size={14} /> Try again
             </button>
           </div>
         )}
