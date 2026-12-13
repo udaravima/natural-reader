@@ -103,81 +103,116 @@ between the dump and the copy leaves a row without its file, or a file nothing
 points to. Stopping the backend for the minute it takes gives a matching pair.
 The dump alone is consistent either way (`pg_dump` reads one snapshot).
 
-**Backing up:**
+**Back up manually or nightly**
 
-```bash
-B=~/nr-backup/$(date +%F); mkdir -p "$B"
-podman stop natural-reader-backend          # a quiet minute: files and rows match
-podman exec natural-reader-postgres pg_dump -U natural_reader -Fc natural_reader > "$B/natural_reader.dump"
-rsync -a data/pdfs/ "$B/pdfs/"              # your DOC_STORAGE_DIR
-install -m 600 .env "$B/env"                # secrets: keep this copy private
-podman start natural-reader-backend
-```
+Reading position stays in the browser's local storage. A server backup cannot
+recover it after clearing browser data or moving to another device.
 
-Keep a copy off the machine; a backup on the same disk goes with it. A backup
-also holds the secrets of its day: restore one taken before you rotated a
-secret and the old secret comes back, so rotate again after restoring it.
-
-### Every night, by itself
-
-Save this as `~/bin/nr-backup.sh`, set the `cd` line to your checkout, and
-`chmod +x` it:
+Save the following as `~/bin/nr-backup.sh`, edit the paths and run
+`chmod 700 ~/bin/nr-backup.sh`. Requires Bash, Python 3.11+, rsync and Podman.
+Use the host directory from `DOC_STORAGE_DIR` (or legacy `PDF_STORAGE_DIR`).
+For a direct Compose deployment check the actual `NR_DATA_DIR` mount.
+List any configured external files using the paths visible on the host.
+Keep the backup destination outside all source directories.
 
 ```bash
 #!/usr/bin/env bash
-# One backup of Natural Reader into ~/nr-backup/<date>.
 set -euo pipefail
+umask 077
 cd /path/to/natural-reader
-B=~/nr-backup/$(date +%F); mkdir -p "$B"
-podman stop natural-reader-backend >/dev/null
-trap 'podman start natural-reader-backend >/dev/null' EXIT   # started again even if a step fails
-podman exec natural-reader-postgres pg_dump -U natural_reader -Fc natural_reader > "$B/natural_reader.dump"
-rsync -a data/pdfs/ "$B/pdfs/"
+documents=./data/pdfs
+profile=       # CHAT_ASSISTANT_PROFILE_FILE
+speech=        # SPEECH_MODELS_FILE
+google=        # GOOGLE_APPLICATION_CREDENTIALS, or reprovision separately
+mkdir -p "$HOME/nr-backup"
+B=$(mktemp -d "$HOME/nr-backup/$(date +%F)-XXXXXXXX")
 install -m 600 .env "$B/env"
-echo "$(date '+%F %T') backup OK: $(du -sh "$B" | cut -f1) in $B"
+if [[ -n "$profile" ]]; then install -m 600 "$profile" "$B/profile"; fi
+if [[ -n "$speech" ]]; then install -m 600 "$speech" "$B/speech"; fi
+if [[ -n "$google" ]]; then install -m 600 "$google" "$B/google"; fi
+test -d "$documents"
+test "$(podman inspect -f '{{.State.Running}}' natural-reader-backend)" = true
+podman stop natural-reader-backend >/dev/null
+trap 'podman start natural-reader-backend >/dev/null' EXIT
+podman exec natural-reader-postgres pg_dump -U natural_reader -Fc natural_reader > "$B/natural_reader.dump"
+rsync -a "$documents/" "$B/pdfs/"
+podman start natural-reader-backend >/dev/null
+trap - EXIT
+python3 scripts/backup_checksums.py record "$B"
+echo "Backup complete at $B"
 ```
 
-Then `crontab -e` and add a line that runs it at 03:30:
+Keep an encrypted off-machine copy and retain known-good generations. The
+checksums detect accidental changes after capture. They cannot authenticate
+an untrusted archive or detect files omitted from the original selection.
+Keep any custom SearXNG settings and deployment overrides separately.
+
+For nightly backups run the script once by hand, then use `crontab -e`.
 
 ```text
 30 3 * * * $HOME/bin/nr-backup.sh >> $HOME/nr-backup/backup.log 2>&1
 ```
 
-- The app is down for the minute the copy takes.
-- Cron runs without a login session, so rootless podman needs lingering on
-  ([Surviving reboots](#surviving-reboots) turns it on).
-- Each night adds a folder: the dump plus a full copy of your files. Delete old
-  ones yourself, keeping a few, and copy one off the machine now and then.
-- **Not checked:** the script running under cron with nobody logged in. Run it
-  once by hand, look at the folder, then check `backup.log` the morning after.
+Rootless Podman needs lingering for unattended jobs. Check the next morning's
+log and available disk space. Each run creates a new full copy.
 
-**Restoring** (the containers exist and Postgres is running; on a new machine,
-start the stack once first so they do):
+**Restore preflight**
+
+Only restore a trusted backup. Set `B` to its directory and `documents` to
+the exact host destination. Verify both paths and make a separate backup of
+the current installation before proceeding. Run these checks from the checkout
+and **stop on any error**. The checksum step requires a backup recorded by
+the updated script. For older backups validate a disposable restore first.
 
 ```bash
+python3 scripts/backup_checksums.py verify "$B" &&
+  podman exec -i natural-reader-postgres pg_restore --list < "$B/natural_reader.dump" >/dev/null
+```
+
+Review `env` and restore the required settings and optional files to their
+configured paths with restrictive permissions. Reconcile rotated secrets and
+database credentials. Recreate containers if environment or mount settings
+changed. The database commands assume the target containers already exist,
+Postgres is running and the target document directory is dedicated to this app.
+The following **replaces the database and deletes extra destination files**.
+
+```bash
+(
+set -eu
+test -d "${documents:?Set the document directory}"
+test "$(realpath "$documents")" != /
+python3 scripts/backup_checksums.py verify "${B:?Set the backup directory}"
+podman exec -i natural-reader-postgres pg_restore --list < "$B/natural_reader.dump" >/dev/null
 podman stop natural-reader-backend natural-reader-keycloak
 podman exec natural-reader-postgres dropdb -U natural_reader --force natural_reader
 podman exec natural-reader-postgres createdb -U natural_reader natural_reader
-podman exec -i natural-reader-postgres pg_restore -U natural_reader -d natural_reader --no-owner < "$B/natural_reader.dump"
-rsync -a --delete "$B/pdfs/" data/pdfs/
+podman exec -i natural-reader-postgres pg_restore --exit-on-error -U natural_reader -d natural_reader --no-owner < "$B/natural_reader.dump"
+rsync -a --delete "$B/pdfs/" "$documents/"
 podman start natural-reader-keycloak natural-reader-backend
+)
 ```
 
-- **`-i` on the `pg_restore` line is not optional.** Without it podman passes no
-  input, and `pg_restore` stops with "input file is too short".
-- `dropdb` deletes the current database. Make a fresh dump of it first if there
-  is any chance you want it back.
-- A dump from an older version restores fine: the backend applies the newer
-  migrations when it starts. A dump from a **newer** version doesn't belong
-  under older code; see [Rolling back](#rolling-back).
+On failure keep the app stopped while investigating. Restore under the matching
+release before upgrading. Afterward check health, sign in and open a private
+document as its owner.
 
-**What has been checked** (2026-11-14, on a scratch `pgvector/pgvector:pg16`
-container): a fully migrated database with a `keycloak` schema, dumped and
-restored with these commands, came back with the same tables in both schemas,
-all 26 migrations recorded, the `vector` extension and its 56 indexes, and
-vector ordering unchanged; the backend's database layer then started on it
-without applying a migration. **Not checked:** a restore on a real deployment,
-in particular Keycloak signing people in against a restored realm.
+### Disposable recovery drill
+
+From the repository root use a Python 3.11+ environment with backend and test
+dependencies installed. Have the two images in the local Podman cache first.
+
+```bash
+podman pull docker.io/pgvector/pgvector:pg16
+podman pull quay.io/keycloak/keycloak:26.8.0
+python -m scripts.restore_drill
+```
+
+The drill uses loopback ports, new containers and a temporary directory.
+It tests migrations, a synthetic Keycloak realm, two password logins,
+identity mapping, project membership, private document access, file hashes
+and rejection of missing or changed files. It removes its containers and
+temporary data on normal exit. It does not exercise a production backup,
+the browser OIDC redirect, cron, external credentials or a production upgrade.
 
 ## Upgrading to a new release
 
@@ -215,16 +250,22 @@ the release you came from. Start only the old backend on the restored database,
 never the new one: a new backend would migrate it forward again.
 
 ```bash
-B=~/nr-backup/2026-11-16                   # the backup taken before the upgrade
+(
+set -eu
+test -d "${documents:?Set the exact host document directory}"
+test "$(realpath "$documents")" != /
+python3 scripts/backup_checksums.py verify "${B:?Set the pre-upgrade backup directory}"
+podman exec -i natural-reader-postgres pg_restore --list < "$B/natural_reader.dump" >/dev/null
 git checkout vOLD                          # the release you came from
 podman stop natural-reader-backend
 podman rm -f natural-reader-keycloak       # start makes it again, as the old release has it
 podman exec natural-reader-postgres dropdb -U natural_reader --force natural_reader
 podman exec natural-reader-postgres createdb -U natural_reader natural_reader
-podman exec -i natural-reader-postgres pg_restore -U natural_reader -d natural_reader --no-owner < "$B/natural_reader.dump"
-rsync -a --delete "$B/pdfs/" data/pdfs/
+podman exec -i natural-reader-postgres pg_restore --exit-on-error -U natural_reader -d natural_reader --no-owner < "$B/natural_reader.dump"
+rsync -a --delete "$B/pdfs/" "$documents/"
 ./startup.sh start                         # Keycloak, then the old backend, rebuilt, on the old database
 npm ci && npm run build
+)
 ```
 
 - Removing Keycloak's container loses nothing (its realm is in the database you
