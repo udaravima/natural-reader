@@ -31,6 +31,8 @@ from .routers.docs import router as docs_router
 from .routers.inference import router as inference_router
 from .routers.notifications import router as notifications_router
 from .routers.app_info import router as app_info_router
+from .routers.media import router as media_router
+from .services import chat_media
 from .routers.chat_profiles import router as chat_profiles_router
 from .routers.project_documents import router as project_documents_router
 from .routers.project_history import router as project_history_router
@@ -121,6 +123,7 @@ def create_app() -> FastAPI:
     app.include_router(notifications_router)
     app.include_router(app_info_router)
     app.include_router(chat_profiles_router)
+    app.include_router(media_router)
 
     @app.on_event("startup")
     async def _startup() -> None:
@@ -142,6 +145,7 @@ def create_app() -> FastAPI:
                 await chat_store.recover_stale()
             except Exception:
                 logger.warning("Stale chat-turn recovery failed", exc_info=True)
+            _background.append(asyncio.create_task(chat_media.worker()))
             project_events.start_retention()
             notifications.start_retention()
             # What the stored vectors were made with is a database fact (embedding_state): the first start

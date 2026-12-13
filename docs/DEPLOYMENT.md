@@ -2039,3 +2039,39 @@ start: Keycloak's realm is in the app's database, so one dump holds both.
 - [`../deploy/README.md`](../deploy/README.md) — local-dev OIDC rig, two-user walkthrough, offboarding.
 - [IDENTITY_AND_ROLES.md](IDENTITY_AND_ROLES.md) — identity model, JIT provisioning, admin/capability roles.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — where auth sits in the request path.
+
+## Background media in chat
+
+Generation starts disabled. The server runs the queue using PostgreSQL migration
+`040_chat_media.sql`. For local English narration, select the built-in
+`kokoro` provider (voice `af_heart`) in **Admin → Chat options → Media generation**.
+
+For Unsloth Studio, load the desired image model in Studio. Copy the
+`CHAT_MEDIA_PROVIDERS` example from `.env.example` into the server environment.
+Replace the example address with the Studio root reachable from the backend,
+without `/v1`. Omit the video entry if unused. Supply a bearer token in
+`CHAT_MEDIA_KEY_studio` if required. Restart the backend and select **studio**
+for images. Enable a tool-capable profile, set daily and simultaneous request
+limits, and save. Start with one simultaneous job on a shared GPU. Ask that
+profile for an image and approve the prompt to test the connection.
+
+Each entry uses a unique name of up to 48 ASCII letters, digits or underscores,
+starting with a letter. The name `kokoro` is reserved. Keys use the exact entry
+name after `CHAT_MEDIA_KEY_`. Keep credentials out of URLs and options.
+Set `local` to true only for trusted local services that keep prompts local.
+Local-only chats rely on this declaration. External services require HTTPS.
+Optional fields include `model`, `options` (extra JSON request fields), and
+`timeout` in seconds (30–21600, default 7200). Omit the model to use Studio's
+loaded model. Load a compatible model before switching tasks.
+
+| Adapter | Connection and expected output |
+| --- | --- |
+| images | Server root, POST /v1/images/generations, first data entry with b64_json |
+| speech | Server root, POST /v1/audio/speech, WAV response |
+| unsloth_video | Studio root, video generation, progress and gallery APIs |
+| audio or video | Exact endpoint, JSON POST with prompt and configured options, raw media bytes |
+
+Budget database and backup space for files up to 64 MiB each. Deleting the
+parent message removes its media. Each start or retry consumes a request.
+Queued jobs survive server restarts. Interrupted running jobs expire and
+require manual retry to avoid duplicate provider charges.

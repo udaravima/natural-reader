@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from ...llm.types import ToolCall, ToolSpec
@@ -75,6 +75,10 @@ class ToolContext:
     tool_policy: dict[str, Any] | None = field(default=None, hash=False, compare=False)
     # Shared read-through EvidencePool (chat/evidence.py) for deduping retrieval across steps & parallel multi-agents.
     pool: Any = field(default=None, hash=False, compare=False)
+    show_figures: bool = False
+    media_search: bool = False
+    reply_id: str = ""
+    media: dict[str, str] = field(default_factory=dict, hash=False, compare=False)
     privacy: Any = field(default=None, hash=False, compare=False)
 
 
@@ -106,13 +110,14 @@ class ToolRun:
         return "error" not in self.result
 
 
-from . import (current_time, document_outline, extract_from_documents, offer_web_search,  # noqa: E402 — after the shared types, by convention
+from . import (show_media, generate_media, current_time, document_outline, extract_from_documents, offer_web_search,  # noqa: E402 — after the shared types, by convention
                read_document_pages, read_web_pages, remember_about_user, search_documents, web_search)
 
 REGISTRY: list[Tool] = [search_documents.TOOL, read_document_pages.TOOL, extract_from_documents.TOOL,
                         document_outline.TOOL, web_search.TOOL, read_web_pages.TOOL, offer_web_search.TOOL,
                         current_time.TOOL]
-OPTIONAL_TOOLS: tuple[Tool, ...] = (remember_about_user.TOOL,)
+OPTIONAL_TOOLS: tuple[Tool, ...] = (remember_about_user.TOOL, generate_media.TOOL,
+                                     show_media.FIGURE, show_media.SEARCH)
 
 
 def _policy_allows(tool: Tool, policy: dict[str, Any] | None) -> bool:
@@ -149,6 +154,10 @@ def tool_spec(tool: Tool, ctx: ToolContext) -> ToolSpec:
     """The spec the model gets for `tool` this turn: a project chat's own wording when the tool has one (it
     reaches every searchable document of the project, named by the map's number or name), else the one spec.
     Each is a constant, so a chat's tool list stays the same bytes from turn to turn (the prefix cache)."""
+    if tool is generate_media.TOOL and ctx.media:
+        params = tool.spec.parameters
+        fields = {**params["properties"], "kind": {"type": "string", "enum": sorted(ctx.media)}}
+        return replace(tool.spec, parameters={**params, "properties": fields})
     if ctx.project is not None:
         project_spec = getattr(tool, "project_spec", None)
         return project_spec if project_spec is not None else tool.spec

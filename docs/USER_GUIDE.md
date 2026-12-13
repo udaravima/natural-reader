@@ -1697,6 +1697,23 @@ another), not yours — "today" can end (or not have started) at what feels like
 an odd hour. The reset time is always shown
 in the toast and the sidebar.
 
+## Images, audio and video in chat
+
+Paste a direct HTTPS media link or ask for one. Click the preview control to
+load it in a sandbox. The hosting site can see your IP address when you load
+the file. Pages that need scripts or an embedded player may only work as links.
+
+With generation enabled, ask for an image, narration or video. Review the
+prompt and provider in the reply, then click **Generate** for that media type.
+You can keep chatting, change pages or close the tab. Reopen the conversation
+to view, play or download the result. **Cancel** discards the result, though
+the provider may continue running and charging. **Try again** starts another
+request and counts toward your daily limit.
+
+Admins can also enable pictures saved during document conversion and media
+search. Media search requires SearXNG and automatic web search. Ask for a
+figure from the current document or a media link from the web.
+
 ---
 
 *UI references: `src/components/settings/SettingsDialog.jsx`, `src/components/ProfileMenu.jsx`, `src/components/account/ProfilePanel.jsx`, `src/components/account/AccountPanel.jsx`, `src/components/chat/ChatSidePanel.jsx`, `src/components/chat/ScopeChip.jsx`, `src/components/chat/WebOfferCard.jsx`, `src/components/projects/ProjectPage.jsx`, `src/components/admin/ChatOptionsSection.jsx`, `src/components/NarrationMiniPlayer.jsx`, `src/components/admin/AdminConsole.jsx`, `src/components/admin/ConsoleShell.jsx`, `src/components/admin/OverviewSection.jsx`, `src/components/admin/DocumentsSection.jsx`, `src/components/admin/DeploymentSection.jsx`, `src/components/DoclingConvertDialog.jsx`, `src/components/Header.jsx`, `src/components/ViewSwitcher.jsx`, `src/components/chat/InferenceRow.jsx`, `src/components/ChatSidebar.jsx`.*

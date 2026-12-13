@@ -66,6 +66,7 @@ class ChatOptions:
     # The Google recognizers an admin ticked, in order (spec 2026-11-04-google-recognizers): a clip goes to the first
     # that lists its language, Auto to the first. Empty: GOOGLE_SPEECH_RECOGNIZER is the one.
     google_recognizers: tuple[str, ...] = ()
+    media: Mapping = field(default_factory=dict)
 
 
 def _web_from_env(env: Mapping[str, str]) -> tuple[str, str]:
@@ -137,7 +138,8 @@ async def load_chat_options(conn, env: Mapping[str, str] = os.environ) -> ChatOp
     raw_google = value.get("google_recognizers")
     google = tuple(n for n in raw_google if isinstance(n, str) and is_recognizer_name(n)) \
         if isinstance(raw_google, list) else ()
-    return ChatOptions(web, web_source, voice, voice_source, speech_model, added, engine, chat_voice, offered, google)
+    return ChatOptions(web, web_source, voice, voice_source, speech_model, added, engine, chat_voice, offered, google,
+                       value.get("media") if isinstance(value.get("media"), dict) else {})
 
 
 async def _set_key(conn, name: str, value, updated_by: str) -> None:
