@@ -46,6 +46,7 @@ describe('openCitation', () => {
         expect(d.fetchDocFile).not.toHaveBeenCalled();
         expect(d.showReader).toHaveBeenCalled();
         expect(d.goToPage).toHaveBeenCalledWith(4);
+        expect(d.showToast).not.toHaveBeenCalled();
     });
 
     it('not open: opens it through the Library route, then goes to the page', async () => {
@@ -53,6 +54,7 @@ describe('openCitation', () => {
         await openCitation(d, { docId: DOC, page: 4, docName: 'T.pdf', openDocId: 'b'.repeat(64), numPages: 3 });
         expect(d.fetchDocFile).toHaveBeenCalledWith(DOC, 'T.pdf');
         expect(d.goToPage).toHaveBeenCalledWith(4);
+        expect(d.showToast).not.toHaveBeenCalled();
         // The page is set after the document opened, so it isn't overwritten
         // by the document's saved reading position.
         expect(d.goToPage.mock.invocationCallOrder[0]).toBeGreaterThan(d.processFile.mock.invocationCallOrder[0]);
@@ -62,8 +64,10 @@ describe('openCitation', () => {
         const d = deps();
         await openCitation(d, { docId: DOC, page: 40, docName: 'T.pdf', openDocId: null, numPages: 0 });
         expect(d.goToPage).toHaveBeenLastCalledWith(10);
+        expect(d.showToast).toHaveBeenLastCalledWith('Cited page 40 is unavailable. Showing page 10 instead.', 6000);
         await openCitation(d, { docId: DOC, page: 0, docName: 'T.pdf', openDocId: DOC, numPages: 12 });
         expect(d.goToPage).toHaveBeenLastCalledWith(1);
+        expect(d.showToast).toHaveBeenLastCalledWith('Cited page 0 is unavailable. Showing page 1 instead.', 6000);
     });
 
     it('a 404 (document no longer readable): a notice, no reader, no navigation', async () => {
