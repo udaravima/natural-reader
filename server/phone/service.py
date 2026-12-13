@@ -60,6 +60,7 @@ import logging
 import os
 import secrets
 import string
+import unicodedata
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -798,6 +799,18 @@ class PhoneService:
         await self._close(call_id, "shutdown" if live.shutdown else outcome.end_reason, outcome.turns, outcome.stats)
         return outcome.stats
 
+    async def _personal_welcome(self, line: Line, user_id: str) -> tuple[str, bytes] | None:
+        async with self._connection() as conn:
+            cur = await conn.execute("SELECT first_name, display_name FROM users WHERE id = %s", (user_id,))
+            first, display = await cur.fetchone()
+        names = ((first or "").strip() or display or "").split()
+        if not names or len(names[0]) > 48 or not names[0][0].isalpha():
+            return None
+        if not all(c.isalpha() or unicodedata.category(c).startswith("M") or c in "-'’" for c in names[0]):
+            return None
+        words = f"Hello, {names[0]}! How can I help?"
+        return words, await voice.render(words, line.voice)
+
     async def _verified_call(self, media: CallMedia, live: _Live, gate: _Gate,
                              session_id: str) -> list[dict] | None:
         """Spec 5.2 steps 2 to 6, on a "verified users only" line. The row is written first (bounded like the gate;
@@ -822,7 +835,15 @@ class PhoneService:
             return verify.check_caller(self._connection, line, phone_id, pin, deployment_budget=gate.budget,
                                        told=told)
 
-        pad = KeypadPhase(shared, gate.clips, check, clock=loop.time, sleep=asyncio.sleep,
+        clips = gate.clips.copy()  # Never put caller-specific audio in the shared line cache.
+        # Existing lines may still have the public welcome recorded with a question.
+        intro = line.greeting.strip().removesuffix(" How can I help?").strip()
+        if intro and intro != line.greeting.strip() and "I'm an automated assistant." in intro:
+            try:
+                clips["greeting"] = [await asyncio.wait_for(voice.render(intro, line.voice), GATE_S)]
+            except Exception:
+                logger.warning("phone line %s: using recorded welcome", line.id)
+        pad = KeypadPhase(shared, clips, check, clock=loop.time, sleep=asyncio.sleep,
                           started_at=live.connected_at, max_call_s=line.max_call_s)
         live.stop_senders = pad.quiet
         try:
@@ -855,6 +876,15 @@ class PhoneService:
                 await self._say_and_hang_up(live, self._first(gate.clips, "busy"))
                 await self._close(call_id, "error")
                 return
+            opening = VERIFIED_OPENING
+            try:
+                welcome = await asyncio.wait_for(self._personal_welcome(line, result.user_id), GATE_S)
+                if welcome:
+                    words, pcm = welcome
+                    clips["verified"] = [pcm]
+                    opening = ("verified", words)
+            except Exception:
+                logger.warning("phone call %s: using recorded greeting", call_id)
             await pad.quiet()              # the conversation's own pacer takes over
             if live.shutdown:
                 await self._close(call_id, "shutdown")      # stop() hung up while the chat was written
@@ -862,8 +892,8 @@ class PhoneService:
             # No await from the check above until run() has started its pacer: stop() either found the shutdown
             # there, or its hang-up stops that pacer first (stop_senders).
             try:
-                session = CallSession(shared, line, gate.clips, session_id, self._deps(line, gate),
-                                      user_id=result.user_id, opening=VERIFIED_OPENING, started_at=live.connected_at)
+                session = CallSession(shared, line, clips, session_id, self._deps(line, gate),
+                                      user_id=result.user_id, opening=opening, started_at=live.connected_at)
                 live.stop_senders = session.quiet
                 outcome = await session.run()
             except Exception:

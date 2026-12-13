@@ -39,6 +39,7 @@ describe('ChatVoicePicker', () => {
   it('shows Kokoro in use, and that documents keep it whatever is chosen', async () => {
     mount(view());
     expect((await engineSelect()).value).toBe('kokoro');
+    expect(screen.getByText(/Kokoro cannot read Sinhala aloud/i)).toBeTruthy();
     expect(screen.getByText(/documents and audiobooks keep Kokoro/i)).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: "Google's voice" })).toBeNull();
   });

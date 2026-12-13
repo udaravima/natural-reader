@@ -344,7 +344,7 @@ async def test_status_carries_the_window_settings(db_conn, engine, monkeypatch):
     async with _client(db_conn) as c:
         body = (await c.get(STATUS)).json()
     assert body["window"]["silence_ms"] == 450
-    assert body["window"]["language"] == "en"
+    assert body["window"]["language"] == ""
 
 
 async def test_status_lists_languages_sorted_by_name(db_conn, engine):

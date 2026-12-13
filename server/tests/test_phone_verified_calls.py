@@ -218,6 +218,30 @@ async def outsider(pool):
 
 # --- a verified call ---
 
+async def test_personal_welcome_after_verification(pool, real_call, line, member, monkeypatch):
+    async with pool.connection() as conn:
+        await conn.execute("UPDATE users SET first_name = 'Ana', display_name = 'A. Perera' WHERE id = %s",
+                           (member.user_id,))
+        intro = "Hello, I'm an automated assistant."
+        await conn.execute("UPDATE phone_lines SET greeting = %s WHERE id = %s",
+                           (intro + " How can I help?", line.id))
+    spoken = []
+
+    async def render(text, voice):
+        if text == intro:
+            spoken.append(text)
+            return next(c.pcm for c in clip_rows() if c.kind == "greeting")
+        spoken.append(text)
+        if text.startswith("Hello,"):
+            return next(c.pcm for c in keypad_rows() if c.kind == "verified")
+        return await real_call.voice(text, voice)
+
+    monkeypatch.setattr(service.voice, "render", render)
+    media = await a_verified_call(service.PhoneService(CFG), line, member)
+    assert played(media)[:4] == [GREETED, ASK_ID, ASK_PIN, VERIFIED]
+    assert spoken[:2] == [intro, "Hello, Ana! How can I help?"]
+
+
 async def test_a_verified_call_is_the_callers_chat(pool, real_call, line, member):
     media = await a_verified_call(service.PhoneService(CFG), line, member)
     await no_audio_after_the_hang_up(media)

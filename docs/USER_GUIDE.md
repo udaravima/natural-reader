@@ -347,6 +347,12 @@ Notes:
   rules about documents and tools follow and win where they conflict, so a
   profile can't, for example, stop the assistant citing pages. Edits apply from
   each chat's next message.
+  - **Profile basics** opens when you add a profile. Expand it again when editing.
+    Choose a task mode, describe the personality in Backstory and give concrete
+    instructions in Rules. The editor flags common English-only instructions and
+    repeated call greetings. These reminders do not prevent saving. Test the tone
+    with **Try it**, then check Talk in the languages you expect people to speak.
+    Leave phone greetings and keypad verification to the line.
   - **House rules** (up to 2,000 characters) apply to every chat, whatever its
     profile: what the assistant may and may not do, and how it treats people.
     Empty means none.
@@ -362,8 +368,8 @@ Notes:
     characters), a one-line description that people see under it when they
     choose, a **Backstory** (optional, up to 6,000 characters: who they are,
     their past, their voice) and the **Rules** they keep (up to 8,000
-    characters), for example "- Answer warmly and briefly, in British
-    English." The backstory goes to the model after the house rules, under a
+    characters), for example "- Answer warmly and briefly.
+    Ask one question at a time." The backstory goes to the model after the house rules, under a
     line that says it is the character's own life and never a source of facts
     about documents or the world; the rules follow it. **Add profile** starts one; each row has **Edit**, **Make
     default**, **Turn off** / **Turn on**, **Up** / **Down** (the order people
@@ -799,7 +805,7 @@ who may call it (**Anyone may call** or **Verified users only**), and how many c
 | **Project** | Read-only here. Shows the project and who may call, or "No project yet". A project is put on, changed or taken off from the project's **Phone** tab, not from here. |
 | **Model** | The chat model that writes the answers. |
 | **Voice** | The voice engine, the voice and (for Google's voices) the English accent. |
-| **Welcome message** | The first thing a caller hears. Keep it saying that the caller is talking to an automated assistant. |
+| **Welcome message** | The first thing a caller hears. Introduce the automated assistant. For verified lines, select **Use introduction only** and save. After phone ID and PIN verification, Clara greets the caller by first name when available and asks “How can I help?” |
 | **Hear the welcome** | Plays the saved welcome as callers hear it. Save first to hear a change. |
 | **Longest call (minutes)** | 1 to 60 (a fraction such as 1.5 is fine). The call ends at the limit. Default 10. |
 | **Calls at once** | 1 to 20 callers on this line together; the next hears "busy". Default 2. |
@@ -1456,8 +1462,9 @@ hearing you.
 
 **Another language.** The **Speaking** chip in the Talk panel switches the language you
 speak in one tap, mid-conversation: the next thing you say is heard in it, by the model
-your admin offers for it. On **Auto** Talk listens for English, and the chip says
-**Auto (English)**. **What it heard** says which language and model heard each clip.
+your admin offers for it. On **Auto**, the recognizer chooses unless the server sets a language.
+For Sinhala, choose **Speaking → Sinhala**. Clara will try to reply in the language you speak.
+Sinhala audio requires Gemini-TTS, either directly or as the fallback for Chirp. **What it heard** says which language and model heard each clip.
 How well it speaks back depends on the voice your admin chose. When Google reads the
 replies, **Settings → Chat → Reply voice** picks your own Google voice: press the play
 button to hear a short sample in English, Sinhala and Tamil first. When Google hears you, the

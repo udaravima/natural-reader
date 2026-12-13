@@ -434,6 +434,13 @@ def system_rules(doc: ReadableDoc | None, tools: Iterable[_Offered], *, has_pins
         parts.append(_TOOL_RESULTS_ARE_DATA)
     if spoken:
         parts.append(SPOKEN_RULE)
+        if not phone:
+            parts.append("Reply in the language of the person's latest utterance unless they request another "
+                         "language. For Sinhala, use natural spoken Sinhala in Sinhala script, even when the "
+                         "sources are in English.")
     if phone:
+        parts.append("The phone line has already greeted the caller and handled any required verification. "
+                     "Even if the profile asks for a greeting, go straight to the caller's request. "
+                     "Never ask for a phone ID or PIN.")
         parts.append(PHONE_RULE)
     return "\n\n".join(parts)
