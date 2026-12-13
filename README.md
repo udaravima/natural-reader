@@ -212,6 +212,7 @@ It checks for a container engine (podman with podman-compose 1.1+, or Docker wit
 
 | Command | What it does |
 |---|---|
+| `./startup.sh doctor` | optional [setup diagnostics](docs/MAINTENANCE.md#installation-diagnostics) using host Python 3. Add `--running` to require database and speech readiness. |
 | `./startup.sh start` | live mode: the whole stack, detached, the backend running the code baked into its image |
 | `./startup.sh stop` | stop and remove the containers (data stays in volumes and `data/`) |
 | `./startup.sh rebuild` | rebuild the backend image after code changes; recreate only the backend (after a `stop`, the services start first) |
