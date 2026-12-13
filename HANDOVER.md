@@ -1,6 +1,8 @@
 # Session handover
 
 > Working notes (now tracked in git). Latest session on top.
+[Roadmap and restart instructions](docs/ROADMAP.md) · [Progress tracker #13](https://github.com/udaravima/natural-reader/issues/13)
+
 
 ---
 
