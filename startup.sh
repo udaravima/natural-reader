@@ -117,6 +117,7 @@ usage() {
 Usage: $0 <command> [options]
 
 Commands:
+  doctor [--running]     Read-only setup checks (Python 3). Require a healthy backend with --running.
   quickstart [--single-user]
                          Fresh clone → running app: writes .env and the SearXNG
                          config, installs the frontend, starts the stack
@@ -986,6 +987,10 @@ main() {
 	shift || true
 
 	case "$command" in
+		doctor)
+			command -v python3 >/dev/null || die "Install Python 3 for doctor."
+			exec python3 -IB scripts/doctor.py "$@"
+			;;
 		quickstart)         cmd_quickstart "${1:-}" ;;
 		init)               cmd_init "${1:-}" ;;
 		up)                 cmd_up "" ;;

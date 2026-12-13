@@ -21,6 +21,47 @@ Run the commands from the checkout. They use `podman`; with Docker, write
 | [Rotate secrets](#rotating-the-keycloak-secrets) | a realm created by v2.11.0 or earlier; a secret that may have leaked | Keycloak console, `.env`, `./startup.sh rebuild` |
 | [Free disk space](#freeing-disk-space) | the disk fills up; after many rebuilds | `podman image prune` |
 
+## Installation diagnostics
+
+From the Linux checkout associated with your installation, run
+`./startup.sh doctor` before quickstart. This optional command uses host
+Python 3.8+ and the standard library. Quickstart itself needs no host Python.
+
+- The default checks the selected engine, Compose configuration, Node, npm,
+  curl or wget, common local ports, document storage and host resources.
+  An idle backend port is normal before installation. An occupied backend
+  port must answer the health check. Other occupied service ports are warnings.
+- After startup use `./startup.sh doctor --running`. This skips frontend and
+  port preflight checks and requires a database-ready backend with Kokoro
+  loaded. A failure returns exit code 1. Warnings alone return 0.
+- The probe uses IPv4 loopback and the configured PORT. A matching server
+  may belong to another checkout. Check the deployment directly for a
+  service bound exclusively to a different address. The check does not
+  exercise sign-in, synthesis or external providers.
+- Use simple one-line KEY=value assignments. The diagnostic reads literal
+  settings without executing .env, and suppresses command output and file
+  values. Shell expansions can differ at startup. A configured optional
+  file must be readable. An unset one is informational.
+
+### Two simultaneous readers
+
+To size speech rendering independently of chat, run these commands one at a
+time from a Linux checkout with backend dependencies and local Kokoro assets.
+This optional benchmark loads real models. Doctor itself does not load them.
+
+```bash
+TTS_CPU_THREADS=1 TTS_LANES=1 .venv/bin/python -m scripts.bench_readers
+TTS_CPU_THREADS=1 TTS_LANES=2 .venv/bin/python -m scripts.bench_readers
+```
+
+An isolated CPU run capped at two CPUs and 2 GiB measured three pairs of
+requests after warm-up. The second reader's median queue time fell from
+1.62 seconds to under 1 ms with two lanes. Median completion fell from 3.23
+to 1.76 seconds. Peak process memory rose from 572 to 1,007 MiB. These are
+local synthesis measurements, excluding HTTP, chat and transcription.
+Keep one lane on memory-constrained machines. Measure under your own workload
+before adding a lane. Available host memory can exceed container limits.
+
 ## Is it running?
 
 ```bash
