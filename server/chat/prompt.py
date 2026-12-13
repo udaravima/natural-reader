@@ -430,6 +430,8 @@ def system_rules(doc: ReadableDoc | None, tools: Iterable[_Offered], *, has_pins
         parts.append(USER_CONTEXT_RULE)
     if not spoken and not phone:   # text chat only: a voice can't read a diagram
         parts.append(DIAGRAM_RULE)
+        if "ask_user" in offered:
+            parts.append("Use ask_user for essential missing details. Include independent calls in the same batch.")
         if "show_figure" in offered:
             parts.append("Use show_figure for a saved document picture.")
         if "search_media" in offered:

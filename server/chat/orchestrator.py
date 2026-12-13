@@ -142,6 +142,7 @@ class TurnRequest:
     # The profile the person picked for this turn (chat/profile_text.py); None: the chat's own, else the default.
     profile_id: str | None = None
     library: bool = False
+    interactive: bool = False
 
 
 @dataclass
@@ -554,6 +555,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             last_round = rounds >= max_rounds
             runs = []
             offer = None
+            asked = False
             round_calls: list[dict[str, Any]] = []
             for call in calls:
                 yield ev("tool-input-available", toolCallId=call.id, toolName=call.name, input=call.arguments,
@@ -570,6 +572,17 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                     media["offset"] = offset
                 state.tool_calls.append(dict(run.summary, offset=offset, thinkingOffset=thinking_offset))
                 yield tool_result(run)
+                if run.name == "ask_user" and run.ok and "question" in run.result:
+                    # Show the question immediately so the person can type while
+                    # independent calls from this batch finish. Keep it in history.
+                    asked = True
+                    question = run.result["question"]
+                    part = f"question-{len(state.tool_calls)}"
+                    state.content += ("\n\n" if state.content else "") + question
+                    yield ev("text-start", id=part)
+                    yield ev("text-delta", id=part, delta=question)
+                    yield ev("text-end", id=part)
+                    await _save(claim, state)
                 first_offer = offer is None and (offer := web_offer(runs)) is not None
                 if first_offer and not text.strip():
                     # The model offers without having written anything: its next step is the answer.
@@ -592,6 +605,10 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                                         tool_call_id=call.id, name=call.name))
             if round_calls:
                 state.tool_exchanges.append({"text": text, "calls": round_calls})
+            if asked:
+                state.last_finish = state.finish_reason = "stop"
+                await _save(claim, state)
+                break
             # An offer to search the web ends the turn: the user answers it, and their yes is the next turn. With
             # the model's text before it, the turn ends here; without, after one more step that writes the answer.
             if offer and text.strip():
@@ -763,6 +780,7 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
             logger.warning("Invalid media settings, disabling chat media tools")
     tool_ctx = ToolContext(
         req.user_id, doc, cfg=cfg, project=project, question=req.text,
+        interactive=req.interactive and not req.spoken and req.channel == "chat",
         timezone=req.timezone, default_timezone=default_timezone,
         map_shortened=bool(project_map and project_map.shortened), outlines=outlines,
         model=req.model_id, web_mode=web_mode, web_approved=bool(web_query),

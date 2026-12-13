@@ -843,3 +843,21 @@ describe('background reply recovery', () => {
         expect(apiFetch).toHaveBeenCalledWith('', '8000', '/v1/chat/sessions/s-1/turns/a1/stop', { method: 'POST' });
     });
 });
+
+it('steers a reopened reply after its partial text is saved, preserving the original turn', async () => {
+    const original = [{ id: 'u1', role: 'user', content: 'Question' },
+        { id: 'a1', role: 'assistant', status: 'streaming', content: 'Partial' }];
+    store.getSession.mockResolvedValue({ id: 's1', messages: original });
+    postTurn.mockResolvedValueOnce(ok(loadFixture('plain')));
+    const { result } = renderHook(() => useChatEngine(baseProps()));
+    await act(async () => result.current.switchToSession('s1'));
+    act(() => result.current.followUp.queue('Use Tamil', true));
+    expect(apiFetch).toHaveBeenCalledWith('', '8000', '/v1/chat/sessions/s1/turns/a1/stop', { method: 'POST' });
+    expect(postTurn).not.toHaveBeenCalled();
+    store.getSession.mockResolvedValue({ id: 's1', messages: [original[0], { ...original[1], status: 'aborted' }] });
+    await act(async () => result.current.switchToSession('s1'));
+    await waitFor(() => expect(postTurn).toHaveBeenCalledTimes(1));
+    expect(postTurn.mock.calls[0][0]).toMatchObject({ sessionId: 's1', body: { message: { content: 'Use Tamil' } } });
+    expect(result.current.messages[1].content).toBe('Partial');
+    expect(result.current.messages[2].content).toBe('Use Tamil');
+});

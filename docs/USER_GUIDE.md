@@ -1697,6 +1697,22 @@ another), not yours — "today" can end (or not have started) at what feels like
 an odd hour. The reset time is always shown
 in the toast and the sidebar.
 
+## Redirecting a reply
+
+While a text reply is running, type an update. Press **Enter** or **Queue**
+to send it after the answer finishes. Choose **Steer now** to stop the
+current reply, keep the partial answer and send your instruction as the next
+message. The stop can take a few seconds.
+
+Each chat can hold one queued text message in the current tab. You can edit
+or remove it before it sends. If you switch chats, return to that conversation
+to send the queued message. Reloading or closing the tab clears unsent items.
+If the model or document changes, review the held message before resending.
+
+A tool-capable assistant can ask for missing details while completing
+independent calls it has already requested. Answer in the same conversation.
+The question stays in the chat even if you come back later.
+
 ## Images, audio and video in chat
 
 Paste a direct HTTPS media link or ask for one. Click the preview control to

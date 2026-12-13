@@ -75,6 +75,7 @@ class ToolContext:
     tool_policy: dict[str, Any] | None = field(default=None, hash=False, compare=False)
     # Shared read-through EvidencePool (chat/evidence.py) for deduping retrieval across steps & parallel multi-agents.
     pool: Any = field(default=None, hash=False, compare=False)
+    interactive: bool = False
     show_figures: bool = False
     media_search: bool = False
     reply_id: str = ""
@@ -110,14 +111,14 @@ class ToolRun:
         return "error" not in self.result
 
 
-from . import (show_media, generate_media, current_time, document_outline, extract_from_documents, offer_web_search,  # noqa: E402 — after the shared types, by convention
+from . import (ask_user, show_media, generate_media, current_time, document_outline, extract_from_documents, offer_web_search,  # noqa: E402 — after the shared types, by convention
                read_document_pages, read_web_pages, remember_about_user, search_documents, web_search)
 
 REGISTRY: list[Tool] = [search_documents.TOOL, read_document_pages.TOOL, extract_from_documents.TOOL,
                         document_outline.TOOL, web_search.TOOL, read_web_pages.TOOL, offer_web_search.TOOL,
                         current_time.TOOL]
 OPTIONAL_TOOLS: tuple[Tool, ...] = (remember_about_user.TOOL, generate_media.TOOL,
-                                     show_media.FIGURE, show_media.SEARCH)
+                                     show_media.FIGURE, show_media.SEARCH, ask_user.TOOL)
 
 
 def _policy_allows(tool: Tool, policy: dict[str, Any] | None) -> bool:
