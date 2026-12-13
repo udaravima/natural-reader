@@ -1,6 +1,6 @@
 # Docs index — read in this order
 
-Everything about the project, organized by audience, current as of `v2.18.0` plus `[Unreleased]` on `development`.
+Everything about the project, organized by audience, current as of `v2.19.0` plus `[Unreleased]` on `development`.
 If you're touching a feature, its "owner" doc below is the first thing to read.
 
 | # | Doc | Audience | What it owns |
@@ -21,6 +21,8 @@ If you're touching a feature, its "owner" doc below is the first thing to read.
 | 11 | [../CHANGELOG.md](../CHANGELOG.md) | Everyone | Every release, newest first; `[Unreleased]` is what's on `development` since the last tag. Per-release notes: [Release_notes/](Release_notes/) |
 | 12 | [superpowers/handoff/](superpowers/handoff/) | Session continuity | One folder per feature build: what shipped, how it was verified (walks, evals), rulings, what's deferred. Newest: [project chat](superpowers/handoff/2026-10-18-project-chat/HANDOFF.md) |
 | 13 | [../HANDOVER.md](../HANDOVER.md) | Session continuity | Session notes, newest on top; the top entry is where a fresh session starts, with the procedure and the recommended order of work |
+| 14 | [demo](demo/README.md) | Everyone | Try project selection, citations and change review with sample files. |
+| 15 | [Sustainability](SUSTAINABILITY.md) | Maintainers | Evaluate sponsorship, optional setup help and hosting costs. |
 
 ## Checking feature status
 
