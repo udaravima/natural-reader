@@ -1604,6 +1604,10 @@ before you press **Search the web**.
   one search for the next answer. The assistant then reads up to three of the
   results and answers. Each fact from a web page is followed by its site,
   **(example.com)**, and the pages it read show as links under **Web sources**.
+- **While a search runs**, text chat can check a document, use the clock or
+  explain background. The web search line stays visible. The assistant gets
+  the results before its final answer. A slow search can use one extra model
+  step per reply, which counts toward the normal token budget.
 - **Approval is for one search.** If the assistant wants a different search, it
   shows a new card. Only the newest reply's card can be answered; an older one
   reads *Offered a web search*.

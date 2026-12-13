@@ -1406,7 +1406,8 @@ function ToolCallsDisclosure({ toolCalls, theme, darkMode, inline, pending }) {
   if (!toolCalls?.length) return null;
 
   const call = toolCalls[0];
-  const state = pending ? "Running" : !call.result_summary ? "Interrupted"
+  const running = call.name === "web_search" ? "Running in background" : "Running";
+  const state = pending ? running : !call.result_summary ? "Interrupted"
     : call.result_summary.error || call.result_summary.ok === false ? "Failed" : "Done";
   const summary = inline ? (toolLabels[call.name] || call.name) :
     toolCalls.length === 1
