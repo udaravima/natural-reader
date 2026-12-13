@@ -60,17 +60,23 @@ def _turn(**over):
     return TurnInput(**base)
 
 
-async def test_sinhala_talk_instruction_tracks_the_current_question():
-    question = "අද කාලගුණය කොහොමද?"
+async def test_talk_instruction_tracks_the_current_question():
+    sinhala = "අද කාලගුණය කොහොමද?"
+    tamil = "இன்று வானிலை எப்படி இருக்கிறது?"
     for text, spoken, channel, expected in [
-        (question, True, "chat", True),
-        ("What is the weather today?", True, "chat", False),
-        (question, False, "chat", False),
-        (question, True, "phone", False),
+        (sinhala, True, "chat", "si"),
+        (tamil, True, "chat", "ta"),
+        ("PDF பற்றி கொஞ்சம் சொல்லுங்கள்", True, "chat", "ta"),
+        ("What is the weather today?", True, "chat", None),
+        (tamil, False, "chat", None),
+        (sinhala, True, "phone", None),
+        (tamil, True, "phone", None),
     ]:
         turn = _turn(text=text, spoken=spoken, channel=channel, profile_mode="analyst")
         built = await build_context(turn, ChatConfig())
-        assert ("පිළිතුර ස්වාභාවික සිංහලෙන්" in built.messages[0].content) == expected
+        system = built.messages[0].content
+        assert ("පිළිතුර ස්වාභාවික සිංහලෙන්" in system) == (expected == "si")
+        assert ("இயல்பான பேச்சுத் தமிழில்" in system) == (expected == "ta")
         assert built.messages[-1].content == text
 
 

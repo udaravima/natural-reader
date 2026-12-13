@@ -46,6 +46,11 @@ from .tools.search_documents import PREFETCH_CALL_ID, passages_result
 
 logger = logging.getLogger(__name__)
 
+_TALK_HINTS = {
+    "si-LK": "පිළිතුර ස්වාභාවික සිංහලෙන්, සිංහල අකුරින් දෙන්න.",
+    "ta-IN": "இயல்பான பேச்சுத் தமிழில் தமிழ் எழுத்துகளில் பதில் சொல்லுங்கள்.",
+}
+
 PASSAGE_TEXT_CAP = 1500   # characters per prefetched passage
 # Added to the request's copy of a phone caller's words, in brackets after a blank line, when the turn offers the
 # document tools and the prefetch kept nothing or didn't run (R18.2). A follow-up such as "Yeah, sure." names no topic,
@@ -505,10 +510,10 @@ async def build_context(turn: TurnInput, cfg: ChatConfig) -> BuiltContext:
                          has_map=bool(turn.project_map), project=getattr(turn.tool_ctx, "project", None),
                          spoken=turn.spoken, phone=turn.channel == "phone", mode=turn.profile_mode,
                          has_doc_outline=bool(turn.doc_outline_map), has_user_context=bool(user_block))
-    if turn.spoken and turn.channel != "phone" and language_of(turn.text, env={}) == "si-LK":
-        rules += ("\n\nThe current question is in Sinhala. Unless the speaker requests another language, "
-                  "answer in Sinhala even if earlier turns were in English. "
-                  "පිළිතුර ස්වාභාවික සිංහලෙන්, සිංහල අකුරින් දෙන්න.")
+    if turn.spoken and turn.channel != "phone":
+        hint = _TALK_HINTS.get(language_of(turn.text, env={}))
+        if hint:
+            rules += f"\n\nUnless the speaker requests another language: {hint}"
     system = Message("system", "\n\n".join(
         c for c in (rules, turn.project_map, turn.doc_outline_map, user_block, pin_text(turn.pins)) if c))
     # The new message's text files cost their characters; only images and audio take the flat estimate.
