@@ -518,6 +518,7 @@ async def post_turn(session_id: SessionId, request: Request,
         settings=settings,
         doc_id=body.context.doc_id, timezone=body.context.timezone, project_id=project_id,
         library=body.context.library,
+        interactive=body.background,
         web_query=body.context.web.query if body.context.web else None, spoken=body.context.spoken,
         diagram_fix=(body.context.diagram_fix.source, body.context.diagram_fix.error)
         if body.context.diagram_fix else None,

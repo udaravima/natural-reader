@@ -10,7 +10,13 @@ the Library). How people use it: [USER_GUIDE.md](USER_GUIDE.md#projects-and-peop
 This document is the developer's view.
 
 Migrations **009**, **010**, **011** and **012**, **017** for project roles,
-and **018** for document versions.
+**018** for document versions, **038** for project history and **039** for optional retention.
+
+### Document pictures and chat files
+
+A converted document can have numbered pictures in document storage. When an administrator enables saved pictures, `show_figure` resolves a picture from the current chat scope. Access to the file still depends on the document permissions. The model receives a reference to the picture.
+
+[Generated media](USER_GUIDE.md#images-audio-and-video-in-chat) belongs to the chat reply. It does not create a Library entry, consume a project version or appear in a snapshot. Sharing a project does not share these replies. Include both PostgreSQL and the document store in [backups](MAINTENANCE.md#backup-and-restore).
 
 ## The model: content, library entries, placements
 

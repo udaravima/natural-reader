@@ -92,7 +92,7 @@ What to keep, and what losing it costs:
 
 | What | Where | Without it |
 | --- | --- | --- |
-| The database `natural_reader` | volume `pgdata`, container `natural-reader-postgres` | Everything: people, chats, projects, settings, documents' text and passages, and Keycloak's realm |
+| The database `natural_reader` | volume `pgdata`, container `natural-reader-postgres` | People, chats, generated files, media usage, projects, settings, document text and passages, and Keycloak's realm |
 | Uploaded files and their pictures | `DOC_STORAGE_DIR` on the host (default `./data/pdfs`; pictures in `figures/`) | A document can't be opened in the reader, re-indexed or converted ("Upload the file again first"); its passages still answer chat questions |
 | `.env` | the checkout | The secrets. A new `SESSION_SECRET` only signs everyone out; a new `OIDC_CLIENT_SECRET` must then match the one the restored realm holds, or sign-in fails |
 | `CHAT_ASSISTANT_PROFILE_FILE`, `SPEECH_MODELS_FILE` | wherever `.env` points, if set | Those settings |
@@ -231,8 +231,7 @@ npm ci && npm run build
   just restored). It matters when the release changed Keycloak's version: a
   newer Keycloak would upgrade the restored realm, and that can't be undone.
 - Anything written since the backup is lost.
-- Without a backup, each migration's header has a Down block; the release notes
-  say which to run, in what order, and what goes with them.
+- Check each migration before considering a downgrade. Migration 040 has no Down block. Restore the coordinated pre-upgrade backup on a separate system and verify it before switching traffic. A restored queue can still contain approved jobs. Isolate renderers during a recovery drill to prevent duplicate charges.
 - **Not checked:** a rollback end to end on a real deployment.
 
 ## Rotating the Keycloak secrets
@@ -272,6 +271,23 @@ later does not change an existing realm; use the steps above.
 somewhere, a backup left on a shared disk). The app's own `SESSION_SECRET` signs
 its session cookies: a new value (`openssl rand -hex 32`, then
 `./startup.sh rebuild`) signs everyone out and changes nothing else.
+
+## Monitoring media jobs
+
+Use a read-only database session after migration 040. This query avoids prompts, credentials and user identifiers.
+
+```sql
+SELECT state, kind, count(*) AS jobs,
+       pg_size_pretty(coalesce(sum(octet_length(data)), 0)::bigint) AS file_bytes,
+       min(queued_at) AS earliest_request
+FROM chat_media
+GROUP BY state, kind
+ORDER BY state, kind;
+```
+
+File bytes exclude database overhead and backups. Check the actual database size before planning a restore. A completed file remains with its reply. Removing that reply deletes its files. Save anything needed before deleting chats or replacing answers.
+
+A queued request can outlive a backend restart. When a running job loses its heartbeat for more than two minutes, the next worker claim marks it failed. Check the provider's job history before retrying. If a render is still active upstream, cancelling the app job may leave the provider running. See [media configuration](DEPLOYMENT.md#background-media-in-chat).
 
 ## Freeing disk space
 

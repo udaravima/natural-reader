@@ -14,6 +14,10 @@ For a one-hour setup call with 30 minutes of prep and 15 minutes of follow-up, b
 
 For hosting, divide monthly fixed costs by paying users, then add the measured per-user costs of storage, speech, inference, payment processing and support time. Repeat for low and high usage. A 128,000-token model sharing a context configuration may still queue concurrent requests. Benchmark simultaneous users before promising response times.
 
+### Estimating chat and media costs
+
+Track input and output tokens, speech time, approved render attempts and database growth separately. Slow web lookups can add a model step. Each approved media retry uses a request, and cancellation may leave the upstream renderer running. Estimate backup retention with the [media storage query](MAINTENANCE.md#monitoring-media-jobs). Measure peak memory and queue time with the intended model before raising concurrency.
+
 ## Public launch checklist
 
 - Link the two-project demo and the tested release. Keep the homelab address and login private.

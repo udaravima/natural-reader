@@ -1701,3 +1701,23 @@ def test_the_control_hold_only_waits_on_what_could_still_be_a_token():
         assert probe.feed(opening) == opening, opening
     for opening in ["<", "<|", "<|tool_resp", "<turn", "<turn|", " <|tool_response> <"]:
         assert _TextProbe(active=False).feed(opening) == "", opening
+
+
+async def test_interactive_question_finishes_other_calls_and_resumes(conn):
+    user = await member(conn, "alice")
+    claim, req = await _start(user, text="Plan the meeting.")
+    question = "Which timezone should I use?"
+    router = FakeRouter(steps=[[
+        ToolCallReady(ToolCall("c1", "ask_user", {"question": question})),
+        ToolCallReady(ToolCall("c2", "current_time", {})),
+        Usage(10, 7), Finish("tool_calls")]])
+    events = [e async for e in run_turn(dataclasses.replace(req, interactive=True), claim, router=router,
+                                       cfg=ChatConfig(), deployment_budget=None)]
+    assert [e["toolCallId"] for e in events if e["type"] == "tool-output-available"] == ["c1", "c2"]
+    assert next(i for i, e in enumerate(events) if e.get("delta") == question) < next(
+        i for i, e in enumerate(events) if e.get("toolCallId") == "c2")
+    assert events[-1]["type"] == "finish"
+    assert (await _msg(conn, claim.turn_id))[2] == question
+    follow = FakeRouter(steps=[[TextDelta("Okay"), Usage(12, 2), Finish("stop")]])
+    await _run(conn, follow, user=user, text="Colombo")
+    assert any(question in m.content for m in follow.calls[0]["messages"] if m.role == "assistant")

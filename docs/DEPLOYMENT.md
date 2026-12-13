@@ -964,6 +964,11 @@ OpenAI and OpenRouter themselves; their requests follow the same OpenAI API.
 
 ### Operational notes
 
+- **Browser text chat.** A disconnected browser can poll the saved session after reopening. Closing a tab does not stop generation or token usage. Stop targets one turn. Talk still ends on disconnect.
+- **Queue and Steer.** The tab holds a single text follow-up until the current turn ends. Steering requests Stop before submitting a new turn. A browser refresh loses unsent text in this queue.
+- **Web lookup.** A slow search may use one extra model step per answer, capped at 256 output tokens or the configured lower limit. Include prompt tokens in cost estimates. Existing search permissions still apply. Search tasks end with the turn.
+- **Long media jobs.** [Provider setup and limits](#background-media-in-chat) are independent of the SSE timeout. The browser polls a job ID. The render runs in a backend worker.
+
 - **One reply in flight per chat.** Sending a second message while the first
   is still streaming gets `409 turn_in_progress`; the in-progress turn is
   untouched.
@@ -1114,8 +1119,7 @@ stream.
 | `auto` | The assistant searches the web itself and reads the pages it picks. |
 | `off` | No web tool at all, and `POST /v1/tools/web_search` answers 403 "Web search is off on this server." without searching. |
 
-Which setting applies, first match wins: the admin's choice in **Admin console
-→ Chat options → Web search**; then `CHAT_WEB_SEARCH`; then `ask`. The
+The deployment default uses the first available setting from **Admin → Chat options → Web search**, `CHAT_WEB_SEARCH`, then `ask`. The
 database is read once per message, so a change applies from the next message on
 every worker. **Use the server setting** in the same section deletes the
 admin's choice, so `CHAT_WEB_SEARCH` (or `ask`) applies again, and the section
@@ -1124,9 +1128,16 @@ old mode and the new one. The query a person approves is the one that leaves:
 invisible and direction-changing characters are removed from it on the card and
 again on the server.
 
+A deployment-wide Off setting blocks web search for every profile. Otherwise a
+profile can select Ask, Auto or Off, or inherit the default. Real values in
+text attachments force Auto down to Ask. Talk disables Ask, and phone calls
+have no web access. In browser text chat a pending search can overlap a
+short independent model step. The explicit search API below still waits for
+its result.
+
 ### API changes
 
-- `POST /v1/tools/web_search` (a public route; nothing in the app calls it)
+- `POST /v1/tools/web_search` (requires the `chat` capability)
   used to fetch each page and return `{title, url, summary, source}`. It now
   returns the search results only: `{title, url, site, snippet}`, with no
   page fetch and no model call. A caller that read `summary` needs to read
@@ -2042,6 +2053,17 @@ start: Keycloak's realm is in the app's database, so one dump holds both.
 
 ## Background media in chat
 
+Choose the source before configuring a renderer.
+
+| Goal | Setup | Data flow |
+|---|---|---|
+| Display an existing link | Direct HTTPS file supported by the browser | The browser contacts the host after the person loads the sandboxed preview. |
+| Show a saved figure | Enable saved pictures and convert a document with pictures | The browser requests the figure from the authenticated document route. |
+| Find existing media online | Enable SearXNG, automatic web search and the media search switch | The search engine receives the topic. Each preview still needs a click. |
+| Create new media | Configure an adapter, select it for the media type and allow the profile | The backend sends an approved prompt to the configured renderer. |
+
+The media switches and provider choices apply to eligible text profiles. The default limit is 10 starts per person per database day across media types. The allowed range is 1–1,000. The default concurrency is one running job across the deployment. Choose up to four, with at most one video running. These limits are separate from the chat token budget.
+
 Generation starts disabled. The server runs the queue using PostgreSQL migration
 `040_chat_media.sql`. For local English narration, select the built-in
 `kokoro` provider (voice `af_heart`) in **Admin → Chat options → Media generation**.
@@ -2050,8 +2072,9 @@ For Unsloth Studio, load the desired image model in Studio. Copy the
 `CHAT_MEDIA_PROVIDERS` example from `.env.example` into the server environment.
 Replace the example address with the Studio root reachable from the backend,
 without `/v1`. Omit the video entry if unused. Supply a bearer token in
-`CHAT_MEDIA_KEY_studio` if required. Restart the backend and select **studio**
-for images. Enable a tool-capable profile, set daily and simultaneous request
+`CHAT_MEDIA_KEY_studio` if required. For a container deployment, run `./startup.sh rebuild` to apply environment
+changes. For a bare-metal deployment, restart the backend with the updated
+environment. Select **studio** for images. Enable a tool-capable profile, set daily and simultaneous request
 limits, and save. Start with one simultaneous job on a shared GPU. Ask that
 profile for an image and approve the prompt to test the connection.
 
@@ -2064,6 +2087,14 @@ Optional fields include `model`, `options` (extra JSON request fields), and
 `timeout` in seconds (30–21600, default 7200). Omit the model to use Studio's
 loaded model. Load a compatible model before switching tasks.
 
+For an image-only deployment, a minimal example is
+
+```dotenv
+CHAT_MEDIA_PROVIDERS='{"studio":{"adapter":"images","url":"http://127.0.0.1:8888","local":true,"timeout":7200}}'
+```
+
+Use your actual port. In a container, loopback reaches the host only when the container shares its network. Keep the renderer private and make sure the backend can reach it. The provider selector lists configured entries without testing connectivity. An invalid catalogue leaves only built-in Kokoro available.
+
 | Adapter | Connection and expected output |
 | --- | --- |
 | images | Server root, POST /v1/images/generations, first data entry with b64_json |
@@ -2075,3 +2106,15 @@ Budget database and backup space for files up to 64 MiB each. Deleting the
 parent message removes its media. Each start or retry consumes a request.
 Queued jobs survive server restarts. Interrupted running jobs expire and
 require manual retry to avoid duplicate provider charges.
+
+Accepted file signatures include PNG, JPEG, WebP, WAV, MP3, Ogg, MP4 and WebM. Playback depends on browser codecs. Generic audio and video endpoints must return the file directly. A JSON response containing an arbitrary download URL will fail.
+
+**Troubleshooting**
+
+| Symptom | Check |
+|---|---|
+| No proposal | Check the profile allow list, selected adapter, tool support and round limit. Text attachments sent with real values can disable media tools. |
+| Start returns 403 | Audio also requires read-aloud access. Check chat access for all media. |
+| Start returns 409 | Refresh the job. If the provider configuration changed, request a fresh proposal. |
+| Start returns 429 | Check the person's daily media allowance. Retrying consumes another request. |
+| Job remains queued | Check running jobs, worker logs and the concurrency setting. See [maintenance](MAINTENANCE.md#monitoring-media-jobs). |

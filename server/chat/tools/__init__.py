@@ -3,6 +3,7 @@ file plus one line in REGISTRY. A tool never raises to the turn: failures come
 back as {"error": ...} so the model can recover (the OpenAI Agents SDK rule)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass, field, replace
@@ -75,6 +76,7 @@ class ToolContext:
     tool_policy: dict[str, Any] | None = field(default=None, hash=False, compare=False)
     # Shared read-through EvidencePool (chat/evidence.py) for deduping retrieval across steps & parallel multi-agents.
     pool: Any = field(default=None, hash=False, compare=False)
+    interactive: bool = False
     show_figures: bool = False
     media_search: bool = False
     reply_id: str = ""
@@ -110,14 +112,14 @@ class ToolRun:
         return "error" not in self.result
 
 
-from . import (show_media, generate_media, current_time, document_outline, extract_from_documents, offer_web_search,  # noqa: E402 — after the shared types, by convention
+from . import (ask_user, show_media, generate_media, current_time, document_outline, extract_from_documents, offer_web_search,  # noqa: E402 — after the shared types, by convention
                read_document_pages, read_web_pages, remember_about_user, search_documents, web_search)
 
 REGISTRY: list[Tool] = [search_documents.TOOL, read_document_pages.TOOL, extract_from_documents.TOOL,
                         document_outline.TOOL, web_search.TOOL, read_web_pages.TOOL, offer_web_search.TOOL,
                         current_time.TOOL]
 OPTIONAL_TOOLS: tuple[Tool, ...] = (remember_about_user.TOOL, generate_media.TOOL,
-                                     show_media.FIGURE, show_media.SEARCH)
+                                     show_media.FIGURE, show_media.SEARCH, ask_user.TOOL)
 
 
 def _policy_allows(tool: Tool, policy: dict[str, Any] | None) -> bool:
@@ -204,6 +206,7 @@ class TurnTools:
 
     def __init__(self, ctx: ToolContext) -> None:
         self.ctx = ctx
+        self._web_lock = asyncio.Lock()
         self.used = 0
         self._done: set[tuple[str, str]] = set()       # ran and succeeded
         self._too_big: set[tuple[str, str]] = set()    # ran, didn't fit: won't fit later either
@@ -226,6 +229,14 @@ class TurnTools:
                 results[n]["read"] = was_read
 
     async def run(self, call: ToolCall, offered: list[Tool]) -> ToolRun:
+        # A search and page reads share result numbers and rollback state.
+        # Document tools can run independently while the search awaits I/O.
+        if call.name in ("web_search", "read_web_pages"):
+            async with self._web_lock:
+                return await self._run(call, offered)
+        return await self._run(call, offered)
+
+    async def _run(self, call: ToolCall, offered: list[Tool]) -> ToolRun:
         if any(t.name == call.name and getattr(t, "unmetered", False) for t in offered):
             return await run_tool(call, self.ctx, offered)
         key = (call.name, json.dumps(call.arguments, sort_keys=True, default=str))
@@ -240,10 +251,12 @@ class TurnTools:
         size = len(result_text(run.result))
         if self.used + size > budget:
             # Discarded unseen: nothing it returned counts as shown, or as evidence.
-            self.ctx.shown.intersection_update(shown)
-            del self.ctx.seen_text[seen:]
-            del self.ctx.evidence[evidence:]
-            self._forget_web(web)
+            if call.name in ("web_search", "read_web_pages"):
+                self._forget_web(web)
+            else:
+                self.ctx.shown.intersection_update(shown)
+                del self.ctx.seen_text[seen:]
+                del self.ctx.evidence[evidence:]
             self._too_big.add(key)
             return self._note(call, self.BUDGET_USED)
         self.used += size
