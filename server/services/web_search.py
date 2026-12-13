@@ -158,19 +158,19 @@ def _get_client() -> httpx.AsyncClient:
     return _client
 
 
-async def searxng_search(query: str, count: int) -> list[dict]:
+async def searxng_search(query: str, count: int, *, category: str = "") -> list[dict]:
     """Query SearXNG's JSON API and return up to `count` {title,url,snippet}."""
     client = _get_client()
     resp = await client.get(
         f"{SEARXNG_URL}/search",
-        params={"q": query, "format": "json"},
+        params={"q": query, "format": "json", **({"categories": category} if category else {})},
         timeout=FETCH_TIMEOUT_S,
     )
     resp.raise_for_status()
     data = resp.json()
     out: list[dict] = []
     for r in (data.get("results") or [])[:count]:
-        url = r.get("url") or ""
+        url = (r.get("img_src") if category == "images" else None) or r.get("url") or ""
         if not url:
             continue
         out.append({

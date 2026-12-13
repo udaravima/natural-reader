@@ -1,3 +1,4 @@
+import { ReplyMedia, MediaLink, UserText } from "./chat/ChatMedia";
 import SoundBook from "./SoundBook";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -598,6 +599,7 @@ export default function ChatView({
                 <MessageBubble
                   key={m.id}
                   message={m}
+                  apiHost={apiHost} apiPort={apiPort}
                   theme={theme}
                   darkMode={darkMode}
                   isStreamingNow={isStreaming && isLatestAssistant}
@@ -832,8 +834,58 @@ export default function ChatView({
   );
 }
 
+const toolLabels = {
+  search_documents: "Document search",
+  read_document_pages: "Read document pages",
+  extract_from_documents: "Extract from documents",
+  document_outline: "Document outline",
+  web_search: "Web search",
+  read_web_pages: "Read web pages",
+  offer_web_search: "Web search offer",
+  current_time: "Time check",
+  remember_about_user: "Update memory",
+  generate_media: "Media proposal",
+  search_media: "Media search",
+  show_figure: "Document figure",
+};
+
+function ReplyParts({ message, calls, apiHost, apiPort, theme, darkMode, isStreamingNow, children }) {
+  const content = message.content || "";
+  const thinking = message.thinking || "";
+  let offset = 0;
+  let thought = 0;
+  const parts = [];
+  // Each model step can think, write, then request several tools at the same position.
+  function step(end, thoughtEnd, active) {
+    if (thoughtEnd > thought) parts.push(
+      <ThinkingDisclosure key={`thought-${thought}`} text={thinking.slice(thought, thoughtEnd)}
+        theme={theme} darkMode={darkMode} isStreamingNow={active} />
+    );
+    if (end > offset) parts.push(<Fragment key={offset}>{children(content.slice(offset, end))}</Fragment>);
+    offset = end;
+    thought = thoughtEnd;
+  }
+  for (const [index, call] of calls.entries()) {
+    const media = ["generate_media", "search_media", "show_figure"].includes(call?.name)
+      ? call.result_summary?.media : null;
+    const position = call?.offset ?? media?.offset;
+    if (!Number.isInteger(position)) continue;
+    const end = Math.max(offset, Math.min(position, content.length));
+    const thoughtEnd = Number.isInteger(call.thinkingOffset)
+      ? Math.max(thought, Math.min(call.thinkingOffset, thinking.length)) : thinking.length;
+    step(end, thoughtEnd, false);
+    if (Number.isInteger(call.offset)) parts.push(
+      <ToolCallsDisclosure key={`call-${index}`} toolCalls={[call]} theme={theme} darkMode={darkMode}
+        inline pending={message.status === "streaming" && !call.result_summary} />
+    );
+    if (media) parts.push(<ReplyMedia key={`media-${index}`} item={media} apiHost={apiHost} apiPort={apiPort} />);
+  }
+  step(content.length, thinking.length, isStreamingNow && content.length === offset);
+  return parts;
+}
+
 function MessageBubble({
-  message,
+  message, apiHost, apiPort,
   theme,
   darkMode,
   isStreamingNow,
@@ -866,6 +918,7 @@ function MessageBubble({
   const toolStatus = !isUser ? message.toolStatus : null;
   const toolCalls =
     !isUser && Array.isArray(message.toolCalls) ? message.toolCalls : null;
+  const legacyCalls = toolCalls?.filter((call) => call && !Number.isInteger(call.offset));
   // Only a reply the server saved as having used a document gets clickable
   // "(page N)" citations — see src/lib/citations.js. A project reply's
   // "(Name, page N)" resolves against that reply's own scope note.
@@ -895,14 +948,6 @@ function MessageBubble({
       <div
         className={`min-w-0 flex flex-col gap-2 ${isUser ? "max-w-[90%] items-end" : "reply-column flex-1 items-start"}`}
       >
-        {hasThinking && (
-          <ThinkingDisclosure
-            text={message.thinking}
-            theme={theme}
-            darkMode={darkMode}
-            isStreamingNow={isStreamingNow}
-          />
-        )}
         {hasAttachments && (
           <div
             className={`flex flex-wrap gap-2 ${isUser ? "justify-end" : ""}`}
@@ -926,7 +971,7 @@ function MessageBubble({
           />
         )}
         {!isUser && <ContextNotes notes={message.docContext?.notes} theme={theme} />}
-        {toolStatus && (
+        {toolStatus && !Number.isInteger(toolCalls?.at(-1)?.offset) && (
           <div
             className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold ${darkMode ? "bg-cyan-500/15 text-cyan-300" : "bg-cyan-50 text-cyan-700"}`}
           >
@@ -934,7 +979,7 @@ function MessageBubble({
             <span role="status">{toolStatus}</span>
           </div>
         )}
-        {(hasContent || (isUser && !hasAttachments)) && (
+        {(hasContent || hasThinking || toolCalls?.length > 0 || (isUser && !hasAttachments)) && (
           <div
             className={`max-w-full ${isUser ? "px-4 py-3 rounded-2xl" : "reply-copy"} ${
               isUser
@@ -947,29 +992,31 @@ function MessageBubble({
             {isUser ? (
               hasContent ? (
                 <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
-                  {message.content}
+                  <UserText text={message.content} />
                 </p>
               ) : (
                 <p className={`text-sm ${theme.textMuted} italic`}>
                   (attachment only)
                 </p>
               )
-            ) : hasContent ? (
-              <AssistantMarkdown
-                content={message.content}
-                darkMode={darkMode}
-                citeDoc={cite?.single}
-                citeNames={cite?.names}
-                onOpenCitation={onOpenCitation}
-                complete={message.status !== "streaming"}
-                onFixDiagram={
-                  onFixDiagram && !["streaming", "aborted", "error"].includes(message.status)
-                    ? onFixDiagram
-                    : null
-                }
-              />
             ) : (
-              <p className={`text-sm ${theme.textMuted} italic`}>…</p>
+              <ReplyParts message={message} calls={toolCalls || []} theme={theme} darkMode={darkMode} isStreamingNow={isStreamingNow} apiHost={apiHost} apiPort={apiPort}>
+                {(content) => (
+                  <AssistantMarkdown
+                    content={content}
+                    darkMode={darkMode}
+                    citeDoc={cite?.single}
+                    citeNames={cite?.names}
+                    onOpenCitation={onOpenCitation}
+                    complete={message.status !== "streaming"}
+                    onFixDiagram={
+                      onFixDiagram && !["streaming", "aborted", "error"].includes(message.status)
+                        ? onFixDiagram
+                        : null
+                    }
+                  />
+                )}
+              </ReplyParts>
             )}
           </div>
         )}
@@ -1058,9 +1105,9 @@ function MessageBubble({
         ) : (
           <p className={`text-[10px] italic ${theme.textMuted}`}>Offered a web search</p>
         ))}
-        {toolCalls && toolCalls.length > 0 && (
+        {legacyCalls && legacyCalls.length > 0 && (
           <ToolCallsDisclosure
-            toolCalls={toolCalls}
+            toolCalls={legacyCalls}
             theme={theme}
             darkMode={darkMode}
           />
@@ -1206,31 +1253,11 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
       p: ({ children }) => (
         <p className="my-1 text-sm leading-relaxed break-words">{children}</p>
       ),
-      // A picture in a reply is fetched the moment it renders, with no click, so its address is a way out for
-      // whatever a model was steered into putting there (a planted web page, a shared document). So a reply
-      // never loads one: it becomes a link the person may open. (react-markdown drops a data: address
-      // before it gets here, so that one shows as its description.)
-      img: ({ src, alt }) => {
-        if (!src) return <>{alt}</>;
-        return (
-          <a href={src} target="_blank" rel="noopener noreferrer" className="text-blue-500 underline break-all">
-            {alt ? `Picture: ${alt}` : "Picture"}
-          </a>
-        );
-      },
+      img: ({ src, alt }) => src ? (
+        <MediaLink href={src} picture>{alt ? `Picture: ${alt}` : "Picture"}</MediaLink>
+      ) : <>{alt}</>,
       a: ({ children, href, "data-cite-page": citePage, "data-cite-doc": citeDocAttr }) => {
-        if (citePage == null) {
-          return (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-blue-500 underline break-all"
-            >
-              {children}
-            </a>
-          );
-        }
+        if (citePage == null) return <MediaLink href={href}>{children}</MediaLink>;
         // A citation names its document, else it means the reply's one
         // document; with neither it is only text.
         const docId = citeDocAttr ? (docNames.has(citeDocAttr) ? citeDocAttr : null) : citeDocId;
@@ -1347,18 +1374,21 @@ function ThinkingDisclosure({ text, theme, darkMode, isStreamingNow }) {
 // Mirrors MessageStatsDisclosure's look so the bubble's footer-row treatments
 // stay consistent. Click to expand and see per-tool args + a one-line result
 // summary (e.g. "ok · 4 chunks" or "error: ...").
-function ToolCallsDisclosure({ toolCalls, theme, darkMode }) {
+function ToolCallsDisclosure({ toolCalls, theme, darkMode, inline, pending }) {
   const [open, setOpen] = useState(false);
   if (!toolCalls?.length) return null;
 
-  const summary =
+  const call = toolCalls[0];
+  const state = pending ? "Running" : !call.result_summary ? "Interrupted"
+    : call.result_summary.error || call.result_summary.ok === false ? "Failed" : "Done";
+  const summary = inline ? (toolLabels[call.name] || call.name) :
     toolCalls.length === 1
       ? `🔎 ${toolCalls[0].name}`
       : `🔎 ${toolCalls.length} tool calls`;
 
   return (
     <div
-      className={`w-fit max-w-full rounded-md ${darkMode ? "bg-cyan-500/10" : "bg-cyan-50"}`}
+      className={`w-fit max-w-full rounded-md ${inline ? "my-3" : ""} ${darkMode ? "bg-cyan-500/10" : "bg-cyan-50"}`}
     >
       <button
         aria-expanded={open}
@@ -1367,8 +1397,9 @@ function ToolCallsDisclosure({ toolCalls, theme, darkMode }) {
         title={open ? "Hide tool calls" : "Show tool calls"}
       >
         {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-        <Wrench size={11} />
-        <span>{summary}</span>
+        {pending ? <Loader2 size={12} className="animate-spin" /> : <Wrench size={12} />}
+        <span className={inline ? "text-xs" : ""}>{summary}</span>
+        {inline && <span role="status" className={state === "Failed" ? "text-red-500" : "font-normal"}>· {state}</span>}
       </button>
       {open && (
         <ul
@@ -1384,7 +1415,7 @@ function ToolCallsDisclosure({ toolCalls, theme, darkMode }) {
                   .join(", ")
               : "";
             const result = tc.result_summary || {};
-            const resultLabel = result.error
+            const resultLabel = !tc.result_summary ? state : result.error
               ? `error: ${result.error}`
               : Array.isArray(result.passages) // search_documents (v2.3): new passages only
                 ? result.passages.length

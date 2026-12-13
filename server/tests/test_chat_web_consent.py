@@ -157,7 +157,7 @@ async def test_offer_ends_the_turn_and_saves_the_note(conn, engine):
     assert (status, reason) == ("complete", "stop")
     assert content == "The documents don't cover RHEL. "          # the model's own text, nothing added
     assert doc_context == {"notes": [{"kind": "web_offer", **OFFER}]}
-    assert tool_calls == [{"name": "offer_web_search", "arguments": OFFER, "result_summary": {
+    assert tool_calls == [{"offset": len(content), "thinkingOffset": 0, "name": "offer_web_search", "arguments": OFFER, "result_summary": {
         "ok": True, "chunk_count": None, "query": OFFER["query"], "summary_text": "Offered to the user; they decide."}}]
     assert engine.queries == []                                    # nothing went out
 

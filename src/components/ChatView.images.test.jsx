@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import ChatView from './ChatView';
 
 // A reply's Markdown image is fetched by the browser the moment it renders, with no click. A model steered by
@@ -41,5 +41,43 @@ describe('ChatView: pictures in a reply', () => {
         const { container } = show('See ![a red dot](data:image/png;base64,iVBORw0KGgo=) here');
         expect(container.querySelector('img')).toBeNull();
         expect(screen.getByText(/a red dot/)).toBeInTheDocument();
+    });
+});
+
+describe('Chat media placements', () => {
+    it.each([['video', 'mp4'], ['audio', 'mp3'], ['image', 'jpg']])('loads a %s in an empty sandbox on request', (kind, ext) => {
+        const { container } = show(`[Sample](https://media.example/clip.${ext})`);
+        expect(container.querySelector('iframe')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: `Load ${kind}` }));
+        const frame = container.querySelector('iframe');
+        expect(frame).toHaveAttribute('sandbox', '');
+        expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+        expect(frame.srcdoc).toContain("default-src 'none'");
+        expect(frame.srcdoc).not.toContain('<script');
+        fireEvent.click(screen.getByRole('button', { name: 'Close preview' }));
+        expect(container.querySelector('iframe')).toBeNull();
+    });
+
+    it('shows the same gated preview when the user pastes an audio link', () => {
+        render(<ChatView {...baseProps({ messages: [{ id: 'u', role: 'user', content: 'https://media.example/a.wav' }] })} />);
+        expect(screen.getByRole('button', { name: 'Load audio' })).toBeEnabled();
+    });
+
+    it('can render a job in the middle of a saved message and start it separately', async () => {
+        const id = '69cc8095-5b56-4dc2-920c-7896d012ca92';
+        const job = { provider: 'studio', prompt: 'A green bicycle', kind: 'image', state: 'offered' };
+        vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+            if (url.endsWith('/start') && opts.method === 'POST') job.state = 'ready';
+            return Response.json(url.includes('/chat/media/') ? job : {});
+        }));
+        try {
+            const { container } = render(<ChatView {...baseProps({ messages: [{ id: 'a', role: 'assistant',
+                content: 'First.\n\nLast.', status: 'complete',
+                toolCalls: [{ name: 'generate_media', result_summary: { media: { id, offset: 6 } } }] }] })} />);
+            const start = await screen.findByRole('button', { name: 'Generate image' });
+            expect(container.textContent).toMatch(/First\..*A green bicycle.*Last\./s);
+            fireEvent.click(start);
+            expect(await screen.findByAltText('A green bicycle')).toHaveAttribute('src', `/v1/chat/media/${id}/file`);
+        } finally { vi.unstubAllGlobals(); }
     });
 });
