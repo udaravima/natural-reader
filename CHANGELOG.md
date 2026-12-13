@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.21.0] - Release candidate
+
+- Resume paused Kokoro document playback in the middle of a sentence.
+- Improve quickstart guidance and wait for sign-in before fetching chat models.
+- Add Linux startup diagnostics, a two-reader benchmark and a disposable recovery drill.
+- Verify backup checksums and package release assets from tagged sources.
+- Check Chromium playback, accessibility and source navigation in CI.
+
+See the [upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.21.0.md).
+
 ## [2.20.0] - 2026-12-13
 
 ### Chat, media and voice

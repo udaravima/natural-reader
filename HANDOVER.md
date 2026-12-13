@@ -6,6 +6,10 @@
 
 ---
 
+## v2.21.0 preparation
+
+See the [release candidate notes](docs/Release_notes/RELEASE_NOTES_v2.21.0.md) and [browser checks](docs/TESTING.md#chromium-journeys-and-accessibility). Before publication verify the release commit, confirm the date in the changelog, update the published tag in the documentation index and complete the physical-device checks. Publication and the homelab upgrade are separate decisions.
+
 ## 2026-12-13 — v2.20.0
 
 See the [upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.20.0.md) and [verification checklist](docs/TESTING.md#chat-release-checks). Back up before migration 040. Media generation remains opt-in. The local CPU render used the bundled image engine directly. Verify a live Unsloth Studio connection before relying on that integration.
