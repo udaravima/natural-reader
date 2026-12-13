@@ -4,11 +4,9 @@
 
 ---
 
-## 2026-12-13 — Chat release preparation
+## 2026-12-13 — v2.20.0
 
-[PR #11](https://github.com/udaravima/natural-reader/pull/11) merged into development at `6194c4a`. It includes migration 040. The steering branch adds follow-ups and clarification in `fd24c07` and overlapping web search in `cca5329`. See the [release draft](docs/Release_notes/RELEASE_NOTES_v2.20.0.md) and [verification checklist](docs/TESTING.md#chat-release-checks). The package version remains 2.19.0.
-
-Before tagging, reconcile the two sections in Unreleased against the chosen commit, run CI on the combined branch, and verify a real Studio connection if advertising Studio support. The local CPU check used the bundled image engine directly. No production provider settings changed.
+See the [upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.20.0.md) and [verification checklist](docs/TESTING.md#chat-release-checks). Back up before migration 040. Media generation remains opt-in. The local CPU render used the bundled image engine directly. Verify a live Unsloth Studio connection before relying on that integration.
 
 ## 2026-12-13 — v2.19.0
 

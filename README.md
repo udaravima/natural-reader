@@ -48,7 +48,7 @@ On the Reader home page, choose **Open sample story**. Press the play button to 
 
 ### 💬 Chat across profiles
 
-This checkout includes unreleased changes. See the [release draft](docs/Release_notes/RELEASE_NOTES_v2.20.0.md) for availability and upgrade steps.
+Text replies keep running after you close the tab. See the [v2.20.0 release notes](docs/Release_notes/RELEASE_NOTES_v2.20.0.md) for new chat controls and upgrade steps.
 
 - **Recover an answer.** Reopen a chat after closing the tab. Stop keeps partial text. Continue adds a follow-up, while Try again replaces an interrupted or failed reply.
 - **Follow the work.** Expand tool calls where they occurred. [Queue or steer](docs/USER_GUIDE.md#redirecting-a-reply) while the model replies. A slow web search can overlap independent work.
