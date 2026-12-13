@@ -33,7 +33,7 @@ from ..llm.router import UnknownModel
 from ..llm.types import (Attachment, CallSettings, Capabilities, FeatureDropped, Finish, Message,
                          ProviderError, ProviderTimeout, ProviderUnavailable, ReasoningDelta,
                          TextDelta, ToolCall, ToolCallReady, ToolSpec, Usage)
-from ..services import (app_identity, chat_options, deployment_settings, doc_pipeline,
+from ..services import (app_identity, chat_options, chat_media, deployment_settings, doc_pipeline,
                         inference_budget, model_settings, user_memory)
 from ..services.doc_outlines import Outline, load_outlines
 from ..services.doc_search import ReadableDoc, readable_doc
@@ -357,7 +357,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
         tool_ctx.seen_text.extend(m.content for m in history if m.role == "assistant")
         tool_ctx.seen_text.extend(m.content for m in built.messages if m.role == "tool")
         _record_initial_exchanges(state, built.messages, cfg.history_hot_chars)
-        turn_tools = TurnTools(tool_ctx)
+        turn_tools = TurnTools(replace(tool_ctx, reply_id=claim.turn_id))
         # A project reply's citations name documents: the names it was told, saved with it, are what the client
         # links against (spec 5.7).
         notes = [*built.notes, *([_scope_note(project)] if project is not None else [])]
@@ -562,6 +562,9 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 run = await turn_tools.run(call, tools_now)
                 timings.tool(call.name, tools_now, time.monotonic() - t0, run.ok)
                 runs.append(run)
+                media = run.summary["result_summary"].get("media")
+                if media:
+                    media["offset"] = len(state.content.encode("utf-16-le")) // 2
                 state.tool_calls.append(run.summary)
                 yield tool_result(run)
                 first_offer = offer is None and (offer := web_offer(runs)) is not None
@@ -748,6 +751,13 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
             session_id=session_id, user_id=req.user_id,
             project_id=req.project_id, profile_id=profile.id if profile else None,
         )
+    media = chat_media.Settings()
+    profile_id = profile.id if profile else None
+    if getattr(options, "media", None) and not req.spoken and req.channel != "phone" and not privacy.has_real_values:
+        try:
+            media = chat_media.Settings.model_validate(options.media)
+        except ValueError:
+            logger.warning("Invalid media settings, disabling chat media tools")
     tool_ctx = ToolContext(
         req.user_id, doc, cfg=cfg, project=project, question=req.text,
         timezone=req.timezone, default_timezone=default_timezone,
@@ -761,6 +771,9 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
         personalize=personalize_on,
         profile_id=profile.id if profile else None,
         tool_policy=prof_policy,
+        media=media.choices(profile_id, privacy.local_only),
+        show_figures=media.figures and media.allows(profile_id),
+        media_search=media.search and media.allows(profile_id),
         pool=pool,
         privacy=privacy,
         shown=pool.shown,

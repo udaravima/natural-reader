@@ -1,3 +1,4 @@
+import { ReplyMedia, MediaLink, UserText } from "./chat/ChatMedia";
 import SoundBook from "./SoundBook";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -598,6 +599,7 @@ export default function ChatView({
                 <MessageBubble
                   key={m.id}
                   message={m}
+                  apiHost={apiHost} apiPort={apiPort}
                   theme={theme}
                   darkMode={darkMode}
                   isStreamingNow={isStreaming && isLatestAssistant}
@@ -832,8 +834,21 @@ export default function ChatView({
   );
 }
 
+function ReplyParts({ content, jobs, apiHost, apiPort, children }) {
+  let offset = 0;
+  const parts = [];
+  for (const [index, job] of jobs.entries()) {
+    const end = Math.max(offset, Math.min(job.offset, content.length));
+    if (end > offset) parts.push(<Fragment key={offset}>{children(content.slice(offset, end))}</Fragment>);
+    parts.push(<ReplyMedia key={job.id || `media-${index}`} item={job} apiHost={apiHost} apiPort={apiPort} />);
+    offset = end;
+  }
+  if (offset < content.length) parts.push(<Fragment key={offset}>{children(content.slice(offset))}</Fragment>);
+  return parts;
+}
+
 function MessageBubble({
-  message,
+  message, apiHost, apiPort,
   theme,
   darkMode,
   isStreamingNow,
@@ -866,6 +881,9 @@ function MessageBubble({
   const toolStatus = !isUser ? message.toolStatus : null;
   const toolCalls =
     !isUser && Array.isArray(message.toolCalls) ? message.toolCalls : null;
+  const jobs = (toolCalls || []).filter((call) => ["generate_media", "search_media", "show_figure"].includes(call?.name))
+    .map((call) => call.result_summary?.media)
+    .filter((job) => Number.isInteger(job?.offset));
   // Only a reply the server saved as having used a document gets clickable
   // "(page N)" citations — see src/lib/citations.js. A project reply's
   // "(Name, page N)" resolves against that reply's own scope note.
@@ -934,7 +952,7 @@ function MessageBubble({
             <span role="status">{toolStatus}</span>
           </div>
         )}
-        {(hasContent || (isUser && !hasAttachments)) && (
+        {(hasContent || jobs.length > 0 || (isUser && !hasAttachments)) && (
           <div
             className={`max-w-full ${isUser ? "px-4 py-3 rounded-2xl" : "reply-copy"} ${
               isUser
@@ -947,29 +965,31 @@ function MessageBubble({
             {isUser ? (
               hasContent ? (
                 <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
-                  {message.content}
+                  <UserText text={message.content} />
                 </p>
               ) : (
                 <p className={`text-sm ${theme.textMuted} italic`}>
                   (attachment only)
                 </p>
               )
-            ) : hasContent ? (
-              <AssistantMarkdown
-                content={message.content}
-                darkMode={darkMode}
-                citeDoc={cite?.single}
-                citeNames={cite?.names}
-                onOpenCitation={onOpenCitation}
-                complete={message.status !== "streaming"}
-                onFixDiagram={
-                  onFixDiagram && !["streaming", "aborted", "error"].includes(message.status)
-                    ? onFixDiagram
-                    : null
-                }
-              />
             ) : (
-              <p className={`text-sm ${theme.textMuted} italic`}>…</p>
+              <ReplyParts content={message.content || ""} jobs={jobs} apiHost={apiHost} apiPort={apiPort}>
+                {(content) => (
+                  <AssistantMarkdown
+                    content={content}
+                    darkMode={darkMode}
+                    citeDoc={cite?.single}
+                    citeNames={cite?.names}
+                    onOpenCitation={onOpenCitation}
+                    complete={message.status !== "streaming"}
+                    onFixDiagram={
+                      onFixDiagram && !["streaming", "aborted", "error"].includes(message.status)
+                        ? onFixDiagram
+                        : null
+                    }
+                  />
+                )}
+              </ReplyParts>
             )}
           </div>
         )}
@@ -1206,31 +1226,11 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
       p: ({ children }) => (
         <p className="my-1 text-sm leading-relaxed break-words">{children}</p>
       ),
-      // A picture in a reply is fetched the moment it renders, with no click, so its address is a way out for
-      // whatever a model was steered into putting there (a planted web page, a shared document). So a reply
-      // never loads one: it becomes a link the person may open. (react-markdown drops a data: address
-      // before it gets here, so that one shows as its description.)
-      img: ({ src, alt }) => {
-        if (!src) return <>{alt}</>;
-        return (
-          <a href={src} target="_blank" rel="noopener noreferrer" className="text-blue-500 underline break-all">
-            {alt ? `Picture: ${alt}` : "Picture"}
-          </a>
-        );
-      },
+      img: ({ src, alt }) => src ? (
+        <MediaLink href={src} picture>{alt ? `Picture: ${alt}` : "Picture"}</MediaLink>
+      ) : <>{alt}</>,
       a: ({ children, href, "data-cite-page": citePage, "data-cite-doc": citeDocAttr }) => {
-        if (citePage == null) {
-          return (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-blue-500 underline break-all"
-            >
-              {children}
-            </a>
-          );
-        }
+        if (citePage == null) return <MediaLink href={href}>{children}</MediaLink>;
         // A citation names its document, else it means the reply's one
         // document; with neither it is only text.
         const docId = citeDocAttr ? (docNames.has(citeDocAttr) ? citeDocAttr : null) : citeDocId;
