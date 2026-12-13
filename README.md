@@ -208,10 +208,15 @@ git clone https://github.com/udaravima/natural-reader.git && cd natural-reader
 ./startup.sh quickstart            # or: ./startup.sh quickstart --single-user
 ```
 
-It checks for a container engine (podman with podman-compose 1.1+, or Docker with the Compose plugin 2.24+) and Node 22.13+/24+. **No host Python is needed:** the backend runs in a container. It writes a local-dev `.env` (never touching an existing one), builds the backend image, starts Postgres, Keycloak, SearXNG and the backend, then the frontend dev server. Open <http://localhost:5173> and sign in as `admin-user` with the password the script prints (it generates one into `.env` as `KC_SEED_USER_PASSWORD`). `--single-user` turns sign-in off and skips Keycloak. Re-running it after a failure picks up where it stopped.
+It checks for a container engine (podman with podman-compose 1.1+, or Docker with the Compose plugin 2.24+) and Node 22.13+/24+. **No host Python is needed:** the backend runs in a container. It writes a local-dev `.env` (never touching an existing one), builds the backend image, starts Postgres, Keycloak, SearXNG and the backend, then the frontend dev server. Open <http://localhost:5173> and sign in as `admin-user` with the password the script prints (it generates one into `.env` as `KC_SEED_USER_PASSWORD`). On a fresh checkout, `--single-user` turns sign-in off and skips Keycloak. On a rerun the existing `.env` determines sign-in. Re-running after a failure picks up where it stopped.
+
+**First listen.** Choose **Open sample story** on Reader home, then press **Play**. Kokoro runs locally without a chat model. For your first document question, follow the [two-project tour](docs/demo/README.md). It includes model setup and shows how to check the answer against a source.
+
+If Vite reports `ENOSPC: System limit for number of file watchers reached`, stop the frontend with Ctrl-C and run `NR_NO_WATCH=1 npm run dev`. This disables automatic file watching for that run. Restart the frontend after editing source files.
 
 | Command | What it does |
 |---|---|
+| `./startup.sh doctor` | optional [setup diagnostics](docs/MAINTENANCE.md#installation-diagnostics) using host Python 3. Add `--running` to require database and speech readiness. |
 | `./startup.sh start` | live mode: the whole stack, detached, the backend running the code baked into its image |
 | `./startup.sh stop` | stop and remove the containers (data stays in volumes and `data/`) |
 | `./startup.sh rebuild` | rebuild the backend image after code changes; recreate only the backend (after a `stop`, the services start first) |

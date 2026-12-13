@@ -861,3 +861,17 @@ it('steers a reopened reply after its partial text is saved, preserving the orig
     expect(result.current.messages[1].content).toBe('Partial');
     expect(result.current.messages[2].content).toBe('Use Tamil');
 });
+
+it('waits for sign-in before requesting models and loads them after login', async () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook((props) => useChatEngine(props), {
+        initialProps: baseProps({ authReady: false }),
+    });
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    const requests = () => apiFetch.mock.calls.filter((call) => call[2] === MODELS_PATH);
+    expect(requests()).toHaveLength(0);
+    rerender(baseProps({ authReady: true }));
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(requests()).toHaveLength(1);
+    expect(result.current.availableModels).toEqual(MODELS);
+});

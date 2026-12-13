@@ -328,10 +328,12 @@ export function useTtsEngine({
     }, [textItems, selectedVoice, playbackSpeed, isLocalhost, backendAvailable]);
 
     // --- PLAYBACK CONTROLS ---
+    const pausedReaderUrl = useRef(null);
     const handlePlayPause = () => {
         setPausedForChat(false);
         setUserPaused(isPlaying);
         if (isPlaying) {
+            pausedReaderUrl.current = audioRef.current.paused ? null : loadedUrlRef.current;
             setIsPlaying(false);
             audioRef.current.pause();
             window.speechSynthesis.cancel();
@@ -344,6 +346,7 @@ export function useTtsEngine({
     // Pause without keeping the narration's controls in view (another
     // document was opened): unlike Stop, the place in the document stays.
     const pauseNarration = () => {
+        pausedReaderUrl.current = null;
         setPausedForChat(false);
         setUserPaused(false);
         if (!isPlaying) return;
@@ -353,6 +356,7 @@ export function useTtsEngine({
     };
 
     const stopPlayback = () => {
+        pausedReaderUrl.current = null;
         setPausedForChat(false);
         setUserPaused(false);
         setIsPlaying(false);
@@ -502,6 +506,20 @@ export function useTtsEngine({
             }
         };
 
+        // Keep the exact playhead only while this sentence still owns the loaded clip.
+        // A page change or a new document invalidates the cached URL.
+        const resume = pausedReaderUrl.current;
+        pausedReaderUrl.current = null;
+        if (resume && resume === loadedUrlRef.current &&
+                resume === audioCache.current.get(playbackIndexRef.current) && !audioRef.current.ended) {
+            audioRef.current.play().catch(() => {
+                if (!active) return;
+                pausedReaderUrl.current = resume;
+                setIsPlaying(false);
+                setUserPaused(true);
+                setStatus("Wait for interaction...");
+            });
+        }
         const audible = !audioRef.current.paused;
         const speaking = window.speechSynthesis.speaking;
         // A page that has loaded with no sentences (blank, a figure, only a page number) has nothing to wait

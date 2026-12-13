@@ -701,3 +701,51 @@ Actually executed (not just designed), with results:
   today's remedy for orphans is documented in IDENTITY_AND_ROLES.md.
 - Frontend has **no E2E** (Playwright etc.) — all UI tests are jsdom-level;
   the manual ledger above is the substitute for now.
+
+## Timed Linux first run
+
+On 2026-12-13 a disposable Podman project used fresh PostgreSQL and Keycloak
+data, a new Chromium profile and a clean frontend installation. The clock
+started at quickstart and included the automated browser interactions.
+The test used remapped ports, cached npm downloads, a prebuilt backend
+dependency layer, two Kokoro CPU threads, local nomic-embed-text and a warm
+Gemma 4 E4B. Cold downloads and human input time are excluded.
+
+| Milestone | Elapsed |
+|---|---:|
+| Vite responded | 39.9 s |
+| Keycloak sign-in complete | 41.8 s |
+| Sample story playback event | 43.6 s |
+| Harbor and Hill both indexed | 50.8 s |
+| Hill README playback event | 54.9 s |
+| Harbor question submitted | 55.2 s |
+| Answer contained the expected interval | 58.4 s |
+| Page 1 opened on the correct source | 59.3 s |
+
+To repeat, follow the [two-project tour](demo/README.md). Check both the
+observatory text and the lighthouse answer. Capture the media playing
+event rather than the button press. This run verified playback in the browser
+without checking a physical speaker. A first pass with the host watcher limit
+exhausted still played audio but logged Vite errors. The timed run used
+`NR_NO_WATCH=1` and logged no watcher errors.
+
+## Chromium journeys and accessibility
+
+After `npm ci`, run `npx playwright install --with-deps --only-shell chromium`
+and `npm run test:browser`. The tests start Vite on loopback port 4177 with
+one worker. Set CHROME_BIN to use an existing compatible Chromium executable.
+The fixtures intercept the app API and provide synthetic speech. No model,
+database, login credentials or running installation is needed.
+
+The checks cover return from sign-in, keyboard skip navigation, local file
+selection, mid-sentence pause and resume, project selection, citations, Talk
+interruption and extension toolbar playback. The Talk check uses the real
+conversation controller with simulated transcription. The toolbar uses stub
+Chrome APIs. Browser autoplay is allowed for these tests. The axe checks
+cover the home screen and open reader at 360 and 1280 pixels.
+
+Before releasing, check keyboard focus and screen-reader announcements
+manually. On a physical Android device test microphone consent, interrupting
+a spoken answer and returning to typing. Check the unpacked extension with
+a real token and two tabs. These checks cover permissions and audio policies
+outside the automated fixtures.

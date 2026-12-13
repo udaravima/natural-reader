@@ -1,8 +1,14 @@
 # Session handover
 
 > Working notes (now tracked in git). Latest session on top.
+[Roadmap and restart instructions](docs/ROADMAP.md) · [Progress tracker #13](https://github.com/udaravima/natural-reader/issues/13)
+
 
 ---
+
+## 2026-12-13 — v2.21.0
+
+See the [release notes](docs/Release_notes/RELEASE_NOTES_v2.21.0.md) and [browser checks](docs/TESTING.md#chromium-journeys-and-accessibility). Two-tab extension playback passed with local Kokoro. Physical microphone and screen-reader checks remain open. Operators handle deployment separately.
 
 ## 2026-12-13 — v2.20.0
 

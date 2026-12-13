@@ -1,0 +1,48 @@
+name: Release assets
+
+on:
+  push:
+    tags: ['v*.*.*']
+  pull_request:
+    paths:
+      - .github/workflows/release-assets.yml
+      - scripts/release_assets.py
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to rehearse
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'pull_request' && 'v2.20.0' || inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build and verify tagged assets
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            args+=(--commit "$GITHUB_SHA")
+          fi
+          python3 scripts/release_assets.py "$RELEASE_TAG" assets "${args[@]}"
+          (cd assets && sha256sum --check SHA256SUMS)
+      - name: Check reproducibility
+        run: |
+          python3 scripts/release_assets.py "$RELEASE_TAG" repeat
+          diff -qr assets repeat
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-assets-${{ env.RELEASE_TAG }}
+          path: assets/
+          if-no-files-found: error
+          retention-days: 14

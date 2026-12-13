@@ -117,6 +117,7 @@ usage() {
 Usage: $0 <command> [options]
 
 Commands:
+  doctor [--running]     Read-only setup checks (Python 3). Require a healthy backend with --running.
   quickstart [--single-user]
                          Fresh clone → running app: writes .env and the SearXNG
                          config, installs the frontend, starts the stack
@@ -810,13 +811,23 @@ check_quickstart_prereqs() {
 }
 
 quickstart_summary() {
-	local profile="$1"
+	local profile="$1" auth="${AUTH_ENABLED:-true}"
 	log "Backend is running at http://127.0.0.1:${PORT:-8000} (live mode; it keeps running after this)."
-	if [[ "$profile" == "single-user" ]]; then
-		log "Sign-in is off (single-user, this machine only)."
-	else
-		log "Sign in at http://localhost:5173 as $(seed_login_hint)"
-	fi
+	case "$auth" in
+		1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn])
+			if [[ "$profile" == "single-user" ]]; then
+				warn "Existing .env keeps sign-in enabled. --single-user only applies when creating .env."
+			fi
+			if [[ "${OIDC_ISSUER:-}" == "http://localhost:18080/realms/natural-reader" ]]; then
+				log "Sign in at http://localhost:5173 as $(seed_login_hint)"
+			else
+				log "Open http://localhost:5173 and sign in with your configured identity provider."
+			fi
+			;;
+		*) log "Sign-in is off (single-user, this machine only). Open http://localhost:5173." ;;
+	esac
+	log "First listen: open the sample story and press Play. No chat model needed."
+	log "Try project chat: see docs/demo/README.md for sample files and model setup."
 	log "Next: '$0 stop' stops everything · '$0 logs' follows the backend · '$0 enable-autostart' brings it back after reboots"
 	log "Production? Start from .env.example and docs/DEPLOYMENT.md — quickstart only writes a local dev .env."
 }
@@ -986,6 +997,10 @@ main() {
 	shift || true
 
 	case "$command" in
+		doctor)
+			command -v python3 >/dev/null || die "Install Python 3 for doctor."
+			exec python3 -IB scripts/doctor.py "$@"
+			;;
 		quickstart)         cmd_quickstart "${1:-}" ;;
 		init)               cmd_init "${1:-}" ;;
 		up)                 cmd_up "" ;;
