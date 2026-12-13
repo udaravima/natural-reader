@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a change to Natural Reader.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the task and where the current workflow gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would help?
+      description: Give an example of how you would use the change.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Alternatives and constraints
+      description: Mention any workaround, device limits or accessibility needs. Leave out private information.

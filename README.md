@@ -7,7 +7,7 @@
 
 **Listen to a PDF, follow the highlighted sentences, and ask questions about what you’re reading.** Natural Reader is a self-hosted reader for PDF, Markdown and plain text. You can also ask about a whole project and follow citations back to the page.
 
-**[Quickstart](#quickstart-linux)** · [User guide](docs/USER_GUIDE.md) · [Deployment](docs/DEPLOYMENT.md) · [Releases](https://github.com/udaravima/natural-reader/releases) · [Contributing](CONTRIBUTING.md)
+**[Quickstart](#quickstart-linux)** · [User guide](docs/USER_GUIDE.md) · [Deployment](docs/DEPLOYMENT.md) · [Releases](https://github.com/udaravima/natural-reader/releases) · [Contributing](CONTRIBUTING.md) · [Sponsor](https://github.com/sponsors/udaravima)
 
 ## Try the lighthouse story
 
@@ -1031,6 +1031,12 @@ The project uses Vite 8, which builds with Rolldown, with optimized chunk splitt
 - **vendor-icons** — Lucide icons isolated for efficient tree-shaking
 
 ---
+
+## Support Natural Reader
+
+Natural Reader is free and open source. If it helps you read, listen or study, you can [sponsor Udara on GitHub](https://github.com/sponsors/udaravima) to help cover testing, accessibility improvements and maintenance.
+
+You can also [try the two-project demo](docs/demo/README.md), [report a bug](https://github.com/udaravima/natural-reader/issues/new?template=bug.yml) or [help someone in Discussions](https://github.com/udaravima/natural-reader/discussions). Please [report security issues privately](SECURITY.md).
 
 ## 🤝 Contributing
 
