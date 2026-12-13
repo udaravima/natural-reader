@@ -739,7 +739,10 @@ database, login credentials or running installation is needed.
 
 The checks cover return from sign-in, keyboard skip navigation, local file
 selection, mid-sentence pause and resume, project selection, citations, Talk
-interruption and extension toolbar playback. The Talk check uses the real
+interruption and extension toolbar playback. The citation tests use two
+projects with identically named files. They check that the reader reaches
+the passage on page two, warns when a page is out of range and leaves the
+answer visible when the source file is unavailable. The Talk check uses the real
 conversation controller with simulated transcription. The toolbar uses stub
 Chrome APIs. Browser autoplay is allowed for these tests. The axe checks
 cover the home screen and open reader at 360 and 1280 pixels.
