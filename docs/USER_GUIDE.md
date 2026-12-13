@@ -1463,7 +1463,9 @@ hearing you.
 **Another language.** The **Speaking** chip in the Talk panel switches the language you
 speak in one tap, mid-conversation: the next thing you say is heard in it, by the model
 your admin offers for it. On **Auto**, the recognizer chooses unless the server sets a language.
-For Sinhala, choose **Speaking → Sinhala**. Clara will try to reply in the language you speak.
+Choose **Speaking → Sinhala** or **Speaking → Tamil** if Auto mishears you.
+Talk asks each profile to follow your latest language unless you request another.
+When the transcript is mostly Sinhala or Tamil script, Talk reinforces that request in the same script.
 Kokoro can read Sinhala through eSpeak. Pronunciation varies by voice. Google Gemini-TTS is a paid alternative. **What it heard** says which language and model heard each clip.
 How well it speaks back depends on the voice your admin chose. When Google reads the
 replies, **Settings → Chat → Reply voice** picks your own Google voice: press the play
