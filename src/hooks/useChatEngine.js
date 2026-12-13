@@ -42,6 +42,7 @@ const browserTimezone = () => {
  *   - Single chat audio element is reused; volume/speed read at play time.
  */
 export function useChatEngine({
+    authReady = true,
     selectedModel,
     chatTtsMode,        // 'streaming' | 'after-complete'
     chatAutoTts,        // bool — disables TTS entirely
@@ -457,9 +458,10 @@ export function useChatEngine({
 
     // Auto-refresh on host/port change (debounced so typing isn't a request storm)
     useEffect(() => {
+        if (!authReady) return;
         const handle = setTimeout(refreshModels, 400);
         return () => clearTimeout(handle);
-    }, [refreshModels]);
+    }, [authReady, refreshModels]);
 
     // Stop only the read-aloud — does NOT abort the reply the server is streaming.
     // Used by the per-message Stop button on assistant bubbles.

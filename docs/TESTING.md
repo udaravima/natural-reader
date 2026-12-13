@@ -701,3 +701,30 @@ Actually executed (not just designed), with results:
   today's remedy for orphans is documented in IDENTITY_AND_ROLES.md.
 - Frontend has **no E2E** (Playwright etc.) — all UI tests are jsdom-level;
   the manual ledger above is the substitute for now.
+
+## Timed Linux first run
+
+On 2026-12-13 a disposable Podman project used fresh PostgreSQL and Keycloak
+data, a new Chromium profile and a clean frontend installation. The clock
+started at quickstart and included the automated browser interactions.
+The test used remapped ports, cached npm downloads, a prebuilt backend
+dependency layer, two Kokoro CPU threads, local nomic-embed-text and a warm
+Gemma 4 E4B. Cold downloads and human input time are excluded.
+
+| Milestone | Elapsed |
+|---|---:|
+| Vite responded | 39.9 s |
+| Keycloak sign-in complete | 41.8 s |
+| Sample story playback event | 43.6 s |
+| Harbor and Hill both indexed | 50.8 s |
+| Hill README playback event | 54.9 s |
+| Harbor question submitted | 55.2 s |
+| Answer contained the expected interval | 58.4 s |
+| Page 1 opened on the correct source | 59.3 s |
+
+To repeat, follow the [two-project tour](demo/README.md). Check both the
+observatory text and the lighthouse answer. Capture the media playing
+event rather than the button press. This run verified playback in the browser
+without checking a physical speaker. A first pass with the host watcher limit
+exhausted still played audio but logged Vite errors. The timed run used
+`NR_NO_WATCH=1` and logged no watcher errors.
