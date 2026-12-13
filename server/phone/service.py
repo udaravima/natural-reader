@@ -691,8 +691,8 @@ class PhoneService:
                 return _Gate(None)
             clips = await self._clips.get(conn, line)
             # R10.5: a line whose project is gone is closed, whatever `enabled` says.
-            if not line.enabled or line.project_id is None \
-                    or await project_role(conn, line.service_user_id, line.project_id) is None:
+            if not line.enabled or not line.ready or (
+                    line.project_id and await project_role(conn, line.service_user_id, line.project_id) is None):
                 return _Gate(line, "closed", clips)
             budget = model_router.get_config().daily_token_budget
             if line.access == "verified":

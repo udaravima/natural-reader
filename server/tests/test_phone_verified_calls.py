@@ -914,14 +914,21 @@ async def test_a_stop_while_open_call_runs_sends_nothing_after_the_hang_up(pool,
     assert rows == ([] if (access, ends) == ("anyone", "fails") else ["shutdown"])
 
 
-async def test_voice_project_choice(pool, real_call, line, outsider):
+@pytest.mark.parametrize("standalone", [True, False])
+async def test_voice_project_choice(pool, real_call, line, outsider, standalone):
     from server.tests import seed
     from server.tests.test_phone_service import SaysInTurn
 
     async with pool.connection() as conn:
+        if standalone:
+            await conn.execute("UPDATE phone_lines SET project_id = NULL WHERE id = %s", (line.id,))
         await conn.execute("UPDATE phone_lines SET caller_projects = TRUE WHERE id = %s", (line.id,))
         pid = await seed.make_project(conn, outsider.user_id, "Harbor Budget")
         await seed.make_project(conn, outsider.user_id, "Roads")
+        await seed.make_project(conn, outsider.user_id, "Unassigned")
+        await conn.execute("INSERT INTO phone_line_projects (line_id, project_id) "
+                           "SELECT %s, p.id FROM projects p JOIN project_members m ON p.id = m.project_id "
+                           "WHERE m.user_id = %s AND p.name <> 'Unassigned'", (line.id, outsider.user_id))
         options = await store.caller_projects(conn, line.id, outsider.user_id)
         assert [name for _, name in options] == ["Harbor Budget", "Roads"]
     real_call.ears = SaysInTurn(["Harbor", "Yes.", QUESTION])
@@ -952,3 +959,13 @@ async def test_voice_project_choice(pool, real_call, line, outsider):
         await conn.execute("DELETE FROM project_members WHERE project_id = %s AND user_id = %s",
                            (pid, outsider.user_id))
         assert not await store.project_allowed(conn, line.id, outsider.user_id, pid)
+
+
+async def test_general_call_without_membership(pool, real_call, line, outsider):
+    async with pool.connection() as conn:
+        await conn.execute("UPDATE phone_lines SET project_id = NULL, general_chat = TRUE WHERE id = %s", (line.id,))
+    await a_verified_call(service.PhoneService(CFG), line, outsider)
+    [call] = await calls_of(pool, line.id)
+    assert call["project_id"] is None and call["turns"] == 1
+    assert await one(pool, "SELECT scope_project_id, user_id::text FROM chat_sessions WHERE id = %s",
+                     call["session_id"]) == (None, outsider.user_id)

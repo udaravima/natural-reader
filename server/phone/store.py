@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # What update_line accepts. `language` is fixed to 'en' in phase 1.
 # The project, profile and access are not here: they change only through attach and detach, which check who may.
 _CHANGEABLE = frozenset({"name", "enabled", "model_id", "voice", "greeting", "max_call_s", "max_calls",
-                         "daily_tokens", "extension", "caller_projects"})
+                         "daily_tokens", "extension", "caller_projects", "routing", "standalone_profile"})
 
 
 class LineTaken(Exception):
@@ -76,6 +76,16 @@ class Line:
     attached_by: str | None = None
     attached_at: datetime | None = None
     caller_projects: bool = False
+    general_chat: bool = False
+    assigned_ids: tuple[str, ...] = ()
+
+    @property
+    def routing(self) -> str:
+        return "general" if self.general_chat else "assigned" if self.caller_projects else "fixed"
+
+    @property
+    def ready(self) -> bool:
+        return bool(self.project_id or self.general_chat or (self.caller_projects and self.assigned_ids))
 
 
 @dataclass(frozen=True)
@@ -91,7 +101,8 @@ class Clip:
 _LINE_SQL = (
     "SELECT l.id, l.name, l.enabled, l.profile_id, l.project_id, l.model_id, l.voice, l.language, l.greeting, "
     "l.max_call_s, l.max_calls, l.service_user_id, u.inference_daily_token_budget, "
-    "l.extension, l.access, l.attached_by, l.attached_at, l.caller_projects "
+    "l.extension, l.access, l.attached_by, l.attached_at, l.caller_projects, l.general_chat, "
+    "ARRAY(SELECT lp.project_id::text FROM phone_line_projects lp WHERE lp.line_id = l.id ORDER BY lp.project_id) "
     "FROM phone_lines l JOIN users u ON u.id = l.service_user_id")
 
 
@@ -101,13 +112,14 @@ def _str_or_none(value) -> str | None:
 
 def _line(row) -> Line:
     (lid, name, enabled, profile_id, project_id, model_id, voice, language, greeting, max_call_s, max_calls,
-     service_user_id, daily_tokens, extension, access, attached_by, attached_at, caller_projects) = row
+     service_user_id, daily_tokens, extension, access, attached_by, attached_at, caller_projects, general_chat, assigned_ids) = row
     return Line(id=str(lid), name=name, enabled=enabled, profile_id=_str_or_none(profile_id),
                 project_id=_str_or_none(project_id), model_id=model_id,
                 voice=LineVoice(voice["engine"], voice["voice"], voice.get("accent")),
                 language=language, greeting=greeting, max_call_s=max_call_s, max_calls=max_calls,
                 service_user_id=str(service_user_id), daily_tokens=daily_tokens, extension=extension,
-                access=access, attached_by=_str_or_none(attached_by), attached_at=attached_at, caller_projects=caller_projects)
+                access=access, attached_by=_str_or_none(attached_by), attached_at=attached_at,
+                caller_projects=caller_projects, general_chat=general_chat, assigned_ids=tuple(assigned_ids))
 
 
 def _voice_json(voice: LineVoice) -> Jsonb:
@@ -154,8 +166,10 @@ async def open_line_models(conn) -> list[str]:
     user is still a member of (the gate's own first checks, so a line the gate would close holds no model in memory).
     What the phone's refresher keeps loaded (R17.1). One query."""
     cur = await conn.execute(
-        "SELECT DISTINCT l.model_id FROM phone_lines l JOIN project_members m "
-        "ON m.project_id = l.project_id AND m.user_id = l.service_user_id WHERE l.enabled ORDER BY l.model_id")
+        "SELECT DISTINCT l.model_id FROM phone_lines l LEFT JOIN project_members m "
+        "ON m.project_id = l.project_id AND m.user_id = l.service_user_id WHERE l.enabled AND "
+        "(m.user_id IS NOT NULL OR l.general_chat OR (l.caller_projects AND l.project_id IS NULL AND "
+        "EXISTS (SELECT 1 FROM phone_line_projects lp WHERE lp.line_id = l.id))) ORDER BY l.model_id")
     return [row[0] for row in await cur.fetchall()]
 
 
@@ -219,19 +233,36 @@ async def _locked(conn, line_id: str) -> tuple[str | None, str]:
 
 async def update_line(conn, principal, line_id: str, **changes: Any) -> Line:
     """Change a line's own settings. Its project, profile and access are not among them (see attach and detach).
-    A line without a project can't be switched on. A name change renames the user. Raises ExtensionTaken."""
+    Only general chat can be switched on without a project. A name change renames the user. Raises ExtensionTaken."""
     unknown = set(changes) - _CHANGEABLE
     if unknown:
         raise TypeError(f"update_line: unknown field(s) {sorted(unknown)}")
     try:
         async with conn.transaction():
             project_id, user_id = await _locked(conn, line_id)
-            if changes.get("caller_projects"):
-                line = await get_line(conn, line_id)
-                if line.access != "verified" or not project_id:
-                    raise ValueError("Project choice requires a verified line with an attached project.")
-            if changes.get("enabled") and project_id is None:
-                raise ValueError("a line without a project can't be switched on")
+            line = await get_line(conn, line_id)
+            mode = changes.pop("routing", None)
+            if mode is not None:
+                if project_id or line.assigned_ids or "caller_projects" in changes:
+                    raise ValueError("Remove existing project assignments before changing line mode.")
+                if mode not in {"general", "assigned", "fixed"}:
+                    raise ValueError("Unknown line mode.")
+                if await live_call_exists(conn, line_id=line_id):
+                    raise ValueError("Wait for active calls to finish before changing line mode.")
+                changes.update(general_chat=mode == "general", caller_projects=mode == "assigned",
+                               access="anyone" if mode == "fixed" else "verified")
+                changes.setdefault("enabled", False)
+            elif "caller_projects" in changes:
+                if line.access != "verified" or not project_id or line.assigned_ids:
+                    raise ValueError("Change project choice on a verified line without extra assignments.")
+            if "standalone_profile" in changes:
+                if project_id or (mode or line.routing) == "fixed":
+                    raise ValueError("A fixed line's profile belongs to its project.")
+                changes["profile_id"] = changes.pop("standalone_profile")
+            if mode == "fixed":
+                changes["profile_id"] = None
+            if changes.get("enabled") and not (mode == "general" if mode else line.ready):
+                raise ValueError("Assign a project or choose general chat before switching on.")
             sets, params = [], []
             for key, value in changes.items():
                 if key == "daily_tokens":
@@ -266,6 +297,11 @@ async def attach(conn, principal, line_id: str, *, project_id: str, profile_id: 
     async with conn.transaction():
         current, user_id = await _locked(conn, line_id)
         await require_project_role(conn, principal, project_id, "maintainer", admin_ok=False)
+        line = await get_line(conn, line_id)
+        if line.general_chat or (line.caller_projects and not current):
+            raise ValueError("This line does not accept fixed project attachments.")
+        if line.assigned_ids and access != "verified":
+            raise ValueError("Remove additional assignments before changing verification.")
         if current is not None and current != project_id:
             raise LineTaken(f"phone line {line_id} is on another project")
         await conn.execute(
@@ -285,6 +321,9 @@ async def detach(conn, principal, line_id: str) -> Line:
     who can hear a project is always allowed; the router decides who may ask."""
     async with conn.transaction():
         _, user_id = await _locked(conn, line_id)
+        line = await get_line(conn, line_id)
+        if line.assigned_ids or line.general_chat or (line.caller_projects and not line.project_id):
+            raise ValueError("Remove shared assignments individually before changing line mode.")
         await _drop_memberships(conn, principal, user_id, keep_project=None)
         await conn.execute(
             "UPDATE phone_lines SET project_id = NULL, profile_id = NULL, attached_by = NULL, attached_at = NULL, "
@@ -396,7 +435,8 @@ async def clips_stamp(conn, line_id: str) -> datetime | None:
 
 async def project_allowed(conn, line_id: str, user_id: str, project_id: str) -> bool:
     cur = await conn.execute(
-        "SELECT 1 FROM phone_lines l JOIN project_members m ON m.project_id = %s AND m.user_id = %s "
+        "SELECT 1 FROM phone_lines l JOIN phone_project_routes r ON r.line_id = l.id "
+        "JOIN project_members m ON m.project_id = r.project_id AND r.project_id = %s AND m.user_id = %s "
         "JOIN users u ON u.id = m.user_id WHERE l.id = %s AND l.enabled AND l.caller_projects "
         "AND l.access = 'verified' AND u.status = 'active' AND 'chat' = ANY(u.capabilities) FOR SHARE OF l, m",
         (project_id, user_id, line_id))
@@ -408,6 +448,7 @@ async def caller_projects(conn, line_id: str, user_id: str) -> list[tuple[str, s
     cur = await conn.execute(
         "SELECT p.id, p.name FROM projects p JOIN project_members m ON m.project_id = p.id "
         "JOIN users u ON u.id = m.user_id JOIN phone_lines l ON l.id = %s "
+        "JOIN phone_project_routes r ON r.line_id = l.id AND r.project_id = p.id "
         "WHERE m.user_id = %s AND u.status = 'active' AND 'chat' = ANY(u.capabilities) "
         "AND l.enabled AND l.caller_projects AND l.access = 'verified' "
         "ORDER BY lower(p.name), p.id", (line_id, user_id))

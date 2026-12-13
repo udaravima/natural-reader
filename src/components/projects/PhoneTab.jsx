@@ -165,10 +165,28 @@ export default function PhoneTab({ theme, apiHost, apiPort, project, showToast }
   if (!lines) return <p className={`text-xs ${theme.textMuted}`}>Loading…</p>;
 
   const here = lines.filter((l) => l.project?.id === project.id);
+  const shared = lines.filter((l) => l.can.manage && l.routing === 'assigned' && l.project?.id !== project.id);
   const free = lines.filter((l) => l.can.attach);
   return (
     <div className="flex flex-col gap-3">
       {busy && <Loader2 size={12} className="animate-spin" />}
+      {shared.length > 0 && (
+        <section className={`flex flex-col gap-2 p-2 rounded border text-xs ${theme.border}`}>
+          <h3 className="font-bold">Shared verified lines</h3>
+          <p className={theme.textSecondary}>Only members of this project can select it after phone verification.</p>
+          {shared.map((line) => {
+            const assigned = line.assignedProjects?.some((p) => p.id === project.id);
+            return (
+              <label key={line.id} className="flex items-center gap-2 min-h-9">
+                <input type="checkbox" checked={!!assigned} disabled={busy}
+                  onChange={() => run(() => api.assign(line.id, project.id, !assigned),
+                    assigned ? `Removed ${project.name} from ${line.name}.` : `Assigned ${project.name} to ${line.name}.`)} />
+                {lineLabel(line)}
+              </label>
+            );
+          })}
+        </section>
+      )}
       {here.length > 0 && (
         <ul className="flex flex-col gap-2">
           {here.map((l) => (
@@ -179,7 +197,7 @@ export default function PhoneTab({ theme, apiHost, apiPort, project, showToast }
       {free.length > 0 ? (
         <PutOnLine key={free.map((l) => l.id).join()} theme={theme} free={free} project={project} profiles={profiles} busy={busy} run={run} api={api} />
       ) : (
-        here.length === 0 && (
+        here.length === 0 && shared.length === 0 && (
           <p className={`text-xs ${theme.textSecondary}`}>You don&apos;t manage a free line. An admin can make you a line&apos;s manager.</p>
         )
       )}

@@ -33,6 +33,7 @@ function mount({ lines = [line()], calls = [call()], voices, extra } = {}) {
     const method = opts.method ?? 'GET';
     const answered = extra?.(path, opts, state);
     if (answered) return answered;
+    if (path === '/v1/chat/profiles') return json(200, { profiles: [{ id: 'p2', name: 'Reception' }] });
     if (path === '/v1/phone/lines') return json(200, state.lines);
     if (/^\/v1\/phone\/lines\/[^/]+\/voices$/.test(path)) {
       return json(200, voices ?? { engine: 'kokoro', label: 'Kokoro', voices: ['af_heart', 'bm_george'] });
@@ -70,6 +71,16 @@ describe('PhoneLinesPage', () => {
     vi.unstubAllGlobals();
     URL.createObjectURL = realCreate;
     URL.revokeObjectURL = realRevoke;
+  });
+
+  it('lets a manager enable general chat on a line without a project', async () => {
+    const { state } = mount({ lines: [line({ project: null, routing: 'fixed' })] });
+    fireEvent.change(await screen.findByLabelText('Line mode'), { target: { value: 'general' } });
+    await screen.findByText('Reception');
+    fireEvent.change(screen.getByLabelText('Answers as'), { target: { value: 'p2' } });
+    fireEvent.click(screen.getByLabelText('Line is on'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save line' }));
+    await waitFor(() => expect(state.sent.at(-1)?.body).toEqual({ routing: 'general', enabled: true, lineProfile: 'p2' }));
   });
 
   it('lists only the lines I manage', async () => {

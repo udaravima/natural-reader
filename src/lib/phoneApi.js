@@ -45,6 +45,12 @@ export async function refusal(res) {
   return Object.assign(new Error(message), { status: res.status, reason: detail?.reason ?? detail?.error });
 }
 
+export async function lineProfiles(host, port) {
+  const res = await apiFetch(host, port, '/v1/chat/profiles');
+  if (!res.ok) return [];
+  return (await res.json()).profiles ?? [];
+}
+
 export function phoneApi(host, port) {
   const call = async (path, { method = 'GET', body } = {}) => {
     const opts = { method };
@@ -58,6 +64,7 @@ export function phoneApi(host, port) {
   };
   const line = (id) => `/lines/${enc(id)}`;
   return {
+    profiles: () => lineProfiles(host, port),
     status: () => call('/status'),
     voices: () => call('/voices'),
     lines: () => call('/lines'),

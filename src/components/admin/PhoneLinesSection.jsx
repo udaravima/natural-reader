@@ -6,7 +6,7 @@ import { phoneApi } from '../../lib/phoneApi';
 import { projectsApi } from '../../lib/projectsApi';
 import { formatMoment } from '../../lib/zoneFormat';
 import { CLOSED_WORDS, limitsProblem, minutesText, plural, profileLabel, secondsOf } from '../../lib/phoneCalls';
-import { AttachmentLine, HearWelcome, LineCalls } from './PhoneCallParts';
+import { AttachmentLine, HearWelcome, LineCalls, LineRouting } from './PhoneCallParts';
 import PeoplePicker from '../people/PeoplePicker';
 import { SearchableSelect } from '../SearchableList';
 import { firstLocal, modelLabel, useChatModels } from './useChatModels';
@@ -56,7 +56,7 @@ function formOf(line) {
     name: line.name, extension: line.extension ?? '', managers: line.managers, model: line.model,
     engine: line.voice.engine, voice: line.voice.voice, accent: line.voice.accent ?? '',
     greeting: line.greeting, greetingTouched: true, maxCallMin: minutesText(line.maxCallS),
-    maxCalls: String(line.maxCalls), callerProjects: !!line.callerProjects,
+    maxCalls: String(line.maxCalls), routing: line.routing ?? 'fixed', lineProfile: line.profile?.id ?? 'default', callerProjects: !!line.callerProjects,
     dailyTokens: line.dailyTokens == null ? '' : String(line.dailyTokens), enabled: line.enabled,
   };
 }
@@ -79,6 +79,8 @@ function patchBody(f, line) {
   const next = createBody(f);
   const was = createBody(formOf(line));
   const out = {};
+  if (!line.project && f.routing !== 'fixed' && f.lineProfile !== (line.profile?.id ?? 'default')) out.lineProfile = f.lineProfile;
+  if (f.routing !== (line.routing ?? 'fixed')) out.routing = f.routing;
   if (line.access === 'verified' && f.callerProjects !== !!line.callerProjects) out.callerProjects = f.callerProjects;
   for (const key of ['name', 'enabled', 'extension', 'model', 'greeting', 'maxCallS', 'maxCalls', 'dailyTokens']) {
     if (next[key] !== was[key]) out[key] = next[key];
@@ -361,7 +363,7 @@ function LineList({ theme, lines, status, loadError, zone, onRetry, onEdit, open
                 <span className={state.tone}>{state.text}</span>
               </span>
               <span className={`text-[10px] ${theme.textMuted}`}>
-                {`${l.profile?.name ? profileLabel(l.profile) : 'Default profile'} · ${l.project?.name ?? 'No project yet'}`}
+                {`${l.profile?.name ? profileLabel(l.profile) : 'Default profile'} · ${l.project?.name ?? (l.routing === 'general' ? 'General chat' : l.routing === 'assigned' ? (l.assignedProjects?.length ?? 0) + ' assigned projects' : 'No project yet')}`}
               </span>
               <span className={`text-[10px] ${theme.textMuted}`}>
                 {plural(l.callsToday, 'call')} today{l.lastCallAt ? ` · last ${formatMoment(l.lastCallAt, zone)}` : ''}
@@ -431,17 +433,18 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
         <ManagerPicker theme={theme} lookup={lookup} managers={form.managers} onChange={(managers) => set({ managers })} />
       </Field>
       <Field theme={theme} label="Project">
-        <AttachmentLine theme={theme} line={saved ?? { project: null }} />
+        {(!saved || saved.project || saved.assignedProjects?.length > 0) && <AttachmentLine theme={theme} line={saved ?? { project: null }} />}
+        <LineRouting api={api} line={saved} form={form} set={set} theme={theme} busy={busy} />
         {saved?.access === 'verified' && saved.project && (
           <div className="mt-2 space-y-1">
             <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={form.callerProjects} disabled={busy}
+              <input type="checkbox" checked={form.callerProjects} disabled={busy || !!saved.assignedProjects?.length}
                 onChange={(e) => set({ callerProjects: e.target.checked })} />
               Let verified callers choose a project by voice
             </label>
             <p className={`text-[11px] ${theme.textSecondary}`}>
-              Anyone with phone sign-in and chat access can use their own project memberships on this extension.
-              They need not belong to the attached project. This line’s profile, model and voice apply to all choices.
+              Add more projects from their Phone tabs. Callers can only choose assigned projects they belong to.
+              Remove extra assignments before disabling this option.
             </p>
           </div>
         )}
@@ -474,7 +477,7 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
       </Field>
       <Field theme={theme} label="Welcome message">
         <p className="text-xs">For verified calls, introduce the line here. The assistant asks for the phone ID and PIN,
-          then greets the caller by first name when available. {form.callerProjects
+          then greets the caller by first name when available. {(form.callerProjects || form.routing === 'assigned')
             ? 'It confirms the project before asking “How can I help?”'
             : 'It then asks “How can I help?”'}</p>
         {form.greeting.trim().endsWith(' How can I help?') && (
@@ -502,10 +505,10 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
         </Field>
       </div>
       <label className="flex items-center gap-2 text-xs min-h-11 md:min-h-0">
-        <input type="checkbox" aria-label="Line is on" checked={form.enabled} disabled={!saved?.project && !form.enabled}
+        <input type="checkbox" aria-label="Line is on" checked={form.enabled} disabled={!saved?.project && !saved?.assignedProjects?.length && form.routing !== 'general' && !form.enabled}
           onChange={(e) => set({ enabled: e.target.checked })} />
         Line is on
-        {!saved?.project && !form.enabled && <span className={`text-[10px] ${theme.textSecondary}`}>A project must be on the line to switch it on.</span>}
+        {!saved?.project && !saved?.assignedProjects?.length && form.routing !== 'general' && !form.enabled && <span className={`text-[10px] ${theme.textSecondary}`}>A project must be on the line to switch it on.</span>}
       </label>
 
       <div className="flex flex-wrap items-center gap-3">

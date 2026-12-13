@@ -232,7 +232,7 @@ async def test_create_line_renders_clips_and_shows_snippet(admin_client, db_conn
         "id": lid, "name": "Front desk", "enabled": False, "profile": None, "project": None,
         "model": "ollama:m1", "voice": KOKORO, "language": "en", "greeting": GREETING, "maxCallS": 600,
         "maxCalls": 2, "dailyTokens": 5000, "callsToday": 0, "lastCallAt": None, "transcripts": 0,
-        "extension": None, "access": "anyone", "callerProjects": False, "projectAccess": None, "attachedBy": None, "attachedAt": None,
+        "extension": None, "access": "anyone", "callerProjects": False, "routing": "fixed", "assignedProjects": [], "projectAccess": None, "attachedBy": None, "attachedAt": None,
         "managers": [], "closedReason": "off",
         "snippet": "exten => 810,1,Answer()\n"
                    f" same => n,AudioSocket({lid},192.0.2.10:9092)\n"

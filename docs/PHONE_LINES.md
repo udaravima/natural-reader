@@ -1,7 +1,7 @@
 # Phone lines
 
 A **phone line** lets someone ring a number and talk to an assistant that answers
-from one project's documents per call. A verified line can let each caller [choose a project by voice](#one-extension-for-many-projects). The caller needs nothing but a phone (and, on a
+general questions or uses one project's documents per call. A verified line can let each caller [choose a project by voice](#one-extension-for-many-projects). The caller needs nothing but a phone (and, on a
 members-only line, a phone id and PIN they set up in the app). It is the same
 conversation as **Talk** in the chat (listen, think, speak, and a caller who talks
 over the answer cuts it off), run on the server and fed by your phone system.
@@ -34,20 +34,26 @@ part in setting it up. What each one decides:
 |---|---|---|
 | **Admin** | the line's name, its **extension** (the number callers ring on your PBX, kept here so the console can show it and refuse a duplicate), its **model**, its daily tokens, and who its **managers** are. Admins also do everything a manager can, on every line | Admin → Phone lines → **New line** / **Edit** |
 | **Line manager** (named by the admin) | the **welcome message**, the **voice**, **longest call**, **calls at once**, switching the line on or off, hearing the welcome, and reading its calls | the profile menu → **Phone lines**, which appears only for someone who manages a line |
-| **Project maintainer or owner** | for their project: **who may call** ("anyone" or "verified users only"), **which assistant profile answers**, and taking the project off its line. **Putting the project on a line** needs one thing more: the person must also manage that line, and it must be free. A line's manager may also take its project off | the project's **Phone** tab |
+| **Project maintainer or owner** | for their project: **who may call** ("anyone" or "verified users only"), **which assistant profile answers**, and taking the project off its line. **Putting the project on a line** needs one thing more: the person must also manage that line, and choose a free single-project line or a shared verified line. A line's manager may also take its project off | the project's **Phone** tab |
 | **Each caller** | their own **phone id** and **PIN** | Settings → **Phone** |
 
-So a new line has **no project** at first, and **can't be switched on until a project is
-put on it**. The admin makes the line and names its managers, and a manager who
-maintains or owns a project puts that project on it. Only a line the person manages that is *free* (no
-project yet) is offered when putting a project on a line. An admin who maintains a project
-sees every free line there. The model, extension and daily tokens stay with the admin on
+A new line starts off. Save it first, then choose **Line mode** in **Phone lines** as its manager or in **Admin → Phone lines**. Existing fixed lines retain their access settings.
+
+| Mode | Project setup | Who can call |
+|---|---|---|
+| Single project | Attach one project from its Phone tab | Anyone or verified members, as selected on the project |
+| Assigned projects | Check the shared line on one or more projects | Verified callers with membership in at least one assigned project |
+| General chat | No assignment | Verified callers with chat access and budget, even with no projects |
+
+Choose **Answers as** for a shared or general line. Removing assignments never turns a line into general chat. To change modes, remove all assignments and wait for active calls to finish.
+
+The model, extension and daily tokens stay with the admin on
 purpose: they are the deployment's cost and plumbing. A manager may change the voice and
 accent only **within the engine the admin set**, because the engine decides the cost
 (Kokoro is local, Google's voices are billed per reply).
 
 Behind the scenes each line has a **service account** of its own (it never signs in
-and never appears in **People**). That account is a *reader* of the line's project,
+and never appears in **People**). For a fixed attachment, that account is a *reader* of the line's project,
 which is how a line is allowed to see the documents, and how it is taken away: a
 project maintainer or owner removes that account ("Phone line: <name>") from the project's member list, and the
 line's next call hears that it is closed. A line has an **id** (a UUID). The phone
@@ -61,9 +67,13 @@ call's row.
 
 ## One extension for many projects
 
-After migration 041, attach a project and choose **Verified users only** on its **Phone** tab. In **Admin → Phone lines**, edit the saved line, select **Let verified callers choose a project by voice** and save. Use a general introduction and profile suitable for every caller. Check which providers handle recognition, speech and answers. Spoken queries go to the configured recognizer and the voice provider may receive project names.
+After migrations 041 and 042, select **Assigned projects** on a saved, unattached line. Choose a profile and save. Open each project's **Phone → Shared verified lines** and check the extensions that should offer it. You can select multiple extensions for one project and reuse an extension across multiple projects. Switch the line on after its first assignment.
 
-**Who can use it?** An active caller with phone sign-in, chat access, remaining budget and at least one direct project membership. They need no membership in the attached project. That project still controls the line's setup and must keep the line's service account as a reader. The service account gains no access to the caller's other projects. Switching to **Anyone** or detaching the project clears this option.
+Adding or removing a pairing requires **both** management of that line and a maintainer or owner role on that project. Admins manage all lines but still need the project role. Wait for calls to finish before removing a pairing. Removing the last assignment switches the line off. General chat remains an explicit choice.
+
+An existing verified line can keep its original project. An admin can select **Let verified callers choose a project by voice**, then managers can add more projects on their Phone tabs. Remove the extra assignments before detaching the original project or changing to public access.
+
+**Caller access.** Only projects assigned to the line where the verified caller has a direct membership are offered. For example, a line with Finance and Travel offers only Travel to a caller who belongs to Travel and Engineering. The line's service account receives no new project memberships. The recognizer receives the spoken query and the voice provider may receive project names.
 
 1. Enter your phone ID and PIN as usual. After the pause, the assistant greets you and asks which project to use.
 2. Say a name or part of it, such as “Harbor”. The app searches your own memberships. It can suggest close spellings. To hear three options at a time, say “list projects”, then “next” or a spoken number such as “two”.
@@ -74,7 +84,7 @@ The line uses its configured English recognizer, model, profile and voice. The s
 
 ## Who may call, and the keypad
 
-Each time a project is put on a line, whoever does it picks **Who may call**:
+For a single-project line, choose **Who may call** on the project’s Phone tab.
 
 - **Verified users only** (preselected). The caller proves who they are on the keypad.
   The assistant then answers as that person: only what that person may read in the
@@ -197,14 +207,13 @@ its logs as holding PINs.**
 3. **Hear the welcome**, and change it if you like (save again to hear the new one).
 4. **Copy the dialplan lines** the console shows under *Connect your phone system* and
    put them in your Asterisk configuration ([below](#the-asterisk-side)).
-5. **Put a project on the line.** Someone who manages the line **and** maintains or owns
+5. **Choose a mode.** For [shared or general calls](#one-extension-for-many-projects), use the line editor. For a single project, attach it from the project page. Someone who manages the line **and** maintains or owns
    a project opens that project's **Phone** tab, picks the line, who answers (the
    profile) and **Who may call** ("Verified users only" is preselected; "Anyone" shows
    the warning), and chooses **Put on the line**. The project should hold documents meant
    for callers. An admin who maintains the project sees every free line.
 6. **Switch the line on:** the line's **Line is on** box, in Admin → Phone lines or in
-   the manager's **Phone lines** page. A new line starts off, and a line with no project
-   can't be switched on.
+   the manager's **Phone lines** page. A new line starts off. Only general chat can run without a project.
 7. **Verified lines only: each caller sets a PIN** in Settings → **Phone**, and sees
    their phone id there.
 8. **Ring it.** The call appears under **Calls** in the line's editor, and in Admin →
@@ -574,7 +583,7 @@ missing them stays closed instead of answering without the keypad.
   firewall rule that allows only the phone system.
 - **Publishing a project is an explicit act.** Only a project's maintainer or owner who
   also manages the line can put it there; the page says in words that *anyone who calls
-  this line hears answers drawn from this project* when "Anyone" is chosen; the
+  this line hears answers drawn from this project* when "Anyone" is chosen; for a fixed attachment the
   project's member list shows the line's account, named "Phone line: <name>"; and removing
   that member closes the line from its next call.
 - **A verified call is the caller's own.** The answers, the document search and the

@@ -136,6 +136,8 @@ class LinePatch(BaseModel):
     name: Name | None = None
     enabled: StrictBool | None = None
     callerProjects: StrictBool | None = None
+    routing: Literal["fixed", "assigned", "general"] | None = None
+    lineProfile: UUID | Literal["default"] | None = None
     extension: Extension | None = None
     managers: Managers | None = None
     model: ModelId | None = None
@@ -149,13 +151,14 @@ class LinePatch(BaseModel):
     @model_validator(mode="after")
     def _required_stay_set(self):
         for field in ("name", "enabled", "model", "voice", "language", "greeting", "maxCallS", "maxCalls",
-                      "managers", "callerProjects"):
+                      "managers", "callerProjects", "routing", "lineProfile"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} can't be null")
         return self
 
 
-_STORE_FIELDS = {"callerProjects": "caller_projects", "name": "name", "enabled": "enabled", "extension": "extension", "model": "model_id",
+_STORE_FIELDS = {"routing": "routing", "lineProfile": "standalone_profile",
+                 "callerProjects": "caller_projects", "name": "name", "enabled": "enabled", "extension": "extension", "model": "model_id",
                  "voice": "voice", "greeting": "greeting", "maxCallS": "max_call_s",
                  "maxCalls": "max_calls", "dailyTokens": "daily_tokens"}
 
@@ -176,6 +179,8 @@ def changes_of(body: BaseModel, engine: str | None = None) -> dict[str, Any]:
         value = getattr(body, key)
         if key == "voice":
             value = _line_voice(value, engine)
+        if key == "lineProfile":
+            value = None if value == "default" else str(value)
         out[_STORE_FIELDS[key]] = value
     return out
 
@@ -281,9 +286,9 @@ async def _closed_reason(conn, ln: Line, has_access: bool, clip_kinds: set[str],
     model isn't judged."""
     if not ln.enabled:
         return "off"
-    if ln.project_id is None:
+    if not ln.ready:
         return "no_project"
-    if not has_access:
+    if ln.project_id and not has_access:
         return "no_access"
     if ln.access == "verified":
         if not set(clips.VERIFIED_KINDS) <= clip_kinds:
@@ -302,7 +307,7 @@ async def line_views(conn, lines: list[Line]) -> list[dict]:
         return []
     ids = [ln.id for ln in lines]
     profile_ids = [ln.profile_id for ln in lines if ln.profile_id]
-    project_ids = [ln.project_id for ln in lines if ln.project_id]
+    project_ids = [pid for ln in lines for pid in (ln.project_id, *ln.assigned_ids) if pid]
     # A profile switched off in the library stays the line's, but a call answers as the default profile
     # (profile_text.resolve skips a disabled one): `enabled` lets the console say so.
     cur = await conn.execute("SELECT id::text, name, enabled FROM assistant_profiles WHERE id = ANY(%s::uuid[])",
@@ -353,6 +358,8 @@ async def line_views(conn, lines: list[Line]) -> list[dict]:
             "dailyTokens": ln.daily_tokens, "callsToday": today, "lastCallAt": last,
             "transcripts": transcripts,                                    # what deleting the line takes with it
             "extension": ln.extension, "access": ln.access, "callerProjects": ln.caller_projects,                # 'anyone' | 'verified'
+            "routing": ln.routing,
+            "assignedProjects": [{"id": pid, "name": projects.get(pid)} for pid in ln.assigned_ids],
             "projectAccess": (ln.id in access) if ln.project_id else None,  # is the line's user still a member
             "attachedBy": attachers.get(ln.attached_by), "attachedAt": ln.attached_at,
             "managers": managers[ln.id],
@@ -470,9 +477,14 @@ async def save_line(open_conn, principal, line_id: str, changes: dict[str, Any],
         check_voice(changes["voice"])
     async with open_conn() as conn:
         line = await line_or_404(conn, line_id)
-        if changes.get("enabled") and line.project_id is None:
+        if "standalone_profile" in changes:
+            await check_profile(conn, changes["standalone_profile"], line.profile_id)
+        ready = changes["routing"] == "general" if "routing" in changes else line.ready
+        if changes.get("enabled") and not ready:
             raise no_project()
-        on_after = bool(changes.get("enabled", line.enabled)) and line.project_id is not None
+        on_after = bool(changes.get("enabled", line.enabled)) and ready
+        need_clips = changes.get("routing") in {"assigned", "general"} and (
+            set(clips.VERIFIED_KINDS) - await store.clip_kinds(conn, line_id))
         ms = await model_settings.settings_or_env(conn) if "model_id" in changes or on_after else None
     if ms is not None:
         model_id = await _check_model(ms, changes.get("model_id", line.model_id))
@@ -481,7 +493,7 @@ async def save_line(open_conn, principal, line_id: str, changes: dict[str, Any],
     after = dataclasses.replace(line, greeting=changes.get("greeting", line.greeting),
                                 voice=changes.get("voice", line.voice))
     rendered = None
-    if (after.greeting, after.voice) != (line.greeting, line.voice):
+    if need_clips or (after.greeting, after.voice) != (line.greeting, line.voice):
         rendered = await render_or_502(after)
     async with open_conn() as conn:
         with store_errors():

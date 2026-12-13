@@ -128,14 +128,14 @@ async def _count(conn, sql: str, key: str, at: datetime, limit: int, window_s: i
                                             "until": at + timedelta(seconds=hold_s)}))
 
 
-def _refusal(found: _Found, role: str | None, over: bool, *, choice: bool = False) -> str | None:
+def _refusal(found: _Found, role: str | None, over: bool, *, routing: str) -> str | None:
     """Why a right PIN still can't start the call, the first that fails in the plan's order; None when it can."""
     if not found.active:
         return "your account isn't active"
     if not found.chat:
         return "your account can't use chat"
-    if not authz.role_at_least(role, "reader"):
-        return "you have no projects to choose from" if choice else "you aren't a member of its project"
+    if routing != "general" and not authz.role_at_least(role, "reader"):
+        return "you have no projects to choose from" if routing == "assigned" else "you aren't a member of its project"
     if over:
         return "your daily limit is used up"
     return None
@@ -186,15 +186,19 @@ async def check_caller(open_conn, line: Line, phone_id: str, pin: str, *, deploy
     right = matched and found.user_id is not None
     subject = found.user_id if right else DUMMY_USER_ID
     async with open_conn() as conn:
-        if line.caller_projects and line.access == "verified":
-            cur = await conn.execute("SELECT role FROM project_members WHERE user_id = %s LIMIT 1", (subject,))
+        if line.general_chat and line.access == "verified":
+            role = None  # No project is opened. Account, chat and budget checks still apply.
+        elif line.caller_projects and line.access == "verified":
+            cur = await conn.execute(
+                "SELECT m.role FROM project_members m JOIN phone_project_routes r ON r.project_id = m.project_id "
+                "WHERE r.line_id = %s AND m.user_id = %s LIMIT 1", (line.id, subject))
             row = await cur.fetchone()
             role = row[0] if row else None
         else:
             role = await authz.project_role(conn, subject, line.project_id)
         over = await inference_budget.over_budget(conn, subject, deployment_budget)
         async with conn.transaction():
-            refusal = _refusal(found, role, over, choice=line.caller_projects)
+            refusal = _refusal(found, role, over, routing=line.routing)
             check = await _settle(conn, line, found, right, refusal, at, told)
     if check.outcome == "verified":
         logger.info("phone line %s: verified as %s", line.id, check.user_id)

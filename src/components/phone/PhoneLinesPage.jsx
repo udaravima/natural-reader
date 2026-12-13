@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Loader2, Phone } from 'lucide-react';
 import { phoneLinesApi } from '../../lib/phoneLinesApi';
 import { CLOSED_WORDS, limitsProblem, minutesText, secondsOf } from '../../lib/phoneCalls';
-import { AttachmentLine, HearWelcome, LineCalls } from '../admin/PhoneCallParts';
+import { AttachmentLine, HearWelcome, LineCalls, LineRouting } from '../admin/PhoneCallParts';
 import { SearchableSelect } from '../SearchableList';
 
 /**
@@ -22,13 +22,15 @@ const browserZone = () => {
 
 const formOf = (line) => ({
   greeting: line.greeting, voice: line.voice.voice, accent: line.voice.accent ?? '',
-  maxCallMin: minutesText(line.maxCallS), maxCalls: String(line.maxCalls), enabled: line.enabled,
+  maxCallMin: minutesText(line.maxCallS), maxCalls: String(line.maxCalls), routing: line.routing ?? 'fixed', lineProfile: line.profile?.id ?? 'default', enabled: line.enabled,
 });
 
 /** Only what differs from the saved line, in the manager's body: never the engine, model or name. `google`: the
  * line's engine has an English accent, which travels with the voice. */
 function patchBody(f, line, google) {
   const out = {};
+  if (!line.project && f.routing !== 'fixed' && f.lineProfile !== (line.profile?.id ?? 'default')) out.lineProfile = f.lineProfile;
+  if (f.routing !== (line.routing ?? 'fixed')) out.routing = f.routing;
   if (f.greeting.trim() !== line.greeting) out.greeting = f.greeting.trim();
   if (f.voice !== line.voice.voice || (google && f.accent !== (line.voice.accent ?? ''))) {
     out.voice = { voice: f.voice, ...(google && f.accent ? { accent: f.accent } : {}) };
@@ -114,7 +116,8 @@ function LineCard({ theme, api, line: initial, zone, showToast, onDirtyChange })
         <h2 className="text-sm font-bold">{line.name}</h2>
         <span className={`text-xs ${state.tone}`}>{state.text}</span>
       </div>
-      <AttachmentLine theme={theme} line={line} />
+      {(line.project || line.assignedProjects?.length > 0) && <AttachmentLine theme={theme} line={line} />}
+      <LineRouting api={api} line={line} form={form} set={set} theme={theme} busy={busy} />
       {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
 
       <Field theme={theme} label="Welcome message">
@@ -144,7 +147,7 @@ function LineCard({ theme, api, line: initial, zone, showToast, onDirtyChange })
         </Field>
       </div>
       <label className="flex items-center gap-2 text-xs min-h-11 md:min-h-0">
-        <input type="checkbox" aria-label="Line is on" checked={form.enabled} disabled={!line.project && !form.enabled}
+        <input type="checkbox" aria-label="Line is on" checked={form.enabled} disabled={!line.project && !line.assignedProjects?.length && form.routing !== 'general' && !form.enabled}
           onChange={(e) => set({ enabled: e.target.checked })} />
         Line is on
       </label>

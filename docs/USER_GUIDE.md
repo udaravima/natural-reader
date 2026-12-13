@@ -268,7 +268,7 @@ jump to the first and last.
 | **Documents** | Limits on Docling conversion ([below](#documents-what-a-conversion-may-use)) |
 | **Chat** | The assistant's profile, the web search mode and whether the microphone is on ([below](#speaking-a-message)) |
 | **Defaults for users** | Defaults for speech and reading preferences, plus the shared thinking setting for typed chats |
-| **Phone lines** | Numbers people can ring to talk to an assistant that uses one project per call: the line's extension, model and managers ([below](#phone-lines-calls-answered-from-a-project)) |
+| **Phone lines** | Numbers people can ring to talk to an assistant that handles general questions or one project per call: the line's extension, model and managers ([below](#phone-lines-calls-answered-from-a-project)) |
 | **Usage** | Token use by model, by person and by day ([below](#usage-who-spent-tokens-on-which-model)) |
 | **Deployment** | The deployment timezone, and the server's own values read-only |
 
@@ -764,7 +764,7 @@ query.
 ### Phone lines: calls answered from a project
 
 A **phone line** lets someone ring a number and talk to an assistant that answers from
-one project's documents per call. Admins can [enable spoken project choice](PHONE_LINES.md#one-extension-for-many-projects) on verified lines. Setup, the settings and troubleshooting for whoever runs the
+general questions or uses one project per call. Line managers can [enable spoken project choice](PHONE_LINES.md#one-extension-for-many-projects) on verified lines. Setup, the settings and troubleshooting for whoever runs the
 server are in [PHONE_LINES.md](PHONE_LINES.md). Four people each do a part, each in a
 different place:
 
@@ -780,9 +780,7 @@ different place:
 **What you need first.** The server's listener has to be on (the section says
 "The phone listener is off. Set PHONE_AUDIOSOCKET_LISTEN and PHONE_AUDIOSOCKET_ALLOW, then
 restart." until it is). The app doesn't change your phone system: you paste three lines into
-it yourself. The app only speaks English. A new line has **no project**: someone who manages
-it puts one on from the project's page ([below](#on-a-project-the-phone-tab)), and until
-then the line can't be switched on.
+it yourself. The app only speaks English. Save the new line, then choose **Line mode**. **Single project** uses an attachment on a project's Phone tab. **Assigned projects** lets verified callers choose from the projects assigned to the extension that they belong to. **General chat** uses no project. Both standalone modes require phone verification and let you choose **Answers as**.
 
 **The list.** Above it a line reads "Listening for your phone system at … · N calls now".
 Each line shows its name and what a caller would get now: **On**, **Off**, or, in amber,
@@ -809,7 +807,7 @@ who may call it (**Anyone may call** or **Verified users only**), and how many c
 | **Longest call (minutes)** | 1 to 60 (a fraction such as 1.5 is fine). The call ends at the limit. Default 10. |
 | **Calls at once** | 1 to 20 callers on this line together; the next hears "busy". Default 2. |
 | **Tokens a day** | The most model tokens the line may spend a day. As the hint beside it says, "Empty: the server's default. 0: no limit." (the server's default is its daily budget, or none). A spent budget closes the line until the next day. On a members-only line each caller's own budget applies instead. |
-| **Line is on** | Switches the line on. It starts off, and can't be on without a project. |
+| **Line is on** | Switches the line on. It starts off. General chat can run without a project. |
 | **Save line** | Saves, and renders the line's recorded phrases in its voice (this takes a few seconds). |
 | **Cancel** / **Back to the lines** | Leaves the editor. With unsaved changes you are asked first. |
 | **Delete line** | Deletes the line and its call records, after you confirm. A members-only caller's chat survives it (it is theirs); a line with a call in progress can't be deleted. |
@@ -859,7 +857,9 @@ If you manage no line the page says "You manage no phone line."
 #### On a project, the Phone tab
 
 Any maintainer or owner of a project sees a **Phone** tab on its page (beside Documents, Members and Activity).
-To **put the project on a line** they must also manage a line that has no project yet (an admin who maintains
+Under **Shared verified lines**, check each extension that should offer the project. Uncheck to remove only that pairing. Both actions require managing that line and maintaining or owning the project. Removing its last assignment switches a shared line off.
+
+To **put the project on a single-project line** they must also manage a line that has no project yet (an admin who maintains
 the project sees every free line); someone who doesn't gets "You don't manage a free line. An admin can make you a
 line's manager." **Put this project on a line** asks for:
 
@@ -879,7 +879,7 @@ Open Settings (the gear) and choose **Phone**. It shows **Your
 phone id** (six digits, kept as text so a leading zero stays) and lets you set, **Change PIN** or **Remove PIN**.
 A PIN is 4 to 8 digits, not one digit repeated and not a straight run like 1234; you type it twice. It
 needs your browser sign-in. On a members-only line you key the id and `#`, then the PIN and `#`; with no PIN set
-you can't get in. You also need chat access, remaining budget and membership in the line's project or, on a line with voice selection, at least one project. If the
+you can't get in. You also need chat access and remaining budget. A project line requires membership in at least one project on that line. General chat requires no project membership. If the
 PIN is right but one of these stops the call, the caller hears only "That didn't match", and the real reason
 appears under the bell (notifications): "A call to <line> couldn't start: …". Five wrong PINs on your id pause phone
 sign-in for 15 minutes, and the bell tells you.

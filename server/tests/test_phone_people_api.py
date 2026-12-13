@@ -459,3 +459,46 @@ async def test_a_line_i_cannot_see_is_404_whatever_i_ask(as_user, db_conn, world
                           (world["A"], world["ids"]["m"]))
     refusal(await as_user(world["m"]).put(f"{URL}/lines/{on_b.id}/attachment", json={**body, "projectId": world["A"]}),
             409, "line_taken")
+
+
+async def test_many_to_many_requires_both_roles(as_user, db_conn, world):
+    manager = as_user(world["p"])
+    await db_conn.execute("UPDATE users SET capabilities = '{reader,chat}' WHERE id = %s", (world["ids"]["m"],))
+    await seed.add_member(db_conn, world["B"], world["ids"]["p"], "maintainer")
+    lines = [await make_line(db_conn, world, managers=["m", "p"]) for _ in range(2)]
+    for line in lines:
+        path = f"{URL}/lines/{line.id}"
+        assert (await manager.patch(path, json={"routing": "assigned"})).status_code == 200
+        assert (await manager.patch(path, json={"enabled": True})).status_code == 422
+        for project in ("A", "B"):
+            url = f"{path}/projects/{world[project]}"
+            assert (await manager.put(url)).status_code == 200
+            assert (await manager.put(url)).status_code == 200
+        assert (await manager.patch(path, json={"enabled": True})).status_code == 200
+        assert (await manager.patch(path, json={"routing": "general"})).status_code == 422
+        url = f"{path}/projects/{world['A']}"
+        for user in ("owner", "m"):
+            assert (await as_user(world[user]).put(url)).status_code == 403
+            assert (await as_user(world[user]).delete(url)).status_code == 403
+        assert (await as_user(world["admin"]).put(url)).status_code == 404
+        assert [name for _, name in await store.caller_projects(db_conn, line.id, world["ids"]["m"])] == ["Project A"]
+    views = (await manager.get(f"{URL}/lines")).json()
+    assert all(len(v["assignedProjects"]) == 2 for v in views)
+    assert (await manager.delete(url)).status_code == 200
+    assert (await store.get_line(db_conn, line.id)).enabled
+    assert (await manager.delete(f"{path}/projects/{world['B']}")).status_code == 200
+    assert not (await store.get_line(db_conn, line.id)).enabled
+    assert len((await store.get_line(db_conn, lines[0].id)).assigned_ids) == 2
+
+
+async def test_general_line_without_project(as_user, db_conn, world):
+    line = await make_line(db_conn, world, managers=["m"])
+    path = f"{URL}/lines/{line.id}"
+    client = as_user(world["m"])
+    profile = await profile_library.create_profile(db_conn, name="General", description="", text="x", updated_by=None)
+    response = await client.patch(path, json={"routing": "general", "enabled": True, "lineProfile": profile.id})
+    assert response.json()["profile"]["id"] == str(profile.id)
+    assert response.status_code == 200, response.text
+    assert response.json()["project"] is None and response.json()["access"] == "verified"
+    assert response.json()["closedReason"] is None
+    assert not (await client.get(f"{URL}/lines")).json()[0]["can"]["attach"]

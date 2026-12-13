@@ -10,8 +10,59 @@ import { END_REASONS, WARNING, lengthText, plural, profileLabel } from '../../li
 
 const ACCESS_WORDS = { anyone: 'Anyone may call', verified: 'Verified users only' };
 
+/** Shared by administrators and line managers. Empty assignment lists stay closed. */
+export function LineRouting({ line, form, set, theme, busy, api }) {
+  const [profiles, setProfiles] = useState([]);
+  const standalone = !!line && !line.project && form.routing !== 'fixed';
+  useEffect(() => {
+    if (!standalone) return;
+    let closed = false;
+    api.profiles().then((items) => { if (!closed) setProfiles(items); }).catch(() => {});
+    return () => { closed = true; };
+  }, [api, standalone]);
+  if (!line || line.project) return null;
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      <label className="flex flex-col gap-1">
+        Line mode
+        <select className={`rounded border px-2 py-1 ${theme.bg} ${theme.text} ${theme.border}`}
+          value={form.routing} disabled={busy || !!line.assignedProjects?.length}
+          onChange={(e) => set({ routing: e.target.value, enabled: false })}>
+          <option value="fixed">Single project</option>
+          <option value="assigned">Assigned projects · verified callers</option>
+          <option value="general">General chat · verified callers</option>
+        </select>
+      </label>
+      <p className={theme.textSecondary}>
+        {line.assignedProjects?.length ? 'Remove assignments on the projects’ Phone tabs to change line mode.'
+          : form.routing === 'general' ? 'No project required. Callers sign in with their phone ID and PIN.'
+          : form.routing === 'assigned' ? 'Save, then assign this line from each project’s Phone tab. Callers choose from their memberships on this line.'
+            : "No project yet. A manager who maintains a project puts it on this line from the project's page."}
+      </p>
+      {standalone && (
+        <label className="flex flex-col gap-1">
+          Answers as
+          <select value={form.lineProfile} onChange={(e) => set({ lineProfile: e.target.value })}
+            className={`rounded border px-2 py-1 ${theme.bg} ${theme.text} ${theme.border}`} disabled={busy}>
+            <option value="default">Default profile</option>
+            {line.profile && !profiles.some((p) => p.id === line.profile.id) &&
+              <option value={line.profile.id}>{profileLabel(line.profile)}</option>}
+            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
+
 /** The project on a line, who may call it and who answers: read-only. A project gets on a line from its own page. */
 export function AttachmentLine({ theme, line }) {
+  if (!line.project && line.routing === 'general') {
+    return <p className="text-xs">General chat · Verified users only</p>;
+  }
+  if (!line.project && line.routing === 'assigned') {
+    return <p className="text-xs">Assigned projects · {line.assignedProjects?.map((p) => p.name).join(', ') || 'None yet'}</p>;
+  }
   if (!line.project) {
     return (
       <p className={`text-[10px] ${theme.textSecondary}`}>
@@ -24,6 +75,7 @@ export function AttachmentLine({ theme, line }) {
       <p className={`text-xs ${theme.text}`}>
         {`${line.project.name} · ${ACCESS_WORDS[line.access] ?? line.access} · answers as ${line.profile?.name ? profileLabel(line.profile) : 'Default profile'}`}
       </p>
+      {!!line.assignedProjects?.length && <p className="text-xs">Also assigned to {line.assignedProjects.map((p) => p.name).join(', ')}</p>}
       {line.access === 'anyone' && <p className="text-[10px] text-amber-500">{WARNING}</p>}
     </>
   );

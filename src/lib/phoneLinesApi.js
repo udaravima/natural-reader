@@ -14,7 +14,7 @@
  *   deleteCall(id)           a manager deletes one call
  */
 import { apiFetch } from '../utils/apiFetch';
-import { refusal } from './phoneApi';
+import { lineProfiles, refusal } from './phoneApi';
 
 const BASE = '/v1/phone';
 const enc = encodeURIComponent;
@@ -32,6 +32,7 @@ export function phoneLinesApi(host, port) {
   };
   const line = (id) => `/lines/${enc(id)}`;
   return {
+    profiles: () => lineProfiles(host, port),
     lines: () => call('/lines'),
     updateLine: (id, body) => call(line(id), { method: 'PATCH', body }),
     voices: (id) => call(`${line(id)}/voices`),
@@ -42,6 +43,7 @@ export function phoneLinesApi(host, port) {
       return res.blob();
     },
     /** `{ projectId, profileId, access }`: access is 'anyone' or 'verified'. */
+    assign: (id, projectId, assigned) => call(`${line(id)}/projects/${enc(projectId)}`, { method: assigned ? 'PUT' : 'DELETE' }),
     attach: (id, body) => call(`${line(id)}/attachment`, { method: 'PUT', body }),
     detach: (id) => call(`${line(id)}/attachment`, { method: 'DELETE' }),
     calls: (id) => call(`${line(id)}/calls`),

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from .. import chat_voice
@@ -51,6 +51,8 @@ class ManagerPatch(BaseModel):
     maxCallS: MaxCallS | None = None
     maxCalls: MaxCalls | None = None
     enabled: StrictBool | None = None
+    routing: Literal["fixed", "assigned", "general"] | None = None
+    lineProfile: UUID | Literal["default"] | None = None
 
     @model_validator(mode="after")
     def _none_stay_unset(self):
@@ -136,7 +138,9 @@ async def list_lines(principal: deps.Principal = Depends(deps.get_current_user),
     for ln, view in zip(lines, views):
         manage = _is_admin(principal) or ln.id in managed
         change = ln.project_id is not None and role_at_least(roles.get(ln.project_id), "maintainer")
-        view["can"] = {"manage": manage, "attach": ln.project_id is None and manage, "changeAttachment": change,
+        if not manage:
+            view["assignedProjects"] = []
+        view["can"] = {"manage": manage, "attach": ln.routing == "fixed" and ln.project_id is None and manage, "changeAttachment": change,
                        "detach": ln.project_id is not None and (manage or change)}
     return views
 
@@ -177,6 +181,31 @@ async def greeting_clip(line_id: UUID, principal: deps.Principal = Depends(deps.
 
 # ---------- the project on a line ----------
 
+@router.put("/lines/{line_id}/projects/{project_id}")
+@router.delete("/lines/{line_id}/projects/{project_id}")
+async def assignment(line_id: UUID, project_id: UUID, request: Request,
+                     principal: deps.Principal = Depends(deps.get_current_user), open_conn=Depends(phone_conn)):
+    """Only a line manager who maintains this particular project can change the pairing."""
+    lid, pid = str(line_id), str(project_id)
+    async with open_conn() as conn, conn.transaction():
+        await conn.execute("SELECT id FROM phone_lines WHERE id = %s FOR UPDATE", (lid,))
+        line = _need_manager(await _standing(conn, principal, lid, must_see=False)).line
+        await require_project_role(conn, principal, pid, "maintainer", admin_ok=False, lock=True)
+        if not line.caller_projects or line.access != "verified" or pid == line.project_id:
+            raise refuse(409, "line_changed", "Choose an assigned-project line and a new project.")
+        if request.method == "PUT":
+            await conn.execute(
+                "INSERT INTO phone_line_projects (line_id, project_id, assigned_by) VALUES (%s,%s,%s) "
+                "ON CONFLICT DO NOTHING", (lid, pid, principal.user_id))
+        else:
+            if await store.live_call_exists(conn, line_id=lid):
+                raise phone_admin.in_progress()
+            await conn.execute("DELETE FROM phone_line_projects WHERE line_id = %s AND project_id = %s", (lid, pid))
+            await conn.execute("UPDATE phone_lines SET enabled = FALSE WHERE id = %s AND project_id IS NULL "
+                               "AND NOT EXISTS (SELECT 1 FROM phone_line_projects WHERE line_id = %s)", (lid, lid))
+        return {"ok": True}
+
+
 @router.put("/lines/{line_id}/attachment")
 async def attach(line_id: UUID, body: AttachIn, principal: deps.Principal = Depends(deps.get_current_user),
                  open_conn=Depends(phone_conn)):
@@ -209,7 +238,10 @@ async def attach(line_id: UUID, body: AttachIn, principal: deps.Principal = Depe
                         raise refuse(409, "line_changed",
                                      "This line was changed by someone else meanwhile. Load it again and retry.")
                     await store.save_clips(conn, lid, rendered)
-        return await people_view(conn, saved)
+        view = await people_view(conn, saved)
+        if not (await _standing(conn, principal, lid)).manager:
+            view["assignedProjects"] = []
+        return view
 
 
 @router.delete("/lines/{line_id}/attachment")

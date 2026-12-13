@@ -28,6 +28,10 @@ function mount(lines, { profileList = profiles } = {}) {
   const state = { sent: [], lines };
   apiFetch.mockImplementation(async (h, p, path, opts = {}) => {
     const method = opts.method ?? 'GET';
+    if (path.endsWith('/projects/' + PROJECT.id)) {
+      state.sent.push({ method, path });
+      return json(200, { ok: true });
+    }
     if (path === '/v1/phone/lines') return json(200, state.lines);
     if (path === '/v1/chat/profiles') return json(200, { profiles: profileList });
     if (/^\/v1\/phone\/lines\/[^/]+\/attachment$/.test(path)) {
@@ -43,6 +47,22 @@ function mount(lines, { profileList = profiles } = {}) {
 
 describe('PhoneTab', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('adds or removes one pairing at a time across shared lines', async () => {
+    const shared = { routing: 'assigned', can: can({ manage: true }) };
+    const { state } = mount([line(shared), line({ ...shared, id: L2, name: 'Desk B', assignedProjects: [PROJECT] })]);
+    const add = await screen.findByLabelText(/Front desk/);
+    expect(add.checked).toBe(false);
+    fireEvent.click(add);
+    const remove = screen.getByLabelText(/Desk B/);
+    await waitFor(() => expect(remove.disabled).toBe(false));
+    expect(remove.checked).toBe(true);
+    fireEvent.click(remove);
+    await waitFor(() => expect(state.sent).toEqual([
+      { method: 'PUT', path: `/v1/phone/lines/${L1}/projects/${PROJECT.id}` },
+      { method: 'DELETE', path: `/v1/phone/lines/${L2}/projects/${PROJECT.id}` },
+    ]));
+  });
 
   it('puts the project on a free line I manage', async () => {
     const { state } = mount([line({ can: can({ manage: true, attach: true }) }), line({ id: L2, name: 'Back', extension: null, can: can({ manage: true }) })]);

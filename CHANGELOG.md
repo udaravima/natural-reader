@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Assign multiple projects to multiple verified lines or use a standalone general chat line. Migration 042 restricts voice choices to the caller's memberships on the selected line.
 - Let verified callers choose a project by name or spoken number on one extension. [Enable it per line](docs/PHONE_LINES.md#one-extension-for-many-projects) after migration 041. Existing lines keep their fixed project by default.
 - Refresh verified phone calls and their open transcripts while Chat is visible.
 - Pause for at least one second after verification before greeting the caller.
