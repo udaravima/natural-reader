@@ -1,0 +1,192 @@
+import { test, expect } from '@playwright/test';
+import { loadFixture, sseText } from '../src/lib/chatFixtures.testutil.js';
+import AxeBuilder from '@axe-core/playwright';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+
+// Eight seconds of PCM so that Chromium exercises real media time without a model.
+function wav() {
+    const b = Buffer.alloc(44 + 8 * 8000, 128);
+    b.write('RIFF'); b.writeUInt32LE(b.length - 8, 4); b.write('WAVEfmt ', 8);
+    b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28);
+    b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34);
+    b.write('data', 36); b.writeUInt32LE(b.length - 44, 40);
+    return b.toString('base64');
+}
+
+const projects = ['Hill', 'Harbor'].map(name => {
+    const id = name.toLowerCase();
+    const body = readFileSync('docs/demo/' + id + '/README.md', 'utf8');
+    return { id, name, body, doc_id: createHash('sha256').update(body).digest('hex') };
+});
+
+async function start(page, signedIn = true) {
+    const routes = {
+        '/v1/auth/me': { id: 'test', email: 'reader@example.org', capabilities: ['reader', 'chat'] },
+        '/v1/health': { status: 'ok', database: 'ok', model_loaded: true },
+        '/v1/projects': projects.map(({ id, name }) => ({ id, name, my_role: 'reader' })),
+        '/v1/synthesize': { audio_base64: wav() },
+        '/v1/inference/models': { models: [{ id: 'ollama:test', name: 'test', provider: 'ollama', capabilities: {} }] },
+    };
+    for (const { id, doc_id } of projects) {
+        routes['/v1/projects/' + id + '/documents'] = [{ name: 'README.md', doc_id, version: 1 }];
+    }
+    await page.route('**/v1/**', route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/v1/auth/me' && !signedIn) return route.fulfill({ status: 401, json: {} });
+        if (path.endsWith('/turns')) {
+            const events = loadFixture('context');
+            events.find(e => e.type === 'text-delta').delta = 'Twice every 30 seconds (page 1).';
+            Object.assign(events[1].items[0], { docId: projects[1].doc_id, docName: 'README.md', pages: [1] });
+            return route.fulfill({ contentType: 'text/event-stream', body: sseText(events) });
+        }
+        const file = projects.find(doc => path === '/v1/docs/' + doc.doc_id + '/file');
+        if (file) return route.fulfill({ contentType: 'text/markdown', body: file.body });
+        return route.fulfill({ json: routes[path] ?? [] });
+    });
+    await page.goto('/');
+    return () => { signedIn = true; };
+}
+
+async function audit(page) {
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(a =>
+        a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
+    const problems = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+    expect.soft(problems.violations.map(v => [v.id, v.nodes.map(n => n.target)])).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+test('sign in again and reach the reader by keyboard', async ({ page }) => {
+    const authenticate = await start(page, false);
+    await expect(page.getByText('Sign in', { exact: true })).toBeVisible();
+    authenticate();
+    await page.reload();
+    await expect(page.getByText('From Library', { exact: true })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.getByText('Skip to main content')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#reader-main')).toBeFocused();
+});
+
+test('open a local file, pause mid-sentence and resume the same clip', async ({ page }) => {
+    await page.addInitScript(() => {
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function (...args) {
+            window.clip = this;
+            return play.apply(this, args);
+        };
+    });
+    await start(page);
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByText('Choose file', { exact: true }).click();
+    await (await chooser).setFiles({ name: 'sample.txt', mimeType: 'text/plain',
+        buffer: Buffer.from('Listen to this example before continuing. Here is a second sentence.') });
+    const toggle = page.getByTitle('Play/Pause (Space)');
+    await toggle.click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    await toggle.click();
+    await page.waitForFunction(() => window.clip.paused);
+    const paused = await page.evaluate(() => {
+        window.original = window.clip;
+        window.firstUrl = window.clip.src;
+        window.clip.addEventListener('play', () => { window.resumedAt = window.clip.currentTime; }, { once: true });
+        return window.clip.currentTime;
+    });
+    await toggle.click();
+    await page.waitForFunction(t => window.clip.currentTime > t + 0.2, paused);
+    expect(await page.evaluate(() => window.resumedAt)).toBeGreaterThanOrEqual(paused - 0.01);
+    expect(await page.evaluate(() => window.clip === window.original && window.clip.src === window.firstUrl)).toBe(true);
+    await page.evaluate(() => { window.clip.currentTime = window.clip.duration - 0.1; });
+    await page.waitForFunction(() => window.clip.src !== window.firstUrl && !window.clip.paused);
+});
+
+for (const width of [360, 1280]) {
+    test('project picker and accessibility at ' + width, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await start(page);
+        const library = page.getByText('From Library', { exact: true });
+        await expect(library).toBeVisible();
+        await audit(page);
+        await library.click();
+        await page.getByText('Hill', { exact: true }).click();
+        await page.getByText('README.md', { exact: true }).click();
+        await expect(page.getByText(/observatory beacon flashes/).first()).toBeVisible();
+        await audit(page);
+    });
+}
+
+test('chat citation opens the source document', async ({ page }) => {
+    await start(page);
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await page.locator('select:visible').selectOption('ollama:test');
+    await page.locator('textarea:visible').fill('Find the lighthouse');
+    await page.getByTitle('Send (Enter)').click();
+    await page.getByTitle('Open page 1').last().click();
+    await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+});
+
+test('extension toolbar pauses, resumes and stops playback', async ({ page }) => {
+    await page.addInitScript(audio => {
+        window.chrome.runtime = {
+            async sendMessage({ type }) {
+                if (type === 'read-aloud:session') return { chunks: [['sample']] };
+                if (type === 'read-aloud:stop') window.stopped = true;
+                return { ok: true, audio };
+            },
+        };
+        window.chrome.storage = {
+            sync: { get: async () => ({}) },
+            session: { get: async () => ({ activeRead: 'fixture' }) },
+            onChanged: { addListener() {}, removeListener() {} },
+        };
+        window.Audio = class extends Audio {
+            constructor() { super(); window.player = this; }
+        };
+    }, wav());
+    await page.goto('/extension/toolbar/toolbar.html#fixture');
+    await page.waitForFunction(() => window.player?.currentTime > 0);
+    await page.getByRole('button', { name: 'Pause' }).click();
+    expect(await page.evaluate(() => window.player.paused)).toBe(true);
+    await page.getByRole('button', { name: 'Play' }).click();
+    await page.waitForFunction(() => !window.player.paused);
+    await page.getByRole('button', { name: 'Stop' }).click();
+    await page.waitForFunction(() => window.stopped && window.player.paused);
+});
+
+test('Talk interrupts an audible reply on a second utterance', async ({ page }) => {
+    await page.route('**/talk-fixture', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await page.goto('/talk-fixture');
+    await page.evaluate(async audio => {
+        const { createConversation } = await import('/src/lib/speech/conversation.js');
+        const player = new Audio();
+        const turns = [];
+        window.talk = { player, turns };
+        const conversation = createConversation({
+            audio: player,
+            settings: { max_no_speech: 0.4, min_logprob: -1 },
+            transcribe: async () => ({ text: turns.length ? 'Wait a moment' : 'Hello there',
+                no_speech: 0.05, avg_logprob: -0.3 }),
+            synthesize: async () => 'data:audio/wav;base64,' + audio,
+            revoke() {},
+            send: (text, options) => new Promise(resolve => {
+                turns.push({ text, options, resolve });
+                options.onStart('reply');
+                if (turns.length === 1) options.onText('First sentence. Another sentence. ');
+            }),
+            abort: () => { window.talk.aborted = true; turns[0].resolve({ sent: true }); },
+        });
+        window.talk.speak = () => {
+            conversation.speechStarted();
+            conversation.speechEnded(new Float32Array(160));
+        };
+        window.talk.speak();
+    }, wav());
+    await page.waitForFunction(() => window.talk.player.currentTime > 0);
+    await page.evaluate(() => window.talk.speak());
+    await page.waitForFunction(() => window.talk.turns.length === 2);
+    expect(await page.evaluate(() => {
+        const { player, aborted, turns } = window.talk;
+        return [aborted, player.paused, turns[1].text, turns[1].options.heard.messageId];
+    })).toEqual([true, true, 'Wait a moment', 'reply']);
+});
