@@ -33,7 +33,7 @@ from ..llm.router import UnknownModel
 from ..llm.types import (Attachment, CallSettings, Capabilities, FeatureDropped, Finish, Message,
                          ProviderError, ProviderTimeout, ProviderUnavailable, ReasoningDelta,
                          TextDelta, ToolCall, ToolCallReady, ToolSpec, Usage)
-from ..services import (app_identity, chat_options, deployment_settings, doc_pipeline,
+from ..services import (app_identity, chat_options, chat_media, deployment_settings, doc_pipeline,
                         inference_budget, model_settings, user_memory)
 from ..services.doc_outlines import Outline, load_outlines
 from ..services.doc_search import ReadableDoc, readable_doc
@@ -44,6 +44,7 @@ from .config import ChatConfig
 from .context import TurnInput, build_context, history_real_values, today_text
 from .evidence import EvidencePool
 from .privacy import PrivacyEnvelope
+from .pending_web import INTERIM_RULE, PendingWeb
 from .project_map import ProjectMap, build_doc_outline_map, build_map
 from .project_scope import ProjectScope, load_library_scope, load_project_scope
 from .prompt import OUTLINE, document_tools_offered
@@ -53,7 +54,7 @@ from .sources import answer_sources, sources_by_document, web_sources
 from .store import TurnClaim, title_from_prompt
 from .tools import ToolContext, ToolRun, TurnTools, available_tools, offered_on, result_text, tool_spec
 from .tools.scope import scope_docs
-from .web_consent import (APP_WEB_CALL_ID, app_web_exchange, app_web_search, clean_query, offer_note, search_possible,
+from .web_consent import (APP_WEB_CALL_ID, app_web_search, clean_query, offer_note, search_possible,
                           web_offer)
 
 logger = logging.getLogger(__name__)
@@ -142,6 +143,7 @@ class TurnRequest:
     # The profile the person picked for this turn (chat/profile_text.py); None: the chat's own, else the default.
     profile_id: str | None = None
     library: bool = False
+    interactive: bool = False
 
 
 @dataclass
@@ -284,10 +286,47 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
         seq += 1
         return {"type": kind, "seq": seq, **fields}
 
-    def tool_result(run: ToolRun) -> dict[str, Any]:
+    # Some adapters restart fallback IDs at call_0 on each step. Keep the
+    # provider's IDs in its transcript but correlate browser events across steps.
+    event_ids = set()
+
+    def event_id(call_id):
+        key = call_id
+        while key in event_ids:
+            key += "-next"
+        event_ids.add(key)
+        return key
+
+    def tool_result(run: ToolRun, key: str) -> dict[str, Any]:
         if run.ok:
-            return ev("tool-output-available", toolCallId=run.call_id, output=run.summary["result_summary"])
-        return ev("tool-output-error", toolCallId=run.call_id, errorText=run.result["error"])
+            return ev("tool-output-available", toolCallId=key, output=run.summary["result_summary"])
+        return ev("tool-output-error", toolCallId=key, errorText=run.result["error"])
+
+    pending = PendingWeb()
+
+    async def finish_searches():
+        # Replace provisional tool responses in place. Never feed a stale
+        # "pending" instruction to a later turn or count a lookup twice.
+        while pending.searches:
+            search = pending.searches[0]
+            run = await search.task
+            elapsed = time.monotonic() - search.started
+            if search.approved:
+                timings.web_search_s = elapsed
+                timings.web_search_failed = not run.ok
+            else:
+                timings.tool(run.name, offered, elapsed, run.ok)
+            search.summary.update(run.summary)
+            payload = result_text(run.result)
+            if not search.approved or pending.overlapped:
+                search.history.update(hot_result=_cap_hot_result(state, payload, cfg.history_hot_chars,
+                                                                  len(pending.searches)),
+                                      cold_digest=_cold_digest(run))
+            if search.last_round:
+                payload = result_text({**run.result, "note": LAST_ROUND_NOTE})
+            messages[search.position] = replace(messages[search.position], content=payload)
+            pending.searches.pop(0)
+            yield tool_result(run, search.event_id)
 
     state = _State()
     started = time.monotonic()
@@ -327,16 +366,18 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
         max_rounds, settings, project_map = setup.max_rounds, setup.settings, setup.project_map
         app_exchange = ()
         if web_query and setup.tools_on and search_possible():
-            # The user's yes: search before the model's first step and hand it the result as a tool exchange.
-            yield ev("tool-input-available", toolCallId=APP_WEB_CALL_ID, toolName="web_search",
+            # Keep the normal context trimming path for fast approved searches.
+            # A slower request keeps running during document prefetch and the first step.
+            key = event_id(APP_WEB_CALL_ID)
+            yield ev("tool-input-available", toolCallId=key, toolName="web_search",
                      input={"query": web_query}, round=0)
-            t0 = time.monotonic()
-            web_run = await app_web_search(tool_ctx, web_query)
-            timings.web_search_s = time.monotonic() - t0
-            timings.web_search_failed = not web_run.ok
-            state.tool_calls.append(web_run.summary)
-            yield tool_result(web_run)
-            app_exchange = app_web_exchange(web_run)
+            approved = ToolCall(APP_WEB_CALL_ID, "web_search", {"query": web_query})
+            messages = [Message("assistant", "", tool_calls=(approved,))]
+            pending.start(approved, key, app_web_search(tool_ctx, web_query), state, messages, approved=True)
+            if not tool_ctx.interactive or not await pending.slow():
+                async for event in finish_searches():
+                    yield event
+            app_exchange = tuple(messages)
         elif web_query:
             logger.info("An approved web search was not run: the model has no tools this turn, or no search engine is set up")
         t0 = time.monotonic()
@@ -356,8 +397,17 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
         # (The user's own messages are theirs to search with.)
         tool_ctx.seen_text.extend(m.content for m in history if m.role == "assistant")
         tool_ctx.seen_text.extend(m.content for m in built.messages if m.role == "tool")
-        _record_initial_exchanges(state, built.messages, cfg.history_hot_chars)
-        turn_tools = TurnTools(tool_ctx)
+        # An approved exchange is the final pair in the built context. Bind
+        # its pending response to that pair, after the document prefetch.
+        if pending.searches:
+            pending.assistant_index = len(built.messages) - 2
+            search = pending.searches[0]
+            search.position = len(built.messages) - 1
+            _record_initial_exchanges(state, built.messages[:-2], cfg.history_hot_chars)
+            state.tool_exchanges.append({"text": "", "calls": [search.history]})
+        else:
+            _record_initial_exchanges(state, built.messages, cfg.history_hot_chars)
+        turn_tools = TurnTools(replace(tool_ctx, reply_id=claim.turn_id))
         # A project reply's citations name documents: the names it was told, saved with it, are what the client
         # links against (spec 5.7).
         notes = [*built.notes, *([_scope_note(project)] if project is not None else [])]
@@ -420,11 +470,24 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             step = state.steps
             timings.step(step)
             tools_now = offered if rounds < max_rounds and pending_offer is None else []
+            if pending.searches and all(s.task.done() for s in pending.searches):
+                async for event in finish_searches():
+                    yield event
+            interim = bool(pending.searches)
+            step_messages, step_settings = messages, settings
+            if interim:
+                # Only one independent step per turn. Never start more web
+                # requests or a user-facing action on provisional information.
+                tools_now = [t for t in tools_now if t.source == "document" or t.name == "current_time"]
+                step_messages = list(messages)
+                step_messages[0] = replace(messages[0], content=messages[0].content + "\n" + INTERIM_RULE)
+                limit = settings.num_predict
+                step_settings = replace(settings, num_predict=min(256, limit) if limit and limit > 0 else 256)
             # rounds > 0: "max-steps" means a tool round actually ran and got
             # capped, not merely that CHAT_MAX_TOOL_ROUNDS=0 kept tools off
             # from the first step (fix round 1, item 3).
             capped = bool(offered) and rounds > 0 and not tools_now
-            state.pending_messages = messages
+            state.pending_messages = step_messages
             state.pending_output = ""
             state.pending_usage = None
             state.step_recorded = False
@@ -438,10 +501,13 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             last_flush = time.monotonic()
             failed = False
             try:
-                async with aclosing(router.stream_chat(req.model_id, messages, [tool_spec(t, tool_ctx) for t in tools_now],
-                                                       settings)) as stream:
+                async with aclosing(router.stream_chat(req.model_id, step_messages, [tool_spec(t, tool_ctx) for t in tools_now],
+                                                       step_settings)) as stream:
                     async for chunk in stream:
                         timings.chunk(chunk)
+                        if interim and pending.searches and all(s.task.done() for s in pending.searches):
+                            async for event in finish_searches():
+                                yield event
                         if isinstance(chunk, ReasoningDelta):
                             if not open_reasoning:
                                 open_reasoning = True
@@ -463,7 +529,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                             for e in say(shown):
                                 yield e
                         elif isinstance(chunk, ToolCallReady):
-                            if tools_now:   # a tools-off step cannot call tools
+                            if tools_now and (not interim or any(t.name == chunk.call.name for t in tools_now)):
                                 calls.append(chunk.call)
                         elif isinstance(chunk, Usage):
                             usage = chunk
@@ -482,13 +548,12 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                             await _save(claim, state)   # a reload mid-reply shows the text so far
                             last_flush = time.monotonic()
             except (ProviderUnavailable, ProviderTimeout, ProviderError) as e:
-                if pending_offer is None:
+                if pending_offer is None and not interim:
                     raise
                 # The offer is the turn's answer and the text before it was a courtesy: end with the card, keeping
                 # what came, as a step that finished (it is billed below like one cut short).
                 failed, finish = True, "error"
-                logger.warning("The answer step after an offer failed (%s): the turn ends with the offer",
-                               type(e).__name__)
+                logger.warning("Optional step failed (%s), continuing with the pending web action", type(e).__name__)
             timings.step_end(finish)
             if open_reasoning:
                 yield ev("reasoning-end", id=f"r{step}")
@@ -524,12 +589,24 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             if failed and not _billable(usage, text + dropped + probe.held + reasoning):
                 usage = Usage(0, 0)   # refused before generating anything: nothing to charge (as _finalize)
             else:
-                usage = await asyncio.shield(_record_usage(req.user_id, usage, messages,
+                usage = await asyncio.shield(_record_usage(req.user_id, usage, step_messages,
                                                            text + dropped + probe.held + reasoning,
                                                            model=req.model_id, kind="chat"))
             state.add(usage, finish)
             yield ev("finish-step", step=step, usage=_usage_json(usage), finishReason=finish)
             await _save(claim, state)
+            if interim and not calls:
+                # Keep any independent prose as the preamble to the search,
+                # preserving alternating roles and the original tool call ID.
+                if text:
+                    pos = pending.assistant_index
+                    preamble = "\n\n".join(filter(None, [messages[pos].content, text]))
+                    messages[pos] = replace(messages[pos], content=preamble)
+                    state.tool_exchanges[-1]["text"] = preamble
+                async for event in finish_searches():
+                    yield event
+                await _save(claim, state)
+                continue
             if dropped and not calls:
                 if not retried_control and not failed:
                     retried_control = True   # the same request again: nothing of this step goes into messages
@@ -546,6 +623,8 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                                        else "length" if finish == "length" else "stop")
                 break
             rounds += 1
+            if not interim:
+                pending.assistant_index = len(messages)
             messages.append(Message("assistant", text, tool_calls=tuple(calls)))
             await _log_event(claim.session_id, "tool-call",
                              f"{len(calls)} tool call{'s' if len(calls) > 1 else ''}")
@@ -554,16 +633,45 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             last_round = rounds >= max_rounds
             runs = []
             offer = None
+            asked = False
             round_calls: list[dict[str, Any]] = []
             for call in calls:
-                yield ev("tool-input-available", toolCallId=call.id, toolName=call.name, input=call.arguments,
+                key = event_id(call.id)
+                yield ev("tool-input-available", toolCallId=key, toolName=call.name, input=call.arguments,
                          round=rounds)
+                if (tool_ctx.interactive and call.name == "web_search"
+                        and any(t.name == call.name for t in tools_now)):
+                    round_calls.append(pending.start(call, key, turn_tools.run(call, tools_now), state, messages,
+                                                     last_round=last_round))
+                    # Let validation and I/O start before the next call in the batch.
+                    await asyncio.sleep(0)
+                    continue
+                if call.name == "read_web_pages" and pending.searches:
+                    async for event in finish_searches():
+                        yield event
                 t0 = time.monotonic()
                 run = await turn_tools.run(call, tools_now)
                 timings.tool(call.name, tools_now, time.monotonic() - t0, run.ok)
                 runs.append(run)
-                state.tool_calls.append(run.summary)
-                yield tool_result(run)
+                # Match JS string slicing in the live reducer, including non-BMP characters.
+                offset = len(state.content.encode("utf-16-le")) // 2
+                thinking_offset = len(state.thinking.encode("utf-16-le")) // 2
+                media = run.summary["result_summary"].get("media")
+                if media:
+                    media["offset"] = offset
+                state.tool_calls.append(dict(run.summary, offset=offset, thinkingOffset=thinking_offset))
+                yield tool_result(run, key)
+                if run.name == "ask_user" and run.ok and "question" in run.result:
+                    # Show the question immediately so the person can type while
+                    # independent calls from this batch finish. Keep it in history.
+                    asked = True
+                    question = run.result["question"]
+                    part = f"question-{len(state.tool_calls)}"
+                    state.content += ("\n\n" if state.content else "") + question
+                    yield ev("text-start", id=part)
+                    yield ev("text-delta", id=part, delta=question)
+                    yield ev("text-end", id=part)
+                    await _save(claim, state)
                 first_offer = offer is None and (offer := web_offer(runs)) is not None
                 if first_offer and not text.strip():
                     # The model offers without having written anything: its next step is the answer.
@@ -586,6 +694,16 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                                         tool_call_id=call.id, name=call.name))
             if round_calls:
                 state.tool_exchanges.append({"text": text, "calls": round_calls})
+            if pending.searches:
+                if not (asked or offer or interim) and await pending.slow():
+                    await _save(claim, state)
+                    continue
+                async for event in finish_searches():
+                    yield event
+            if asked:
+                state.last_finish = state.finish_reason = "stop"
+                await _save(claim, state)
+                break
             # An offer to search the web ends the turn: the user answers it, and their yes is the next turn. With
             # the model's text before it, the turn ends here; without, after one more step that writes the answer.
             if offer and text.strip():
@@ -629,8 +747,11 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
         await _log_event(claim.session_id, "error", ERROR_TEXT["internal_error"])
     finally:
         beat.cancel()
-        timings.turn_end(outcome, state.steps)
-        await _finalize(claim, state, outcome, req, started)
+        try:
+            await pending.close()
+        finally:
+            timings.turn_end(outcome, state.steps)
+            await _finalize(claim, state, outcome, req, started)
 
 
 async def abandon_turn(req: TurnRequest, claim: TurnClaim) -> None:
@@ -748,8 +869,16 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
             session_id=session_id, user_id=req.user_id,
             project_id=req.project_id, profile_id=profile.id if profile else None,
         )
+    media = chat_media.Settings()
+    profile_id = profile.id if profile else None
+    if getattr(options, "media", None) and not req.spoken and req.channel != "phone" and not privacy.has_real_values:
+        try:
+            media = chat_media.Settings.model_validate(options.media)
+        except ValueError:
+            logger.warning("Invalid media settings, disabling chat media tools")
     tool_ctx = ToolContext(
         req.user_id, doc, cfg=cfg, project=project, question=req.text,
+        interactive=req.interactive and not req.spoken and req.channel == "chat",
         timezone=req.timezone, default_timezone=default_timezone,
         map_shortened=bool(project_map and project_map.shortened), outlines=outlines,
         model=req.model_id, web_mode=web_mode, web_approved=bool(web_query),
@@ -761,6 +890,9 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
         personalize=personalize_on,
         profile_id=profile.id if profile else None,
         tool_policy=prof_policy,
+        media=media.choices(profile_id, privacy.local_only),
+        show_figures=media.figures and media.allows(profile_id),
+        media_search=media.search and media.allows(profile_id),
         pool=pool,
         privacy=privacy,
         shown=pool.shown,

@@ -7,6 +7,7 @@ have been run live. The other test files are listed by area under
 [Everything else](#everything-else-by-area), without their cases. Use it to answer "if I change X, what must stay green?" and to
 spot a feature that shipped without coverage.
 
+- [Chat release checks](#chat-release-checks)
 - [How to run](#how-to-run)
 - [Feature → test ownership](#feature--test-ownership)
   - [Auth config & startup guards](#auth-config--startup-guards)
@@ -37,12 +38,30 @@ spot a feature that shipped without coverage.
 
 ---
 
+## Chat release checks
+
+Run the full suites on the candidate commit. The dated counts below are historical results. Use the current CI run for release decisions.
+
+| Area | Automated coverage | Manual acceptance check |
+|---|---|---|
+| Background replies | `server/tests/test_chat_turns.py`, `src/hooks/useChatEngine.test.js` | Start a long reply, close the tab and reopen it. Stop that reply, continue it and retry an eligible failure with an attachment. |
+| Profiles and search | `test_adaptive_profiles.py`, `test_chat_pending_web.py`, `test_chat_web_consent.py` | Try all four modes with Ask, Auto and Off. Delay a lookup, check independent work, check the final cited result and cancel another lookup. |
+| Steering and clarification | `useChatFollowUp.test.js`, `test_chat_orchestrator.py` | Queue one message, change chats, return and verify only one send. Steer a second reply. Answer a clarification after a reload. |
+| Inline calls and media | `ChatView.citations.test.jsx`, `ChatView.images.test.jsx`, `MediaSettings.test.jsx`, `test_chat_media.py` | Check call order with emoji. Inspect network traffic before loading a link. Confirm, cancel, retry and download a render. Verify a second account cannot access its job or file. |
+| Talk and phone | `test_chat_orchestrator.py`, `test_phone_verified_calls.py`, `test_phone_keypad.py` | Ask ordinary Sinhala and Tamil questions without a language request. Compare transcript, reply language and pronunciation separately. Check named and fallback greetings after verification. |
+
+Use a disposable deployment with fictional data. For media, start with a local provider. Check no job starts before approval. Test reboot recovery for queued and running jobs separately. For an external provider, record the adapter, model, cost approval and outcome without including keys or private prompts.
+
+**Verification scope, 2026-12-13.** A CPU test with the image engine bundled with Unsloth and a cached Qwen-Image 2.1 model returned a valid 256×256 PNG. This was a transport check. It did not test Studio login, image quality, full-size jobs or video. A local Kokoro test produced a WAV. Desktop and mobile-width browser checks used simulated job responses. Search concurrency tests used a gated fake search service.
+
+**Database upgrade drill, 2026-12-13.** A disposable PostgreSQL 16 instance with pgvector used migrations 001–039 and a fictional saved conversation. A custom-format dump restored into a second database at version 039. The original database upgraded to 040, kept the conversation and accepted the media monitoring query. The restored copy kept the same conversation without the new table. This checks the database portion only. Test document storage, Keycloak and application deployment separately.
+
 ## How to run
 
 **CI runs all of this** on every pull request and on pushes to `master` and
 `development` (`.github/workflows/ci.yml`): the backend suite on the versions in
-`constraints.txt` with a scratch Postgres, then lint, the frontend suite and the
-build. It has no Docling or torch, so the few tests that need them skip there.
+`constraints.txt` with a scratch Postgres in one job, and lint, frontend tests and the
+build in another. It has no Docling or torch, so the few tests that need them skip there.
 
 > **The test packages are their own list.** `requirements-dev.txt` holds pytest,
 > pytest-asyncio, respx and python-dotenv; the image installs `requirements.txt`
@@ -74,29 +93,34 @@ build. It has no Docling or torch, so the few tests that need them skip there.
 >
 > ```bash
 > # a scratch container on another port (any Postgres with pgvector works)
-> podman run -d --name nr-test-pg -p 127.0.0.1:5434:5432 \
->   -e POSTGRES_USER=natural_reader -e POSTGRES_PASSWORD=<scratch-password> \
->   -e POSTGRES_DB=postgres pgvector/pgvector:pg16
+> scratch_password=$(openssl rand -hex 24)
+> podman run --rm -d --name nr-test-pg -p 127.0.0.1:5434:5432 \
+>   -e POSTGRES_USER=natural_reader -e POSTGRES_PASSWORD="$scratch_password" \
+>   -e POSTGRES_DB=postgres docker.io/pgvector/pgvector:pg16
 >
-> export TEST_ADMIN_DATABASE_URL=postgresql://natural_reader:<scratch-password>@127.0.0.1:5434/postgres
-> export TEST_DATABASE_URL=postgresql://natural_reader:<scratch-password>@127.0.0.1:5434/natural_reader_test
+> export TEST_ADMIN_DATABASE_URL="postgresql://natural_reader:${scratch_password}@127.0.0.1:5434/postgres"
+> export TEST_DATABASE_URL="postgresql://natural_reader:${scratch_password}@127.0.0.1:5434/natural_reader_test"
 > ```
 >
 > `TEST_ADMIN_DATABASE_URL` is the maintenance database the suite connects to in
 > order to create `natural_reader_test`; `TEST_DATABASE_URL` is the test database
-> itself. Never put a real password in a file you commit.
+> itself. Wait for `podman exec nr-test-pg pg_isready -U natural_reader -d postgres`
+> to report readiness before running tests. After testing, `podman stop nr-test-pg`
+> removes this disposable container. Run `unset scratch_password TEST_ADMIN_DATABASE_URL TEST_DATABASE_URL`
+> to clear the shell variables.
 
 ```bash
 # Backend — REQUIRES Postgres up (conftest migrates natural_reader_test on a
 # real connection; without the DB every test errors, not skips). Run it with
 # the two TEST_* variables above exported, or it stops before the first test.
-.venv/bin/python -m pytest server/tests/ -q          # 3275 passed, 16 skipped, 2 deselected @ 2026-11-14 (+ Gemini adapter, review leftovers; the CI-like venv without Docling/torch was last run 2026-11-11: 3217 passed, 19 skipped)
+.venv/bin/python -m pytest server/tests/ -q
 
 # Frontend (vitest, jsdom — no services needed)
-npx vitest run                                       # 1906 passed (157 files) @ 2026-11-14
+npx vitest run
 
 # Lint
-npx eslint .                                         # 0 errors; 24 warnings, see eslint.config.js (the same as npm run lint)
+npx eslint .
+npm run build
 
 # Opt-in, slow: build and run the real backend image and the compose Keycloak
 # entrypoint (deselected by default via pytest.ini addopts)
@@ -292,7 +316,7 @@ spans several files:
 
 | File | Covers |
 |---|---|
-| `test_chat_turns.py` | the `POST /v1/chat/sessions/{id}/turns` endpoint: request validation (413 over `CHAT_MAX_REQUEST_MB`, 422 malformed/empty/model-not-allowed/attachment-unsupported, 429 budget, 409 `turn_in_progress`, 503 `no_providers`/`db_unavailable`, 404 not-yours), SSE framing (`data: {...}` lines, always ending `data: [DONE]`, a terminal `error` frame on an unhandled exception), `: keep-alive` comments during a silent phase, and raw-ASGI disconnects (mid-stream, during a silent phase, and before the stream starts) all ending the turn `aborted` with the claim released |
+| `test_chat_turns.py` | the `POST /v1/chat/sessions/{id}/turns` endpoint: request validation (413 over `CHAT_MAX_REQUEST_MB`, 422 malformed/empty/model-not-allowed/attachment-unsupported, 429 budget, 409 `turn_in_progress`, 503 `no_providers`/`db_unavailable`, 404 not-yours), SSE framing (`data: {...}` lines, always ending `data: [DONE]`, a terminal `error` frame on an unhandled exception), `: keep-alive` comments during a silent phase, and raw-ASGI disconnects (mid-stream, during a silent phase, and before the stream starts) for legacy clients. Background turns finish after disconnect, support owner-only Stop across workers, and reuse saved questions and files on retry |
 | `test_chat_orchestrator.py` | `run_turn` against a fake provider: plain text, one tool round then a tools-off final step, a failing/unknown tool, budget exhausted between steps, client disconnect mid-step (saves `aborted`, releases the claim), a model without tools, invalid tool-call JSON becomes `{}`, a tool call written as reply text (bare or fenced) runs as a real call while non-call JSON, unoffered tools and prose stream unchanged — prose with no hold at all |
 | `test_chat_context.py` | Stage 0: document prefetch hit/miss/unreadable doc, the `Current time: …` line (`test_time_line_falls_back_to_utc_on_bad_timezone` for a garbage timezone), history trimming (old attachments replaced by a marker before a whole turn is dropped), and the strict-template shape (`test_the_prompt_fits_strict_chat_templates`: one leading system message, alternating roles, the volatile block leading the last user message) |
 | `test_llm_router.py` | provider-config parsing (`INFERENCE_PROVIDERS` + `INFERENCE_<NAME>_*`), `<provider>:model` id resolution, the no-config single-`ollama` fallback, a bare pre-C1 model name routing to the first `ollama`-kind provider, a stalled provider timing out of the model list (`LIST_TIMEOUT_S`) without hiding the others |

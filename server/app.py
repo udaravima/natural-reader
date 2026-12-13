@@ -25,12 +25,14 @@ from .phone import service as phone_service
 from .routers.admin import router as admin_router
 from .routers.auth import router as auth_router
 from .routers.chat_sessions import router as chat_sessions_router
-from .routers.chat_turns import router as chat_turns_router
+from .routers.chat_turns import router as chat_turns_router, stop_background_replies
 from .routers.chat_voice import router as chat_voice_router
 from .routers.docs import router as docs_router
 from .routers.inference import router as inference_router
 from .routers.notifications import router as notifications_router
 from .routers.app_info import router as app_info_router
+from .routers.media import router as media_router
+from .services import chat_media
 from .routers.chat_profiles import router as chat_profiles_router
 from .routers.project_documents import router as project_documents_router
 from .routers.project_history import router as project_history_router
@@ -72,7 +74,7 @@ def create_app() -> FastAPI:
         allow_credentials=cors_allow_credentials(cors_origins),
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Total-Count"],   # People: total matches for "Show more"
+        expose_headers=["X-Total-Count", "X-Chat-Turn"],
     )
 
     # Signed cookie holding the transient OIDC flow state (Authlib uses
@@ -121,6 +123,7 @@ def create_app() -> FastAPI:
     app.include_router(notifications_router)
     app.include_router(app_info_router)
     app.include_router(chat_profiles_router)
+    app.include_router(media_router)
 
     @app.on_event("startup")
     async def _startup() -> None:
@@ -142,6 +145,7 @@ def create_app() -> FastAPI:
                 await chat_store.recover_stale()
             except Exception:
                 logger.warning("Stale chat-turn recovery failed", exc_info=True)
+            _background.append(asyncio.create_task(chat_media.worker()))
             project_events.start_retention()
             notifications.start_retention()
             # What the stored vectors were made with is a database fact (embedding_state): the first start
@@ -207,6 +211,7 @@ def create_app() -> FastAPI:
         # and the pool are still there for its last turn to close. That turn's final write joins the background
         # saves that drain_background waits for below.
         await phone_service.stop()
+        await stop_background_replies()
         stopping = list(_background)
         for task in stopping:
             task.cancel()

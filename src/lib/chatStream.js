@@ -7,13 +7,36 @@ import { apiFetch } from '../utils/apiFetch';
 
 export const turnPath = (sessionId) => `/v1/chat/sessions/${encodeURIComponent(sessionId)}/turns`;
 
-export function postTurn({ apiHost, apiPort, sessionId, body, signal }) {
-    return apiFetch(apiHost, apiPort, turnPath(sessionId), {
+export function stopTurn(apiHost, apiPort, sessionId, messageId) {
+    return apiFetch(apiHost, apiPort, `${turnPath(sessionId)}/${encodeURIComponent(messageId)}/stop`, {
+        method: 'POST',
+    });
+}
+
+export async function postTurn({ apiHost, apiPort, sessionId, body, signal, onStop }) {
+    // If Stop arrives before the headers, wait for the assigned id so a late
+    // cancellation can never hit a different reply. Navigation just detaches.
+    const transport = body.background ? new AbortController() : null;
+    let response;
+    const abort = () => {
+        if (signal.reason === 'stop') {
+            if (!response) return;
+            if (response.ok) onStop(response.headers.get('X-Chat-Turn'));
+        }
+        transport.abort();
+    };
+    if (transport) signal.addEventListener('abort', abort, { once: true });
+    response = await apiFetch(apiHost, apiPort, turnPath(sessionId), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(body),
-        signal,
+        signal: transport?.signal ?? signal,
     });
+    if (transport && signal.aborted) {
+        abort();
+        throw new DOMException('Aborted', 'AbortError');
+    }
+    return response;
 }
 
 const dataOf = (frame) => frame.split('\n')

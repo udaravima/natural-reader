@@ -1,5 +1,9 @@
 # Natural Reader Chrome Extension
 
+**Extension version 0.3.1** · [App releases](https://github.com/udaravima/natural-reader/releases) · [User guide](../docs/USER_GUIDE.md)
+
+The extension uses the read-aloud service. A chat profile, chat token or media generator is unnecessary for reading a page. Changing the app's Talk voice does not change the extension voice. Starting another read replaces the player across tabs.
+
 Natural Reader is a Chrome extension that reads selected text or entire web pages aloud using your Natural Reader server's Kokoro text-to-speech. Right-click on any selection to play it immediately, or use the context menu to read the whole page with chunked playback, seeking, and voice/speed control. The extension includes an options page for customizing voice, playback speed, and backend URL.
 
 ## Install (Unpacked)

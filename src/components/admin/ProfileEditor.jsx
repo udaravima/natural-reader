@@ -127,12 +127,32 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
   const combined = parts.reduce((a, b) => a + b, 0) + 2 * Math.max(0, parts.length - 1);
   const withWhat = [houseText && 'house rules', backstory && 'backstory'].filter(Boolean).join(' and ');
   const shown = [...new Set([...(dirty ? [] : initial.warnings || []), ...warnings])];
+  const instructions = [houseText, backstory, text].join('\n');
+  if (/\b(?:english[- ]only|(?:always\s+)?(?:reply|answer|respond|speak)\s+(?:only\s+in|in)\s+english)\b/i.test(instructions)) {
+    shown.push('Check the English restriction. It may prevent Talk from answering in Sinhala or another language.');
+  }
+  if (/\bgreet (?:them|(?:the |each |every )?callers?)\b|\b(?:ask|request|collect)\b[^.\n]{0,45}\b(?:pin|phone id)\b/i.test(instructions)) {
+    shown.push('Check the call opening. The line already greets callers and handles any keypad verification. Never ask callers to say their PIN.');
+  }
   const field = `min-h-11 md:min-h-0 w-full text-xs p-2 rounded border ${theme.border} ${theme.bg} ${theme.text}`;
   const link = 'min-h-11 md:min-h-0 underline text-blue-500 disabled:opacity-40 disabled:no-underline';
 
   return (
     <div className={`flex flex-col gap-2 p-3 rounded border ${theme.border}`}>
       <h3 className="text-xs font-bold">{initial.id ? `Edit ${initial.name}` : 'New profile'}</h3>
+      {!builtin && (
+        <details open={!initial.id} className={`text-xs leading-relaxed ${theme.textSecondary}`}>
+          <summary className="min-h-11 md:min-h-0 cursor-pointer font-bold">Profile basics</summary>
+          <ul className="list-disc pl-5 space-y-1 mt-1">
+            <li>Describe who this profile helps and choose a task mode. Use Backstory for personality and Rules for actions. Put instructions shared by all profiles in House rules.</li>
+            <li>A tutor’s rule could be “Explain one idea at a time, then ask the learner to try an example.”</li>
+            <li>Talk follows the speaker’s language. Avoid fixing a language unless the task requires it. Recognition and reply voices are set in Chat options. Kokoro can read Sinhala through eSpeak.</li>
+            <li>Phone lines play the introduction. Verified lines also check the phone ID and PIN, greet the caller and ask how to help. Start with the caller’s question.</li>
+            <li>Choose media providers and allowed profiles in Chat options. People approve each prompt. Use direct HTTPS links for photos, audio and video.</li>
+            <li>Use Try it to check the tone. Test Talk and phone calls separately with the actual voice.</li>
+          </ul>
+        </details>
+      )}
       <div className="flex flex-col md:flex-row gap-2">
         <input aria-label="Profile name" value={name} maxLength={limits.name} onChange={(e) => setName(e.target.value)}
           placeholder="Tutor" className={`md:w-48 ${field}`} />

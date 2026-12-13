@@ -5,6 +5,8 @@ app's own chat path, so the model sees the real system prompt, including the dia
 ` ```mermaid ` fence out of the replies, runs Mermaid's parser on each, and prints how many parsed and how many
 failed, with the first line of each error.
 
+This check covers Mermaid syntax in model replies. It does not exercise sandboxed links, browser playback or generated media. Use the [chat release checks](../../docs/TESTING.md#chat-release-checks) for those flows. Requests use the configured model and count toward the account's token allowance.
+
 ## Run it
 
 You need a running backend, a chat model, and `npm install` done.

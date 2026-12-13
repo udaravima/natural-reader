@@ -826,14 +826,27 @@ def test_attached_file_tags_are_fenced_and_the_rules_say_what_they_are():
 
 def test_a_spoken_turn_is_told_how_to_talk():
     rules = system_rules(None, [], has_pins=False, spoken=True)
+    assert "Use natural speech in that language" in rules
     assert "read aloud" in rules and "markdown" in rules
     assert "first sentence" in rules   # the wait for the first sound grows with it
     assert "read aloud" not in system_rules(None, [], has_pins=False)
 
 
+def test_talk_and_call_basics_follow_every_profile_mode():
+    for mode in ("librarian", "guide", "analyst", "open"):
+        options = dict(has_pins=False, profile="Greet them.", spoken=True, mode=mode)
+        talk = system_rules(None, [], **options)
+        assert "Use natural speech in that language" in talk
+        assert "phone line has already greeted" not in talk
+        phone = system_rules(None, [], phone=True, **options)
+        assert phone.index("Greet them.") < phone.index("phone line has already greeted")
+
+
 def test_phone_rule_only_on_phone_turns():
     from server.chat.prompt import PHONE_RULE, SPOKEN_RULE
     phone = system_rules(None, [], has_pins=False, spoken=True, phone=True)
+    assert "Use natural speech in that language" not in phone
+    assert "Never ask for a phone ID or PIN" in phone
     assert PHONE_RULE in phone and phone.index(SPOKEN_RULE) < phone.index(PHONE_RULE)
     assert PHONE_RULE not in system_rules(None, [], has_pins=False, spoken=True)
 
@@ -895,7 +908,7 @@ def _chat_rules_digest() -> str:
 
 # Today's chat and Talk rules, taken at 2b6fe87 before F2 (print _chat_rules_digest() from a scratch script). A
 # deliberate chat wording change updates the goldens above and this digest together (updated for the diagram rule, Task 10).
-CHAT_RULES_DIGEST = "7ff8b3d481f8c2afd90af1302b55ee5ce96240e9a886f0a76e32cc434ea44291"
+CHAT_RULES_DIGEST = "3d149539fcd58b98554f7ff8091c5d473f9d926ce8f7c8117f36d3b87e99df28"
 
 
 def test_the_chat_and_talk_rules_are_unchanged_by_the_phone_rules():

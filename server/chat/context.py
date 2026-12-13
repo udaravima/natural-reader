@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ..chat_voice import language_of
 from ..db import get_pool
 from ..llm.types import Attachment, Message, ToolCall
 from ..services.doc_search import ReadableDoc, search_scope
@@ -44,6 +45,11 @@ from .tools import result_text
 from .tools.search_documents import PREFETCH_CALL_ID, passages_result
 
 logger = logging.getLogger(__name__)
+
+_TALK_HINTS = {
+    "si-LK": "පිළිතුර ස්වාභාවික සිංහලෙන්, සිංහල අකුරින් දෙන්න.",
+    "ta-IN": "இயல்பான பேச்சுத் தமிழில் தமிழ் எழுத்துகளில் பதில் சொல்லுங்கள்.",
+}
 
 PASSAGE_TEXT_CAP = 1500   # characters per prefetched passage
 # Added to the request's copy of a phone caller's words, in brackets after a blank line, when the turn offers the
@@ -504,6 +510,10 @@ async def build_context(turn: TurnInput, cfg: ChatConfig) -> BuiltContext:
                          has_map=bool(turn.project_map), project=getattr(turn.tool_ctx, "project", None),
                          spoken=turn.spoken, phone=turn.channel == "phone", mode=turn.profile_mode,
                          has_doc_outline=bool(turn.doc_outline_map), has_user_context=bool(user_block))
+    if turn.spoken and turn.channel != "phone":
+        hint = _TALK_HINTS.get(language_of(turn.text, env={}))
+        if hint:
+            rules += f"\n\nUnless the speaker requests another language: {hint}"
     system = Message("system", "\n\n".join(
         c for c in (rules, turn.project_map, turn.doc_outline_map, user_block, pin_text(turn.pins)) if c))
     # The new message's text files cost their characters; only images and audio take the flat estimate.

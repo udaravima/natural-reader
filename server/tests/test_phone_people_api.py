@@ -110,9 +110,9 @@ def refusal(r, status, reason):
 
 async def test_the_keypad_clips_say_what_the_spec_says():
     assert {k: clips.DEFAULT_CLIP_TEXTS[k] for k in clips.VERIFIED_KINDS} == {
-        "ask_id": ["Please key in your phone id, then hash."], "ask_pin": ["Now your PIN, then hash."],
+        "ask_id": ["To verify your identity, please key in your phone ID, then hash."], "ask_pin": ["Now your PIN, then hash."],
         "not_matched": ["That didn't match. Please try again."],
-        "verified": ["Thank you. What would you like to know?"]}
+        "verified": ["Hello! How can I help?"]}
 
 
 # --- the list ---

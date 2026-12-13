@@ -339,7 +339,7 @@ Notes:
   (that's the only thing the `OLLAMA_URL` setting still controls; chat models
   come from the providers). Whether a provider answers, and how many models it
   lists, is in **Overview → Model providers**, not here. There's still no
-  button to add or change a provider: that's a `.env` + restart task for
+  button to add or change a provider: that's a [server configuration change](MAINTENANCE.md#after-changing-env) for
   whoever runs the server. The [full list](#deployment-the-timezone-and-the-servers-own-values)
   is below.
 - **Assistant** (in **Chat**) sets who the assistant is. Every chat starts
@@ -347,6 +347,12 @@ Notes:
   rules about documents and tools follow and win where they conflict, so a
   profile can't, for example, stop the assistant citing pages. Edits apply from
   each chat's next message.
+  - **Profile basics** opens when you add a profile. Expand it again when editing.
+    Choose a task mode, describe the personality in Backstory and give concrete
+    instructions in Rules. The editor flags common English-only instructions and
+    repeated call greetings. These reminders do not prevent saving. Test the tone
+    with **Try it**, then check Talk in the languages you expect people to speak.
+    Leave phone greetings and keypad verification to the line.
   - **House rules** (up to 2,000 characters) apply to every chat, whatever its
     profile: what the assistant may and may not do, and how it treats people.
     Empty means none.
@@ -362,8 +368,8 @@ Notes:
     characters), a one-line description that people see under it when they
     choose, a **Backstory** (optional, up to 6,000 characters: who they are,
     their past, their voice) and the **Rules** they keep (up to 8,000
-    characters), for example "- Answer warmly and briefly, in British
-    English." The backstory goes to the model after the house rules, under a
+    characters), for example "- Answer warmly and briefly.
+    Ask one question at a time." The backstory goes to the model after the house rules, under a
     line that says it is the character's own life and never a source of facts
     about documents or the world; the rules follow it. **Add profile** starts one; each row has **Edit**, **Make
     default**, **Turn off** / **Turn on**, **Up** / **Down** (the order people
@@ -425,14 +431,9 @@ Notes:
   - Upgrading turns a profile saved here before into one profile named
     **Assistant**, the default, with the same text: chats read exactly what
     they read before.
-- **Chat options** (also in **Chat**) has two settings. **Voice input** (On or Off, **off** by
-  default) is described under [Speaking a message](#speaking-a-message). The other is
-  **Web search**: **Ask first** (the
-  default: the assistant can only offer a search and the person says yes on a
-  card), **Search without asking**, or **Off**.
-  - There is no Save button: picking a choice saves it at once. A change
-    applies from each person's next message and shows a notice
-    ("Web search: Ask first. Applies from the next message.").
+- **Chat options** is also in **Chat**. Set up [voice input](#speaking-a-message) and the [Talk voice](#talking-with-the-assistant) here. Voice input starts off.
+  - **Media generation** controls providers, saved pictures, media search, profiles and limits. Choose **Save media settings** to apply these changes.
+  - **Web search** offers **Ask first** (the default), **Search without asking** and **Off**. Selecting an option saves it immediately. Check the profile's own web setting too.
   - The line under the choices says where the current value comes from: **Set
     here.**, **From the server setting CHAT_WEB_SEARCH.** or **The default.**
     When it was set here, **Use the server setting** removes your choice, so the
@@ -442,13 +443,17 @@ Notes:
   - After a change, the Assistant section's **What the model receives** updates
     to show the rules a document chat gets in that mode.
 
+### Profile setup checklist
+
+1. In **Admin → Chat → Assistant**, choose the task mode. Librarian prioritizes document evidence, Guide teaches, Analyst reviews and Open follows your task instructions. Use Backstory for voice and Rules for behavior. Keep shared policies in House rules.
+2. Write language preferences explicitly. For example, “Use the language of the latest question unless the person asks for another.” Keep the phone introduction and verification out of the profile.
+3. Check the selected model supports tools. Review web access, tool restrictions and round limits. A deployment with web search off disables it for every profile. Otherwise the profile can override the server default. Sending real values in a text file changes automatic search to approval first.
+4. In **Admin → Chat options → Media generation**, choose the providers and allowed profiles. **Allow all profiles** includes future profiles. When restricting access, select each intended profile. Saved pictures and media search have separate switches.
+5. Use **Try it** for tone. Then try a real chat with a fictional document, a question the document cannot answer and a follow-up in another language. Check the cited page, search consent and media buttons. Test Talk separately with the intended microphone and voice.
+
 ### Settings that share one look
 
-Every setting in **Chat options**, **Models**, **Documents** and **Deployment**
-says where its value comes from and can go back to the server's, the same way.
-**Models**, **Documents** and **Deployment** also share one Save; **Chat options** saves each choice as you
-pick it (see above), so it has no Save, no draft and no unsaved-changes question.
-The **Assistant** section and **Defaults for users** keep their own Save buttons.
+**Models**, **Documents** and **Deployment** show where each setting comes from and let you return to the server setting. Each section has a Save button. In **Chat options**, the web search choice saves immediately. Media has its own **Save media settings** button. **Assistant** and **Defaults for users** also have separate Save buttons.
 
 **Long lists.** The Save at the bottom of a section stays on screen as you scroll, so
 you never have to go to the end of the page to reach it. Past 12 entries, a dropdown
@@ -639,7 +644,7 @@ to `EMBEDDING_MODEL`. How long a re-embed takes depends on the machine: on a lap
 CPU with no GPU, about 2.5 minutes per 1,000 passages with `nomic-embed-text` and
 about 4 to 6 with `embeddinggemma-2:740m`.
 
-**Not here.** Adding or changing a provider is still a `.env` and restart task.
+**Not here.** Adding or changing a provider requires [applying a server configuration change](MAINTENANCE.md#after-changing-env).
 
 ### Usage: who spent tokens on which model
 
@@ -751,7 +756,7 @@ with and which variable sets each: model providers, allowed models, chat
 timeout, daily token budget, embedding model and server,
 document storage, Docling, web search server, the voice input engine, model,
 server and key, and server workers. These can
-only be changed in `.env` on the server, with a restart. **Nothing secret
+only be changed by [applying a new server environment](MAINTENANCE.md#after-changing-env). **Nothing secret
 shows:** the session secret, sign-in client secret and Keycloak admin client
 secret read only **set** or **not set**, and a URL never shows a password or
 query.
@@ -768,7 +773,7 @@ different place:
 | Admin | Makes the line: name, extension, model, daily tokens, managers | **Admin → Phone lines** (below) |
 | Line manager | Welcome, voice, limits, on/off, reads the line's calls | the profile menu → **Phone lines** ([below](#as-a-line-manager-the-phone-lines-page)) |
 | Project maintainer or owner (to put a project on a line, also a manager of that free line) | Puts the project on a line; changes who may call and which profile answers; takes the project off | the project's **Phone** tab ([below](#on-a-project-the-phone-tab)) |
-| Anyone who will call a members-only line | Sees their phone id, sets a PIN | **Settings → Phone** ([below](#setting-your-phone-pin-settings-phone)) |
+| Anyone who will call a members-only line | Sees their phone id, sets a PIN | **Settings → Phone** ([below](#setting-your-phone-pin)) |
 
 **The admin's part: Admin → Phone lines.**
 
@@ -799,7 +804,7 @@ who may call it (**Anyone may call** or **Verified users only**), and how many c
 | **Project** | Read-only here. Shows the project and who may call, or "No project yet". A project is put on, changed or taken off from the project's **Phone** tab, not from here. |
 | **Model** | The chat model that writes the answers. |
 | **Voice** | The voice engine, the voice and (for Google's voices) the English accent. |
-| **Welcome message** | The first thing a caller hears. Keep it saying that the caller is talking to an automated assistant. |
+| **Welcome message** | The first thing a caller hears. Introduce the automated assistant. For verified lines, select **Use introduction only** and save. After phone ID and PIN verification, the assistant greets the caller by first name when available and asks “How can I help?” |
 | **Hear the welcome** | Plays the saved welcome as callers hear it. Save first to hear a change. |
 | **Longest call (minutes)** | 1 to 60 (a fraction such as 1.5 is fine). The call ends at the limit. Default 10. |
 | **Calls at once** | 1 to 20 callers on this line together; the next hears "busy". Default 2. |
@@ -842,14 +847,18 @@ in progress updates itself about every 2 seconds while the tab is open and visib
 appear by themselves, within about 10 seconds), and its transcript grows as the line writes its reply (within a few seconds); its
 turn count and timings appear when the call ends.
 
-**As a line manager: the Phone lines page.** If an admin named you a manager of a line, **Phone
+#### As a line manager, the Phone lines page
+
+If an admin named you a manager of a line, **Phone
 lines** appears in the profile menu (your name at the top right). It lists the lines you manage;
 each shows **Welcome message**, **Voice** (and **English accent** for Google's voices), **Longest call
 (minutes)**, **Calls at once** and **Line is on**, with **Hear the welcome**, **Save line** and the line's **Calls**.
 You can't change the model, the extension, the daily tokens or the managers: those stay with an admin.
 If you manage no line the page says "You manage no phone line."
 
-**On a project: the Phone tab.** Any maintainer or owner of a project sees a **Phone** tab on its page (beside Documents, Members and Activity).
+#### On a project, the Phone tab
+
+Any maintainer or owner of a project sees a **Phone** tab on its page (beside Documents, Members and Activity).
 To **put the project on a line** they must also manage a line that has no project yet (an admin who maintains
 the project sees every free line); someone who doesn't gets "You don't manage a free line. An admin can make you a
 line's manager." **Put this project on a line** asks for:
@@ -864,7 +873,9 @@ Once on, the tab shows the line, **Who may call** and **Answers as**, with **Sav
 line** (after a confirmation), which closes the line to callers until a project is put back. A project on
 several lines lists each. Taking a project off is refused while a call is in progress on that line. **Give access again** appears if the line's account was removed from the project's members.
 
-**Setting your phone PIN: Settings → Phone.** Open Settings (the gear) and choose **Phone**. It shows **Your
+#### Setting your phone PIN
+
+Open Settings (the gear) and choose **Phone**. It shows **Your
 phone id** (six digits, kept as text so a leading zero stays) and lets you set, **Change PIN** or **Remove PIN**.
 A PIN is 4 to 8 digits, not one digit repeated and not a straight run like 1234; you type it twice. It
 needs your browser sign-in. On a members-only line you key the id and `#`, then the PIN and `#`; with no PIN set
@@ -1103,15 +1114,27 @@ of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 Every chat message runs on the server — your browser never talks to a model
 provider directly, and there's no per-device setup to do.
 
-**What happens when you send a message:** the server checks your document (if
-one's open) for relevant passages before the model even runs, then streams the
-reply back token by token, saving it as it goes. If you click **Stop**, close
-the tab, or lose your connection partway through, the partial reply is kept
-and marked **Stopped** rather than lost. If you open a chat whose reply is
-still being written somewhere else (another tab or device), you'll see
-**Still generating…** until it settles. Only one reply can be in flight per
-chat at a time — sending again while one is still streaming is blocked until
-it finishes or you stop it.
+**When you send a message**, the server prepares context from your selected
+scope. It may fetch passages before the first model call or let the assistant
+search as needed. It streams the reply and saves progress. Once a text reply starts, you can switch
+chats, close the tab or lose your connection. The server keeps working and usage
+still counts. Reopen the chat to see saved progress under **Still generating…**.
+Only one reply can run in a chat at a time. **Stop** ends generation and keeps
+the partial reply. Live Talk sessions still end when you leave.
+
+**Follow the reply.** Expand a tool line to inspect the request and result.
+A search marked **Running in background** can stay open while the assistant
+does something else. With thinking enabled, models that share thinking can
+show a separate expandable section for each round. Older chats may group
+tools below the answer.
+
+See [Redirecting a reply](#redirecting-a-reply) and [Images, audio and video](#images-audio-and-video-in-chat).
+
+If the latest reply fails, stops or reaches a limit, **Try again** replaces it
+using the original message and files with your current model and chat settings.
+Download any media you want to keep before replacing the reply.
+For a partial answer, **Continue** keeps the text and sends a follow-up asking
+the model to pick up where it left off. Either action starts a new model request.
 
 **Who the assistant is.** A chip beside the message box says who answers,
 for example **Talking to: The Librarian**. It is there in the chat, in the chat
@@ -1201,8 +1224,8 @@ provider refuses outright doesn't count against your daily token budget.
 
 **Adding or changing model providers is not something you can do from the
 app.** There's no provider-management screen yet — an administrator adds,
-removes, or reconfigures providers in the server's `.env` file and restarts
-it. If you want a model that isn't in the picker, ask whoever runs your
+removes, or reconfigures providers in the server's `.env` file and
+[applies the new environment](MAINTENANCE.md#after-changing-env). If you want a model that isn't in the picker, ask whoever runs your
 deployment to add it.
 
 ## Attaching a text file
@@ -1426,8 +1449,8 @@ and **Admin → Overview** says on its **Voice input** and **Chat voice** lines 
 Google accepts this server's key, and when the recognizer's Auto hears only one
 language. Google's voice is slower to start than Kokoro: in one live check Talk's
 first sound took about 7 s with Google speaking English, against about 3 s with Google
-hearing and Kokoro speaking. For English, Kokoro is the quicker voice; for Sinhala and
-Tamil, Google is the only one.
+hearing and Kokoro speaking. Kokoro can also read Sinhala and Tamil through eSpeak. Try a short sentence
+with the intended voice before choosing a provider.
 
 ## Talking with the assistant
 
@@ -1456,8 +1479,11 @@ hearing you.
 
 **Another language.** The **Speaking** chip in the Talk panel switches the language you
 speak in one tap, mid-conversation: the next thing you say is heard in it, by the model
-your admin offers for it. On **Auto** Talk listens for English, and the chip says
-**Auto (English)**. **What it heard** says which language and model heard each clip.
+your admin offers for it. On **Auto**, the recognizer chooses unless the server sets a language.
+Choose **Speaking → Sinhala** or **Speaking → Tamil** if Auto mishears you.
+Talk asks each profile to follow your latest language unless you request another.
+When the transcript is mostly Sinhala or Tamil script, Talk reinforces that request in the same script.
+Kokoro can read Sinhala and Tamil through eSpeak. Pronunciation varies by voice. Google Gemini-TTS is a paid alternative. **What it heard** says which language and model heard each clip.
 How well it speaks back depends on the voice your admin chose. When Google reads the
 replies, **Settings → Chat → Reply voice** picks your own Google voice: press the play
 button to hear a short sample in English, Sinhala and Tamil first. When Google hears you, the
@@ -1566,8 +1592,9 @@ Older versions of a project's documents aren't searched.
 
 ## When the assistant offers a web search
 
-By default the assistant **asks before it searches the web**. Nothing leaves
-the server until you say yes. When it needs facts that its documents and its own
+By default the assistant **asks before it searches the web**. It sends the
+displayed query to the search engine only after approval. A cloud chat model
+may already have received your message and selected document context. When it needs facts that its documents and its own
 knowledge can't give (news, prices, a version number, a system the documents
 don't mention), it writes what it can say without the web and then shows a card
 under its reply:
@@ -1592,6 +1619,10 @@ before you press **Search the web**.
   one search for the next answer. The assistant then reads up to three of the
   results and answers. Each fact from a web page is followed by its site,
   **(example.com)**, and the pages it read show as links under **Web sources**.
+- **While a search runs**, text chat can check a document, use the clock or
+  explain background. The web search line stays visible. The assistant gets
+  the results before its final answer. A slow search can use one extra model
+  step per reply, which counts toward the normal token budget.
 - **Approval is for one search.** If the assistant wants a different search, it
   shows a new card. Only the newest reply's card can be answered; an older one
   reads *Offered a web search*.
@@ -1684,6 +1715,43 @@ The day is measured in the **deployment's** timezone (UTC unless an admin set
 another), not yours — "today" can end (or not have started) at what feels like
 an odd hour. The reset time is always shown
 in the toast and the sidebar.
+
+## Redirecting a reply
+
+While a text reply is running, type an update. Press **Enter** or **Queue**
+to send it after the answer finishes. Choose **Steer now** to stop the
+current reply, keep the partial answer and send your instruction as the next
+message. The stop can take a few seconds.
+
+Each chat can hold one queued text message in the current tab. You can edit
+or remove it before it sends. If you switch chats, return to that conversation
+to send the queued message. Reloading or closing the tab clears unsent items.
+If the model or document changes, review the held message before resending.
+
+A tool-capable assistant can ask for missing details while completing
+independent calls it has already requested. Answer in the same conversation.
+The question stays in the chat even if you come back later.
+
+## Images, audio and video in chat
+
+Paste a direct HTTPS media link, such as a public PNG, MP3 or MP4, or ask for one. Click the preview control to
+load it in a sandbox. The hosting site can see your IP address when you load
+the file. Pages that need scripts or an embedded player may only work as links.
+
+For example, ask “Create an illustration of the lighthouse at dusk.”
+If a proposal does not appear, check the [profile settings](#profile-setup-checklist).
+For narration you also need read-aloud access.
+
+With generation enabled, ask for an image, narration or video. Review the
+prompt and provider in the reply, then click **Generate** for that media type.
+You can keep chatting, change pages or close the tab. Reopen the conversation
+to view, play or download the result. **Cancel** discards the result, though
+the provider may continue running and charging. **Try again** starts another
+request and counts toward your daily limit.
+
+Admins can also enable pictures saved during document conversion and media
+search. Media search requires SearXNG and automatic web search. Ask for a
+figure from the current document or a media link from the web.
 
 ---
 

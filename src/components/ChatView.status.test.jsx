@@ -73,3 +73,30 @@ describe('ChatView — reply status and context notes', () => {
         expect(screen.getByText(/can't reach the model server/i)).toBeInTheDocument();
     });
 });
+
+describe('ChatView reply recovery', () => {
+    it('retries only the latest failed answer, including an empty one', () => {
+        const props = baseProps({ messages: [q, { id: 'a1', role: 'assistant', content: 'half', status: 'aborted' },
+            { ...q, id: 'u2', content: 'Latest' }, { id: 'a2', role: 'assistant', content: '', status: 'error' }] });
+        render(<ChatView {...props} />);
+        screen.getByRole('button', { name: 'Try again' }).click();
+        expect(props.sendMessage).toHaveBeenCalledWith('Latest', [], { retryOf: 'a2' });
+        expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    });
+
+    it('offers a continuation alongside retry for partial replies', () => {
+        const props = baseProps({ messages: [q, { id: 'a1', role: 'assistant', content: 'half', status: 'aborted' }] });
+        render(<ChatView {...props} />);
+        screen.getByRole('button', { name: 'Continue' }).click();
+        expect(props.sendMessage).toHaveBeenCalledWith(expect.stringContaining('Continue from'));
+        expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    });
+
+    it('lets the reader stop a reopened reply instead of sending over it', () => {
+        const props = baseProps({ messages: [q, { id: 'a1', role: 'assistant', content: 'half', status: 'streaming' }] });
+        render(<ChatView {...props} />);
+        screen.getByTitle('Stop generation').click();
+        expect(props.stopStream).toHaveBeenCalled();
+        expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
+});

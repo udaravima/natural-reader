@@ -42,7 +42,7 @@ function helpLine(data) {
         : 'Sinhala sentences have no voice, since Chirp has none: set GOOGLE_TTS_MODEL for Gemini-TTS to read them.')
       + after;
   }
-  return 'Kokoro reads with each person\'s own voice from Settings. Documents and audiobooks keep Kokoro whatever is chosen here.';
+  return 'Kokoro reads with each person\'s own voice from Settings. Kokoro can read Sinhala through eSpeak, but has no dedicated Sinhala voice. Google Gemini-TTS is a paid alternative. Documents and audiobooks keep Kokoro whatever is chosen here.';
 }
 
 export function ChatVoicePicker({ theme, apiHost, apiPort, showToast }) {

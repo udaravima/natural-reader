@@ -964,6 +964,11 @@ OpenAI and OpenRouter themselves; their requests follow the same OpenAI API.
 
 ### Operational notes
 
+- **Browser text chat.** A disconnected browser can poll the saved session after reopening. Closing a tab does not stop generation or token usage. Stop targets one turn. Talk still ends on disconnect.
+- **Queue and Steer.** The tab holds a single text follow-up until the current turn ends. Steering requests Stop before submitting a new turn. A browser refresh loses unsent text in this queue.
+- **Web lookup.** A slow search may use one extra model step per answer, capped at 256 output tokens or the configured lower limit. Include prompt tokens in cost estimates. Existing search permissions still apply. Search tasks end with the turn.
+- **Long media jobs.** [Provider setup and limits](#background-media-in-chat) are independent of the SSE timeout. The browser polls a job ID. The render runs in a backend worker.
+
 - **One reply in flight per chat.** Sending a second message while the first
   is still streaming gets `409 turn_in_progress`; the in-progress turn is
   untouched.
@@ -1114,8 +1119,7 @@ stream.
 | `auto` | The assistant searches the web itself and reads the pages it picks. |
 | `off` | No web tool at all, and `POST /v1/tools/web_search` answers 403 "Web search is off on this server." without searching. |
 
-Which setting applies, first match wins: the admin's choice in **Admin console
-→ Chat options → Web search**; then `CHAT_WEB_SEARCH`; then `ask`. The
+The deployment default uses the first available setting from **Admin → Chat options → Web search**, `CHAT_WEB_SEARCH`, then `ask`. The
 database is read once per message, so a change applies from the next message on
 every worker. **Use the server setting** in the same section deletes the
 admin's choice, so `CHAT_WEB_SEARCH` (or `ask`) applies again, and the section
@@ -1124,9 +1128,16 @@ old mode and the new one. The query a person approves is the one that leaves:
 invisible and direction-changing characters are removed from it on the card and
 again on the server.
 
+A deployment-wide Off setting blocks web search for every profile. Otherwise a
+profile can select Ask, Auto or Off, or inherit the default. Real values in
+text attachments force Auto down to Ask. Talk disables Ask, and phone calls
+have no web access. In browser text chat a pending search can overlap a
+short independent model step. The explicit search API below still waits for
+its result.
+
 ### API changes
 
-- `POST /v1/tools/web_search` (a public route; nothing in the app calls it)
+- `POST /v1/tools/web_search` (requires the `chat` capability)
   used to fetch each page and return `{title, url, summary, source}`. It now
   returns the search results only: `{title, url, site, snippet}`, with no
   page fetch and no model call. A caller that read `summary` needs to read
@@ -1792,7 +1803,7 @@ back to the default follows the variable again when an admin changes it.
 | `SPEECH_WINDOW_FIRST_CLAUSE_CHARS` | `30` | Cut a reply's opening at a comma past this many characters. `0`: never |
 | `SPEECH_WINDOW_MAX_NO_SPEECH` | `0.25` | Whisper's `no_speech` at or above which a clip is noise |
 | `SPEECH_WINDOW_MIN_LOGPROB` | `-1.0` | Whisper's `avg_logprob` below which a clip is noise |
-| `SPEECH_WINDOW_LANGUAGE` | `en` | Sent with every clip. Empty: Whisper detects it |
+| `SPEECH_WINDOW_LANGUAGE` | empty | On Auto, let the recognizer choose. Set a language code to override |
 | `SPEECH_WINDOW_GATE` | `off` | Ignore voices much quieter than the person's ([Talk in a busy room](#talk-in-a-busy-room)). `on` or `off`. Each person can switch it for their own device |
 | `SPEECH_WINDOW_GATE_DB` | `9` | With the gate on: decibels below the person's voice at which another stops counting as theirs, to start a turn and to stay in it. 3 to 30. Lower keeps a nearer voice out; higher lets the person's softer words through |
 
@@ -1937,10 +1948,9 @@ role, or an API that's off, named with its project.
   Gemini-TTS is the only voice the app has. `gemini-2.5-flash-lite-preview-tts` is about 0.4 s
   quicker per sentence, and is a Preview model.
 - **Talk's language:** the person's own **Speech language** when they chose one, else
-  `SPEECH_WINDOW_LANGUAGE` (`en`). **So on Auto every Talk clip is sent as English**, and
-  Google hears Sinhala as if it were English. The **Speaking** chip in Talk says so
-  (*Auto (English)*) and switches the language in one tap; the message box's microphone
-  sends nothing on Auto, so there Google hears the recognizer's first language.
+  `SPEECH_WINDOW_LANGUAGE` (empty by default). Auto lets the recognizer choose. Google may
+  hear only the first recognizer’s language. Choose **Speaking → Sinhala** for a Sinhala
+  recognizer. Kokoro uses eSpeak for Sinhala. Google voices require Gemini-TTS for Sinhala.
 - **Speaking:** one call per sentence, at most 4,000 bytes. Each sentence's language comes
   from its letters: mostly Sinhala is `si-LK`, mostly Tamil `ta-IN`, anything else
   `GOOGLE_TTS_LANGUAGE`. If Google fails, the sentence is skipped and the person sees
@@ -2040,3 +2050,71 @@ start: Keycloak's realm is in the app's database, so one dump holds both.
 - [`../deploy/README.md`](../deploy/README.md) — local-dev OIDC rig, two-user walkthrough, offboarding.
 - [IDENTITY_AND_ROLES.md](IDENTITY_AND_ROLES.md) — identity model, JIT provisioning, admin/capability roles.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — where auth sits in the request path.
+
+## Background media in chat
+
+Choose the source before configuring a renderer.
+
+| Goal | Setup | Data flow |
+|---|---|---|
+| Display an existing link | Direct HTTPS file supported by the browser | The browser contacts the host after the person loads the sandboxed preview. |
+| Show a saved figure | Enable saved pictures and convert a document with pictures | The browser requests the figure from the authenticated document route. |
+| Find existing media online | Enable SearXNG, automatic web search and the media search switch | The search engine receives the topic. Each preview still needs a click. |
+| Create new media | Configure an adapter, select it for the media type and allow the profile | The backend sends an approved prompt to the configured renderer. |
+
+The media switches and provider choices apply to eligible text profiles. The default limit is 10 starts per person per database day across media types. The allowed range is 1–1,000. The default concurrency is one running job across the deployment. Choose up to four, with at most one video running. These limits are separate from the chat token budget.
+
+Generation starts disabled. The server runs the queue using PostgreSQL migration
+`040_chat_media.sql`. For local English narration, select the built-in
+`kokoro` provider (voice `af_heart`) in **Admin → Chat options → Media generation**.
+
+For Unsloth Studio, load the desired image model in Studio. Copy the
+`CHAT_MEDIA_PROVIDERS` example from `.env.example` into the server environment.
+Replace the example address with the Studio root reachable from the backend,
+without `/v1`. Omit the video entry if unused. Supply a bearer token in
+`CHAT_MEDIA_KEY_studio` if required. For a container deployment, run `./startup.sh rebuild` to apply environment
+changes. For a bare-metal deployment, restart the backend with the updated
+environment. Select **studio** for images. Enable a tool-capable profile, set daily and simultaneous request
+limits, and save. Start with one simultaneous job on a shared GPU. Ask that
+profile for an image and approve the prompt to test the connection.
+
+Each entry uses a unique name of up to 48 ASCII letters, digits or underscores,
+starting with a letter. The name `kokoro` is reserved. Keys use the exact entry
+name after `CHAT_MEDIA_KEY_`. Keep credentials out of URLs and options.
+Set `local` to true only for trusted local services that keep prompts local.
+Local-only chats rely on this declaration. External services require HTTPS.
+Optional fields include `model`, `options` (extra JSON request fields), and
+`timeout` in seconds (30–21600, default 7200). Omit the model to use Studio's
+loaded model. Load a compatible model before switching tasks.
+
+For an image-only deployment, a minimal example is
+
+```dotenv
+CHAT_MEDIA_PROVIDERS='{"studio":{"adapter":"images","url":"http://127.0.0.1:8888","local":true,"timeout":7200}}'
+```
+
+Use your actual port. In a container, loopback reaches the host only when the container shares its network. Keep the renderer private and make sure the backend can reach it. The provider selector lists configured entries without testing connectivity. An invalid catalogue leaves only built-in Kokoro available.
+
+| Adapter | Connection and expected output |
+| --- | --- |
+| images | Server root, POST /v1/images/generations, first data entry with b64_json |
+| speech | Server root, POST /v1/audio/speech, WAV response |
+| unsloth_video | Studio root, video generation, progress and gallery APIs |
+| audio or video | Exact endpoint, JSON POST with prompt and configured options, raw media bytes |
+
+Budget database and backup space for files up to 64 MiB each. Deleting the
+parent message removes its media. Each start or retry consumes a request.
+Queued jobs survive server restarts. Interrupted running jobs expire and
+require manual retry to avoid duplicate provider charges.
+
+Accepted file signatures include PNG, JPEG, WebP, WAV, MP3, Ogg, MP4 and WebM. Playback depends on browser codecs. Generic audio and video endpoints must return the file directly. A JSON response containing an arbitrary download URL will fail.
+
+**Troubleshooting**
+
+| Symptom | Check |
+|---|---|
+| No proposal | Check the profile allow list, selected adapter, tool support and round limit. Text attachments sent with real values can disable media tools. |
+| Start returns 403 | Audio also requires read-aloud access. Check chat access for all media. |
+| Start returns 409 | Refresh the job. If the provider configuration changed, request a fresh proposal. |
+| Start returns 429 | Check the person's daily media allowance. Retrying consumes another request. |
+| Job remains queued | Check running jobs, worker logs and the concurrency setting. See [maintenance](MAINTENANCE.md#monitoring-media-jobs). |

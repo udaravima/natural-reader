@@ -180,6 +180,18 @@ async def test_first_request_is_what_the_first_step_sends_and_stores_nothing(db_
     assert question in sent["messages"][1].content
 
 
+async def test_tool_positions_follow_js_string_lengths(conn, monkeypatch, web_auto):
+    monkeypatch.setattr(ws_tool, "web_search", fake_web_search)
+    router = FakeRouter(steps=[
+        [ReasoningDelta("🔎"), TextDelta("Check 🔎"), ToolCallReady(ToolCall("c1", "web_search", {"query": "news"})),
+         Usage(5, 2), Finish("tool_calls")],
+        [ReasoningDelta("Next"), TextDelta("Done"), Usage(20, 4), Finish("stop")]])
+    _, claim = await _run(conn, router, cfg=ChatConfig(max_tool_rounds=1))
+    _, _, content, thinking, calls, _, _ = await _msg(conn, claim.turn_id)
+    assert (content, thinking) == ("Check 🔎\n\nDone", "🔎Next")
+    assert (calls[0]["offset"], calls[0]["thinkingOffset"]) == (8, 2)
+
+
 async def test_one_tool_round_then_answer(conn, monkeypatch, web_auto):
     monkeypatch.setattr(ws_tool, "web_search", fake_web_search)
     router = FakeRouter(steps=[
@@ -202,7 +214,7 @@ async def test_one_tool_round_then_answer(conn, monkeypatch, web_auto):
     status, reason, content, _, tool_calls, _, _ = await _msg(conn, claim.turn_id)
     # Final review M5: two steps' text is two paragraphs, not "search.Here".
     assert (status, reason, content) == ("complete", "stop", "Let me search.\n\nHere is the news.")
-    assert tool_calls == [{"name": "web_search", "arguments": {"query": "news"}, "result_summary": out["output"]}]
+    assert tool_calls == [{"offset": 14, "thinkingOffset": 0, "name": "web_search", "arguments": {"query": "news"}, "result_summary": out["output"]}]
     assert events[-1]["usage"] == {"promptTokens": 25, "completionTokens": 6, "estimated": False}
     assert "tool-call" in await _log(conn)
     assert_fixture("tool_round", events)
@@ -1689,3 +1701,23 @@ def test_the_control_hold_only_waits_on_what_could_still_be_a_token():
         assert probe.feed(opening) == opening, opening
     for opening in ["<", "<|", "<|tool_resp", "<turn", "<turn|", " <|tool_response> <"]:
         assert _TextProbe(active=False).feed(opening) == "", opening
+
+
+async def test_interactive_question_finishes_other_calls_and_resumes(conn):
+    user = await member(conn, "alice")
+    claim, req = await _start(user, text="Plan the meeting.")
+    question = "Which timezone should I use?"
+    router = FakeRouter(steps=[[
+        ToolCallReady(ToolCall("c1", "ask_user", {"question": question})),
+        ToolCallReady(ToolCall("c2", "current_time", {})),
+        Usage(10, 7), Finish("tool_calls")]])
+    events = [e async for e in run_turn(dataclasses.replace(req, interactive=True), claim, router=router,
+                                       cfg=ChatConfig(), deployment_budget=None)]
+    assert [e["toolCallId"] for e in events if e["type"] == "tool-output-available"] == ["c1", "c2"]
+    assert next(i for i, e in enumerate(events) if e.get("delta") == question) < next(
+        i for i, e in enumerate(events) if e.get("toolCallId") == "c2")
+    assert events[-1]["type"] == "finish"
+    assert (await _msg(conn, claim.turn_id))[2] == question
+    follow = FakeRouter(steps=[[TextDelta("Okay"), Usage(12, 2), Finish("stop")]])
+    await _run(conn, follow, user=user, text="Colombo")
+    assert any(question in m.content for m in follow.calls[0]["messages"] if m.role == "assistant")

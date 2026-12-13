@@ -430,10 +430,25 @@ def system_rules(doc: ReadableDoc | None, tools: Iterable[_Offered], *, has_pins
         parts.append(USER_CONTEXT_RULE)
     if not spoken and not phone:   # text chat only: a voice can't read a diagram
         parts.append(DIAGRAM_RULE)
+        if "ask_user" in offered:
+            parts.append("Use ask_user for essential missing details. Include independent calls in the same batch.")
+        if "show_figure" in offered:
+            parts.append("Use show_figure for a saved document picture.")
+        if "search_media" in offered:
+            parts.append("Use search_media to find existing media on the web.")
+        if "generate_media" in offered:
+            parts.append("Use generate_media to propose new media for approval. Keep answering while it renders.")
     if tools:
         parts.append(_TOOL_RESULTS_ARE_DATA)
     if spoken:
         parts.append(SPOKEN_RULE)
+        if not phone:
+            parts.append("Reply in the language of the person's latest utterance unless they request another "
+                         "language. Use natural speech in that language and its usual script, even when "
+                         "earlier turns or sources are in English.")
     if phone:
+        parts.append("The phone line has already greeted the caller and handled any required verification. "
+                     "Even if the profile asks for a greeting, go straight to the caller's request. "
+                     "Never ask for a phone ID or PIN.")
         parts.append(PHONE_RULE)
     return "\n\n".join(parts)

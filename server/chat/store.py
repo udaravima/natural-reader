@@ -177,10 +177,68 @@ class Heard:
     chars: int
 
 
+async def request_stop(session_id: str, user_id: str, turn_id: str) -> bool:
+    """Address the exact active reply. A delayed Stop must never end the next turn."""
+    async with get_pool().connection() as conn:
+        cur = await conn.execute(
+            "UPDATE chat_messages m SET finish_reason = 'stop_requested' FROM chat_sessions s "
+            "WHERE s.id = %s AND s.user_id = %s AND s.active_turn_id = %s "
+            "AND m.session_id = s.id AND m.id = s.active_turn_id AND m.status = 'streaming' "
+            "AND m.finish_reason IS DISTINCT FROM 'stop_requested' RETURNING m.id",
+            (session_id, user_id, turn_id))
+        return await cur.fetchone() is not None
+
+
+async def stop_requested(claim: TurnClaim) -> bool:
+    async with get_pool().connection() as conn:
+        cur = await conn.execute(
+            "SELECT finish_reason FROM chat_messages WHERE session_id = %s AND id = %s",
+            (claim.session_id, claim.turn_id))
+        row = await cur.fetchone()
+        return row is None or row[0] == "stop_requested"
+
+
+class RetryUnavailable(Exception):
+    """Only the latest failed or interrupted reply can be replaced."""
+
+
+async def retry_input(session_id: str, user_id: str, reply_id: str):
+    """Recover the saved prompt and exact file bytes, including masking choices, after a reload."""
+    async with get_pool().connection() as conn:
+        cur = await conn.execute(
+            "SELECT m.id, m.role, m.content, m.attachments, m.model, m.status, m.finish_reason "
+            "FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id "
+            "WHERE s.id = %s AND s.user_id = %s ORDER BY m.timestamp DESC, m.created_at DESC LIMIT 2",
+            (session_id, user_id))
+        rows = await cur.fetchall()
+        if len(rows) != 2:
+            return None
+        reply, question = rows
+        if (reply[0] != reply_id or reply[1] != "assistant" or question[1] != "user"
+                or not (reply[5] in ("aborted", "error") or reply[6] in ("max-steps", "length", "interrupted"))):
+            return None
+        cur = await conn.execute(
+            "SELECT ordinal, kind, mime, name, data FROM chat_attachments WHERE message_id = %s ORDER BY ordinal",
+            (question[0],))
+        files = await cur.fetchall()
+        meta = question[3] or []
+        if len(files) != len(meta):
+            return None
+        attachments = []
+        for index, (ordinal, kind, mime, name, data) in enumerate(files):
+            if ordinal != index:
+                return None
+            a = meta[index]
+            attachments.append(NewAttachment(kind, mime, name, bytes(data), a.get("id"),
+                                             bool(a.get("masked")), bool(a.get("real_values"))))
+        return question[0], question[2], attachments, question[4]
+
+
 async def begin_turn(*, session_id: str, user_id: str, model_id: str, text: str,
                      attachments: list[NewAttachment],
                      new_session_pins: list[dict] | None, scope_project_id: Any = KEEP,
-                     heard: Heard | None = None) -> TurnClaim:
+                     heard: Heard | None = None, retry_of: str | None = None,
+                     retry_user: str | None = None) -> TurnClaim:
     """Create the session if new, claim it, and write the user message (with
     attachment bytes) and the streaming assistant message — one transaction,
     committed before the first byte streams (spec §7.3). `scope_project_id`
@@ -223,19 +281,31 @@ async def begin_turn(*, session_id: str, user_id: str, model_id: str, text: str,
             cur = await conn.execute(
                 "SELECT COALESCE(MAX(timestamp), 0) FROM chat_messages WHERE session_id = %s", (session_id,))
             ts = max(now_ms(), (await cur.fetchone())[0] + 1)
-            meta = [{"id": a.client_id or f"att-{i}", "kind": a.kind, "name": a.name,
-                     "mimeType": a.mime, "size": a.size, "ordinal": i,   # ruling R11
-                     **({"masked": a.masked, "real_values": a.real_values} if a.kind == "text" else {})}
-                    for i, a in enumerate(attachments)]
-            await conn.execute(
-                "INSERT INTO chat_messages (id, session_id, role, content, attachments, timestamp, status, model) "
-                "VALUES (%s, %s, 'user', %s, %s, %s, 'complete', %s)",
-                (user_mid, session_id, text, Jsonb(meta), ts, model_id))
-            for i, a in enumerate(attachments):
+            if retry_of:
+                # The session lock serializes competing retries. Recheck the pair
+                # after the model, budget and project checks, before replacing it.
+                cur = await conn.execute(
+                    "SELECT id FROM chat_messages WHERE session_id = %s "
+                    "ORDER BY timestamp DESC, created_at DESC LIMIT 2", (session_id,))
+                if [row[0] for row in await cur.fetchall()] != [retry_of, retry_user]:
+                    raise RetryUnavailable()
+                user_mid = retry_user
+                await conn.execute("DELETE FROM chat_messages WHERE session_id = %s AND id = %s",
+                                   (session_id, retry_of))
+            else:
+                meta = [{"id": a.client_id or f"att-{i}", "kind": a.kind, "name": a.name,
+                         "mimeType": a.mime, "size": a.size, "ordinal": i,   # ruling R11
+                         **({"masked": a.masked, "real_values": a.real_values} if a.kind == "text" else {})}
+                        for i, a in enumerate(attachments)]
                 await conn.execute(
-                    "INSERT INTO chat_attachments (message_id, ordinal, kind, mime, name, size, data) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                    (user_mid, i, a.kind, a.mime, a.name, a.size, a.data))
+                    "INSERT INTO chat_messages (id, session_id, role, content, attachments, timestamp, status, model) "
+                    "VALUES (%s, %s, 'user', %s, %s, %s, 'complete', %s)",
+                    (user_mid, session_id, text, Jsonb(meta), ts, model_id))
+                for i, a in enumerate(attachments):
+                    await conn.execute(
+                        "INSERT INTO chat_attachments (message_id, ordinal, kind, mime, name, size, data) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                        (user_mid, i, a.kind, a.mime, a.name, a.size, a.data))
             await conn.execute(
                 "INSERT INTO chat_messages (id, session_id, role, content, timestamp, status, model) "
                 "VALUES (%s, %s, 'assistant', '', %s, 'streaming', %s)",
