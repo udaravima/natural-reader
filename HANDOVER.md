@@ -4,9 +4,9 @@
 
 ---
 
-## After v2.18.0
+## 2026-12-13 — v2.19.0
 
-The follow-up branch adds optional retention and snapshot recovery with migration 039. Keep recovery tests on disposable data. The authenticated test used a temporary server with three accounts, a read-aloud token, local Whisper, Gemma and Kokoro. The physical microphone test used a separate A12 session.
+The release adds optional retention and snapshot recovery with migration 039. Keep recovery tests on disposable data. The authenticated test used a temporary server with three accounts, a read-aloud token, local Whisper, Gemma and Kokoro. The physical microphone test used a separate A12 session.
 
 ## v2.18.0 project workflows
 

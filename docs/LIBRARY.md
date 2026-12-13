@@ -715,7 +715,7 @@ always gets type-ahead over everyone.
 - Contributors can propose a verified personal upload for an existing document. A different maintainer or owner may approve it while the base version is current and the submitter still has contributor access. Removing the source library entry or membership withdraws the proposal.
 - Owners can require review for contributor updates and set optional limits on retained versions and bytes. Distinct content counts once per project across history. By default, limits reject writes without deleting files. Upload size limits are separate.
 
-### Snapshot recovery and retention (unreleased)
+### Snapshot recovery and retention (v2.19.0)
 
 A maintainer or owner can use **Restore snapshot** to restore the recorded names and content together. A changed file gets a new version. A name-only change updates the current name. Newer files outside the snapshot stay in place. If a required file was removed or merged, its content is missing, or a limit blocks recovery, the entire restore rolls back. Snapshots contain no file bytes and cannot recover a deleted project.
 
