@@ -728,3 +728,24 @@ event rather than the button press. This run verified playback in the browser
 without checking a physical speaker. A first pass with the host watcher limit
 exhausted still played audio but logged Vite errors. The timed run used
 `NR_NO_WATCH=1` and logged no watcher errors.
+
+## Chromium journeys and accessibility
+
+After `npm ci`, run `npx playwright install --with-deps --only-shell chromium`
+and `npm run test:browser`. The tests start Vite on loopback port 4177 with
+one worker. Set CHROME_BIN to use an existing compatible Chromium executable.
+The fixtures intercept the app API and provide synthetic speech. No model,
+database, login credentials or running installation is needed.
+
+The checks cover return from sign-in, keyboard skip navigation, local file
+selection, mid-sentence pause and resume, project selection, citations, Talk
+interruption and extension toolbar playback. The Talk check uses the real
+conversation controller with simulated transcription. The toolbar uses stub
+Chrome APIs. Browser autoplay is allowed for these tests. The axe checks
+cover the home screen and open reader at 360 and 1280 pixels.
+
+Before releasing, check keyboard focus and screen-reader announcements
+manually. On a physical Android device test microphone consent, interrupting
+a spoken answer and returning to typing. Check the unpacked extension with
+a real token and two tabs. These checks cover permissions and audio policies
+outside the automated fixtures.

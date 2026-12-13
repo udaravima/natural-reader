@@ -1,5 +1,5 @@
-# The four gates, on every push to the two long-lived branches and on every pull request:
-# backend tests, frontend lint, frontend tests, and the frontend build.
+# Checks on every push to the two long-lived branches and on every pull request:
+# backend tests, frontend lint, frontend tests, the frontend build and browser checks.
 #
 # The backend job installs through constraints.txt, like the image, so it tests the versions a rebuild
 # would run. It has no Docling and no torch: the tests that need them skip.
@@ -89,3 +89,17 @@ jobs:
         run: npx vitest run
       - name: Build
         run: npm run build
+
+  browser:
+    name: Chromium journeys and accessibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser
