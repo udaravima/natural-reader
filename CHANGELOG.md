@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Merged into development
+## [2.20.0] - 2026-12-13
+
+### Chat, media and voice
 
 - Continue generating text after leaving a chat or closing a tab. Stop a specific reply, continue from partial text, or retry the latest failed turn with its original files.
 - Show tool activity and available thinking in reply order. Preview direct media links on request, show saved document pictures and optionally find media through SearXNG.
@@ -12,12 +14,12 @@ All notable changes to this project will be documented in this file.
 - Match Talk replies to the speaker's language, reinforce Sinhala and Tamil transcripts, and guide profile authors. Verified calls now introduce the assistant before verification and greet callers by first name when available.
 - Update frontend and backend dependencies.
 
-### Proposed on the steering branch
+### Steering and background search
 
 - Queue one text follow-up or redirect a reply. Ask for clarification while finishing independent calls.
 - Let interactive text chat work during slow web searches. Keep approvals, tool results and usage accounting attached to the turn.
 
-See the [draft upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.20.0.md).
+See the [upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.20.0.md).
 
 ## [2.19.0] - 2026-12-13
 

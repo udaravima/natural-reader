@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: App or extension version
-      placeholder: v2.19.0 or Chrome extension 0.3.1
+      placeholder: v2.20.0 or Chrome extension 0.3.1
     validations:
       required: true
   - type: textarea
