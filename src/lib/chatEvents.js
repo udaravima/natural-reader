@@ -69,7 +69,8 @@ export function applyEvent(msg, ev) {
                 ...msg,
                 toolStatus: toolStatusFor(ev.toolName, ev.round),
                 toolCalls: [...(msg.toolCalls || []),
-                    { id: ev.toolCallId, name: ev.toolName, arguments: ev.input || {}, result_summary: null }],
+                    { id: ev.toolCallId, name: ev.toolName, arguments: ev.input || {}, result_summary: null,
+                        offset: msg.content?.length || 0, thinkingOffset: msg.thinking?.length || 0 }],
             };
         case 'tool-output-available':
             return settle(msg, ev.toolCallId, ev.output || {});

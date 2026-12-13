@@ -376,3 +376,30 @@ describe('ChatView — project prefetch note (C2.1)', () => {
         expect(screen.queryByText(/A\.md/)).toBeNull();
     });
 });
+
+describe('ChatView — inline tool activity', () => {
+    it('keeps the text, tool calls and thinking in round order after reopening', () => {
+        const intro = '🔎 Checking now.';
+        const position = { offset: intro.length, thinkingOffset: 5 };
+        renderReply(reply(intro + '\n\nHere it is.', {
+            thinking: 'FirstSecond',
+            toolCalls: [
+                { ...position, name: 'search_documents', result_summary: { ok: true } },
+                { ...position, name: 'web_search', result_summary: { error: 'Timed out' } },
+            ],
+        }));
+        screen.getAllByText('Show thinking').forEach(button => fireEvent.click(button));
+        const labels = ['First', intro, 'Document search', 'Web search', 'Second', 'Here it is.'];
+        const nodes = labels.map(label => screen.getByText(label));
+        nodes.slice(1).forEach((node, i) => expect(nodes[i].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+        fireEvent.click(screen.getByRole('button', { name: /Web search.*Failed/ }));
+        expect(screen.getByText(/Timed out/)).toBeInTheDocument();
+    });
+
+    it('shows a pending call once before any text arrives', () => {
+        renderReply(reply('', { status: 'streaming', toolStatus: 'Searching the web…',
+            toolCalls: [{ name: 'web_search', offset: 0, thinkingOffset: 0, result_summary: null }] }));
+        expect(screen.getByRole('button', { name: /Web search.*Running/ })).toBeInTheDocument();
+        expect(screen.queryByText('Searching the web…')).toBeNull();
+    });
+});
