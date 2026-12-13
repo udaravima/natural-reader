@@ -1,3 +1,4 @@
+import { useChatFollowUp } from './useChatFollowUp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { markdownToSpeech } from '../utils/markdownToSpeech';
 import { apiFetch } from '../utils/apiFetch';
@@ -667,13 +668,15 @@ export function useChatEngine({
         let completed = false;
         let replyText = '';
         try {
-            let res = await postTurn({ apiHost, apiPort, sessionId, body, signal: controller.signal,
+            const post = () => postTurn({ apiHost, apiPort, sessionId, body, signal: controller.signal,
                 onStop: (id) => { acceptReply(id); requestStop(sessionId, assistantId); } });
-            if (res.ok && !spoken) acceptReply(res.headers?.get('X-Chat-Turn'));
-            for (let tries = SAVE_WAIT_TRIES; spoken && res.status === 409 && tries > 0; tries -= 1) {
+            let res = await post();
+            for (let tries = SAVE_WAIT_TRIES; (spoken || options?.followUp) && res.status === 409 && tries > 0; tries -= 1) {
                 await new Promise((resolve) => { setTimeout(resolve, SAVE_WAIT_MS); });
-                res = await postTurn({ apiHost, apiPort, sessionId, body, signal: controller.signal });
+                if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+                res = await post();
             }
+            if (res.ok && !spoken) acceptReply(res.headers?.get('X-Chat-Turn'));
             if (!res.ok) {
                 refused = true;
                 const budget = await budgetDetail(res.clone());
@@ -838,8 +841,20 @@ export function useChatEngine({
         return () => { closed = true; clearInterval(handle); };
     }, [hasRemoteStreaming, activeSessionId, sessionStore, refreshSessions]);
 
+    const followUp = useChatFollowUp({
+        userId, sessionId: activeSessionId, last: messages.at(-1), busy: isStreaming,
+        destination: JSON.stringify([apiHost, apiPort, selectedModel, profileId, scope.kind,
+            scope.project?.id, scope.kind === 'document' || scope.kind === 'project' ? currentDocId : null]),
+        send: sendMessage,
+        interrupt: (session, turn) => {
+            stopSpeaking();
+            requestStop(session, turn);
+        },
+    });
+
     return {
         messages,
+        followUp,
         isStreaming,
         availableModels,
         inferenceBudget,

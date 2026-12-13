@@ -80,6 +80,7 @@ export default function ChatView({
   effectiveIsMobile,
   messages,
   isStreaming,
+  followUp,
   selectedModel,
   // The picker's entries ({id, name, local, ...}): the text viewer words its
   // "send real values" question by whether the model runs on this machine.
@@ -471,6 +472,11 @@ export default function ChatView({
   // A pin counts as send-worthy on its own (e.g. user clicked "Ask page"
   // and just wants the model's take without typing anything).
   const replyPending = isStreaming || messages.at(-1)?.status === "streaming";
+  const canQueue = replyPending && followUp?.queue && draft.trim() && !pendingAttachments.length
+    && selectedModel && reachable !== false && inferenceBudget?.remaining_tokens !== 0;
+  const enqueue = (steer) => {
+    if (canQueue && followUp.queue(draft, steer)) setDraft("");
+  };
   const canSend =
     (draft.trim().length > 0 ||
       pendingAttachments.length > 0 ||
@@ -512,9 +518,10 @@ export default function ChatView({
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      handleSend();
+      if (replyPending) enqueue(false);
+      else handleSend();
     }
   };
 
@@ -758,6 +765,25 @@ export default function ChatView({
                 </div>
               )}
 
+              {followUp?.item && (
+                <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${theme.border} ${theme.textSecondary}`}>
+                  <div className="min-w-0 flex-1" role="status">
+                    <strong>{followUp.blocked ? "Unsent · review before sending" : followUp.item.steer
+                      ? "Redirecting reply…" : "Queued in this tab"}</strong>
+                    <p className="truncate" title={followUp.item.text}>{followUp.item.text}</p>
+                  </div>
+                  <button disabled={!!draft} className="p-2 text-blue-500 disabled:opacity-40"
+                    onClick={() => { setDraft(followUp.item.text); followUp.remove(); }}>Edit</button>
+                  <button className="p-2" onClick={followUp.remove} aria-label="Remove follow-up"><XIcon size={15} /></button>
+                </div>
+              )}
+              {canQueue && (
+                <div className={`flex flex-wrap items-center gap-2 text-xs ${theme.textSecondary}`}>
+                  <button onClick={() => enqueue(false)} className="rounded-lg px-3 py-2 bg-blue-600 text-white">Queue (Enter)</button>
+                  <button onClick={() => enqueue(true)} className={`rounded-lg border px-3 py-2 ${theme.border}`}>Steer now</button>
+                  <span>Steer stops this reply and sends your update.</span>
+                </div>
+              )}
                 <textarea
                   aria-label="Message"
                   ref={textareaRef}
@@ -770,7 +796,7 @@ export default function ChatView({
                       ? "Can't reach the model server."
                       : !selectedModel
                         ? (compact ? "Pick a model above to start." : "Pick a model in the sidebar to start.")
-                        : "Ask the model or attach an image or a text file…"
+                        : followUp?.queue ? "Queue a follow-up or steer this reply…" : "Ask the model or attach an image or a text file…"
                   }
                   rows={narrowComposer ? 1 : 2}
                   className={`w-full min-w-0 resize-none px-2 py-2 ${theme.text} text-base leading-relaxed outline-none`}
@@ -805,7 +831,7 @@ export default function ChatView({
                 )}
                 {replyPending ? (
                   <button
-                    onClick={stopStream}
+                    onClick={() => { if (followUp?.item) followUp.remove(); stopStream(); }}
                     className="p-3 rounded-xl bg-red-500 hover:bg-red-600 text-white shadow-md transition-colors"
                     title="Stop generation"
                   >
@@ -835,6 +861,7 @@ export default function ChatView({
 }
 
 const toolLabels = {
+  ask_user: "Clarification",
   search_documents: "Document search",
   read_document_pages: "Read document pages",
   extract_from_documents: "Extract from documents",
