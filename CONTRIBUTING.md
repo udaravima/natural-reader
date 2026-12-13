@@ -17,6 +17,12 @@ TTS/Kokoro serialization lock, the doc-indexing and docling pipelines, the
 chat engine's streaming/tool-call design, and the invariants you shouldn't
 break.
 
+## Reproduce a change safely
+
+For a Reader or extension issue, include the app and extension versions, browser, viewport width and input method. Try the built-in lighthouse story first. Include the smallest public example that shows the issue. Remove tokens, private URLs, document contents and account identifiers from logs and screenshots.
+
+For a project permissions change, test the same action as an owner, contributor and non-member. Include a failure case that verifies existing files survived. Use the [scratch database instructions](docs/TESTING.md) for migration tests.
+
 ## Ways to contribute
 
 - **Bugs / features:** open an issue describing the problem or proposal before a

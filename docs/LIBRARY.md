@@ -713,4 +713,10 @@ always gets type-ahead over everyone.
 - Under `/v1/projects/{id}/history`, members can view snapshots and compare two verified versions. Comparison is limited to extracted text with at most 1,000 chunks, 4,096 characters per chunk, 200,000 characters and 2,000 lines per file.
 - Maintainers and owners can rename the current version and create or remove snapshots. Each snapshot retains names and version numbers even after removal. It grants no file access and provides no backup.
 - Contributors can propose a verified personal upload for an existing document. A different maintainer or owner may approve it while the base version is current and the submitter still has contributor access. Removing the source library entry or membership withdraws the proposal.
-- Owners can require review for contributor updates and set optional limits on retained versions and bytes. Distinct content counts once per project across history. Limits reject writes without deleting files. Upload size limits are separate.
+- Owners can require review for contributor updates and set optional limits on retained versions and bytes. Distinct content counts once per project across history. By default, limits reject writes without deleting files. Upload size limits are separate.
+
+### Snapshot recovery and retention (v2.19.0)
+
+A maintainer or owner can use **Restore snapshot** to restore the recorded names and content together. A changed file gets a new version. A name-only change updates the current name. Newer files outside the snapshot stay in place. If a required file was removed or merged, its content is missing, or a limit blocks recovery, the entire restore rolls back. Snapshots contain no file bytes and cannot recover a deleted project.
+
+Migration 039 adds an optional owner setting for automatic version removal. It defaults to off for every project. With a limit of at least two versions, an append at the limit can expire one old verified version. The current version and content referenced by any snapshot in that project are protected from automatic removal. If no version qualifies, the write stops. Merges and lowering a limit never trigger removal. Storage limits are checked before removal. The normal startup sweep reclaims orphaned bytes after commit.

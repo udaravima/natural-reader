@@ -27,6 +27,8 @@ export function describeEvent(ev) {
     case 'document.proposed': return `${actor} proposed a new version of "${doc}"`;
     case 'document.approved': return `${actor} approved a version from ${subject}`;
     case 'document.rejected': return self ? `${actor} withdrew a proposal` : `${actor} declined a proposal from ${subject}`;
+    case 'project.snapshot_restored': return `${actor} restored snapshot files (${d.count})`;
+    case 'document.version_expired': return `Retention removed v${d.version} of "${doc}"`;
     case 'project.snapshot': return `${actor} created snapshot "${d.name}"`;
     case 'project.snapshot_removed': return `${actor} removed snapshot "${d.name}"`;
     case 'project.history_policy': return `${actor} updated project limits and review settings`;

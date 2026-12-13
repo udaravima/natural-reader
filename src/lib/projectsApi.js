@@ -90,6 +90,7 @@ export function projectsApi(host, port) {
     savePolicy: (id, body) => call(`${history(id)}/policy`, { method: 'PUT', body }),
     snapshot: (id, name) => call(`${history(id)}/snapshots`, { method: 'POST', body: { name } }),
     manifest: (id, key) => call(`${history(id)}/snapshots/${enc(key)}`),
+    restoreSnapshot: (id, key) => call(`${history(id)}/snapshots/${enc(key)}/restore`, { method: 'POST' }),
     deleteSnapshot: (id, key) => call(`${history(id)}/snapshots/${enc(key)}`, { method: 'DELETE' }),
     renameDocument: (id, doc, name, version) => call(`${history(id)}/${enc(doc)}/name`, { method: 'PATCH', body: { name, version } }),
     compare: (id, doc, before, after) => call(`${history(id)}/${enc(doc)}/compare?before=${enc(before)}&after=${enc(after)}`),

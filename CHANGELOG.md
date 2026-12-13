@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-12-13
+
+- Reduce repeated work when many Library or project files share the same name. Existing numbered filenames keep their names.
+- Restore retained snapshot files together and optionally remove the oldest eligible version at a configured limit. Migration 039 leaves automatic removal off.
+- Chrome extension 0.3.1 stops previous playback across tabs and cancels pending audio requests on Stop or Close.
+
 ## [2.18.0] - 2026-12-12
 
 - Chrome extension 0.3.0 adds a responsive player, light and dark themes, grouped voices, pause during loading, bounded playback memory and server-specific token handling.

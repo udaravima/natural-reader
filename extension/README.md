@@ -10,7 +10,7 @@ Natural Reader is a Chrome extension that reads selected text or entire web page
 4. Navigate to the `extension/` directory in this repo and select it
 5. The extension will appear in your extensions list; pin it to the toolbar for easy access
 
-### Updating to 0.3.0
+### Updating an unpacked copy
 
 Replace the files in the existing unpacked extension folder, then choose **Reload** on `chrome://extensions`. Refresh open tabs before starting another read. Keeping the same folder preserves the extension ID and settings. No new permissions are required.
 
@@ -102,13 +102,9 @@ still fail on:
   sandboxed iframe isn't seen — a "read whole page" there may report *"nothing to
   read."*
 
-## Known rough edges (deferred)
+## Switching tabs and stopping playback
 
-- Stopping/closing doesn't abort an in-flight synthesis request server-side (the
-  audio is just discarded client-side).
-- Rapid double-triggers (e.g. selection-read while a page-read is starting) can
-  briefly spawn a second toolbar.
-- Starting a read in a second tab doesn't stop the first; each tab has its own toolbar.
+Starting a new read closes the previous player across tabs. Stop, Close and leaving the page cancel the pending audio request. Kokoro can finish a sentence already running. The backend checks for disconnection before starting each subsequent sentence.
 
 ## Manual E2E Checklist
 

@@ -75,6 +75,26 @@ async def test_scope_lists_only_current_versions_in_project_order(db_conn):
     assert [d.doc.page_count for d in scope.docs] == [3, 3]
 
 
+def test_large_library_reserves_real_names_and_numbers_repeats_in_one_pass(monkeypatch):
+    from server.chat import project_scope
+
+    attempts = 0
+    numbered = project_scope._numbered
+
+    def count(name, n):
+        nonlocal attempts
+        attempts += 1
+        return numbered(name, n)
+
+    monkeypatch.setattr(project_scope, "_numbered", count)
+    files = ["README.md", "readme.md"] * 500 + ["README.md (2)", "readme.md (750)"]
+    result = project_scope.unique_names(files)
+    assert result[:3] == ["README.md", "readme.md (3)", "README.md (4)"]
+    assert result[-3:] == ["readme.md (1002)", "README.md (2)", "readme.md (750)"]
+    assert len(set(s.casefold() for s in result)) == len(files)
+    assert attempts <= 3 * len(files)
+
+
 async def test_duplicate_names_get_a_number(db_conn):
     alice = await member(db_conn, "alice")
     pid = await seed.make_project(db_conn, alice.user_id)

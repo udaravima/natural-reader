@@ -60,17 +60,21 @@ def unique_names(names: list[str]) -> list[str]:
     a repeat gets " (2)", " (3)" in order, skipping any number another
     document already has as its real name."""
     taken = {n.casefold() for n in names}
-    seen: set[str] = set()
+    next_number: dict[str, int] = {}
     out = []
     for name in names:
         key = name.casefold()
-        if key in seen:
-            n = 2
+        # Numbers already used never become free during this pass. Resume
+        # at the next candidate instead of rescanning every previous suffix.
+        n = next_number.get(key)
+        if n is None:
+            next_number[key] = 2
+        else:
             while _numbered(name, n).casefold() in taken:
                 n += 1
+            next_number[key] = n + 1
             name = _numbered(name, n)
             taken.add(name.casefold())
-        seen.add(key)
         out.append(name)
     return out
 
