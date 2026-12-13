@@ -141,3 +141,39 @@ discussion in an issue first.
   in the repo.
 
 Thanks again — happy hacking!
+
+### Rehearse release assets
+
+Use Python 3.10+ and a local release tag. The script reads committed files from
+the tag, ignoring working-tree changes. Use a fresh output directory each time.
+
+```bash
+tag=v2.20.0
+python3 scripts/release_assets.py "$tag" "assets-$tag"
+(cd "assets-$tag" && sha256sum --check SHA256SUMS)
+```
+
+The tag must match the app and both lockfile versions. Include migration and
+rollback guidance in `docs/Release_notes/RELEASE_NOTES_<tag>.md`, even if no
+migration is needed. Read that guidance before approval. The extension ZIP
+uses its own manifest version. The theme ZIP includes the natural-reader
+directory. Inspect any new tracked files in both trees before tagging.
+
+**Release assets** runs on version tag pushes and accepts an existing tag
+for a manual rehearsal once the workflow is on the default branch. A PR
+changing the packager or workflow rehearses v2.20.0. The job compares two
+builds and keeps the resulting artifact for 14 days. It cannot publish.
+
+Before publishing, confirm the tag commit, green CI, upgrade and rollback
+steps, and maintainer approval. Unpack the Actions artifact into a fresh
+directory. Attach only the two ZIPs and SHA256SUMS to the draft release.
+Verify the downloaded files against the local tag, replacing the example
+directory with the folder containing those three files.
+
+```bash
+python3 scripts/release_assets.py "$tag" downloaded --verify-only
+```
+
+Publish manually after approval and repeat verification on the public downloads.
+Compare extracted contents when checking older releases. Older archive timestamps
+and compression settings can produce different hashes for identical files.
