@@ -20,6 +20,16 @@ const menuItems = () => [...screen.getByRole('menu').querySelectorAll('[role^="m
 const chip = () => screen.getByRole('button', { name: /No document|This document|Project/ });
 
 describe('ScopeChip', () => {
+    it('opens the assigned projects directly and selects one by keyboard', async () => {
+        const user = userEvent.setup();
+        const { props } = mount({ loadProjects: async () => [{ id: 'p1', name: 'Board' }] });
+        await user.click(screen.getByRole('button', { name: 'My projects' }));
+        expect(await screen.findByRole('menuitemradio', { name: 'Board' })).toHaveFocus();
+        await user.keyboard('{Enter}');
+        expect(props.onChange).toHaveBeenCalledWith(project('Board'));
+        expect(chip()).toHaveFocus();
+    });
+
     it('shows the current scope', () => {
         const { rerender, props } = mount();
         expect(chip().textContent).toBe('No document');

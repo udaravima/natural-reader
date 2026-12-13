@@ -127,6 +127,21 @@ async def _require_session_owner(
 
 # ---------- routes ----------
 
+@router.get("/phone/activity")
+async def phone_activity(
+    principal: Principal = Depends(require_capability("chat")),
+) -> dict[str, int | None]:
+    """Cheap visibility check between calls, without reading transcripts or counting messages."""
+    _ensure_ready()
+    async with get_pool().connection() as conn:
+        cur = await conn.execute(
+            "SELECT COUNT(*), MAX(updated_at) FROM chat_sessions WHERE user_id = %s AND channel = 'phone'",
+            (principal.user_id,),
+        )
+        count, latest = await cur.fetchone()
+    return {"count": count, "latest": _epoch_ms(latest) if latest else None}
+
+
 @router.get("")
 async def list_sessions(
     principal: Principal = Depends(require_capability("chat")),

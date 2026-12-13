@@ -9,6 +9,19 @@ describe('updateSessionPins', () => {
     });
     afterEach(() => vi.unstubAllGlobals());
 
+    it('skips the full session list until the caller has new activity', async () => {
+        const store = makeSessionStore({ apiHost: '', apiPort: '' });
+        const opts = { background: true, phoneActivity: { count: 0, latest: null } };
+        const response = (data) => ({ ok: true, text: async () => JSON.stringify(data) });
+        fetchMock.mockResolvedValueOnce(response(opts.phoneActivity))
+            .mockResolvedValueOnce(response({ count: 1, latest: 123 }))
+            .mockResolvedValueOnce(response([{ id: 'call', channel: 'phone', updatedAt: 123 }]));
+        expect(await store.getRecentSessions(opts)).toBeNull();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0][0]).toContain('/v1/chat/sessions/phone/activity');
+        expect(await store.getRecentSessions(opts)).toMatchObject([{ id: 'call' }]);
+    });
+
     it('PATCHes the session with a pins body and resolves true', async () => {
         const store = makeSessionStore({ apiHost: '', apiPort: '', onBackendOffline: () => {} });
         const pins = [{ id: 'p1', doc_id: 'd', fileName: 'f', page: 1, kind: 'selection', text: 't' }];

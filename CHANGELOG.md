@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Refresh verified phone calls and their open transcripts while Chat is visible.
+- Pause for at least one second after verification before greeting the caller.
+- Add a **My projects** shortcut to the chat composer.
+
 ## [2.20.0] - 2026-12-13
 
 ### Chat, media and voice

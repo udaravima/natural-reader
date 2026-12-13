@@ -107,6 +107,7 @@ PS_WAIT_S = 5.0            # longest a tick waits to learn what the server holds
 MIN_KEEP_S = int(2 * REFRESH_S)
 _ID_CHARS = string.digits + string.ascii_lowercase
 # What a verified caller hears once let in: the keypad phase played the greeting (spec 5.2 step 6).
+VERIFIED_PAUSE_S = 1.0
 VERIFIED_OPENING = ("verified", DEFAULT_CLIP_TEXTS["verified"][0])
 
 
@@ -852,6 +853,7 @@ class PhoneService:
                 await self._close(call_id, "shutdown")      # stop() hung up while the row was written
                 return
             result = await pad.run()
+            greet_after = loop.time() + VERIFIED_PAUSE_S
             if result.outcome != "verified" or live.shutdown:
                 await self._hang_up(live)
                 await self._close(call_id, "shutdown" if live.shutdown else result.outcome)
@@ -885,6 +887,10 @@ class PhoneService:
                     opening = ("verified", words)
             except Exception:
                 logger.warning("phone call %s: using recorded greeting", call_id)
+            # Keep sending silence during the pause. Chat setup and speech synthesis count toward it.
+            remaining = greet_after - loop.time()
+            if remaining > 0 and not live.shutdown:
+                await asyncio.sleep(remaining)
             await pad.quiet()              # the conversation's own pacer takes over
             if live.shutdown:
                 await self._close(call_id, "shutdown")      # stop() hung up while the chat was written

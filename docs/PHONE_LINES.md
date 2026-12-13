@@ -80,7 +80,7 @@ session in the browser to do it. With no PIN set, verified lines don't let them 
 
 1. The line plays its introduction. In **Admin → Phone lines**, choose **Use introduction only** and save. Check older custom welcomes for an early help question.
 2. The line asks for the six-digit phone ID and then the PIN. Finish each entry with `#`. Press `*` to clear the current entry. Keypad values stay out of speech, transcripts and model input.
-3. After verification, the assistant greets the caller and asks “How can I help?” For example, “Hello, Maya! How can I help?” The line uses the first name or the first word of the display name when suitable. If the name or personalized audio is unavailable, the fallback is “Hello! How can I help?”
+3. After verification, the line pauses for at least one second. The assistant then greets the caller and asks “How can I help?” For example, “Hello, Maya! How can I help?” The line uses the first name or the first word of the display name when suitable. If the name or personalized audio is unavailable, the fallback is “Hello! How can I help?”
 4. The conversation proceeds under the verified member's access and budget. The assistant profile should leave this opening to the line.
 
 Test both a public and a verified line when changing a shared welcome. Public lines do not prompt for a phone ID or PIN. The browser's text queue, background web lookup and media tools are separate from phone calls.
@@ -121,8 +121,7 @@ which one your PBX uses.
   can't be mistaken for keys). Pressing one key can arrive both ways at once; it counts
   as one digit.
 
-**After the call**, a verified caller finds it in their chat list in the app, with a
-phone icon and the title "Phone call · <line name>", and can open it and keep typing in it.
+**During the call**, a verified caller can open Chat and look for the phone icon next to “Phone call · <line name>”. While Chat is visible, it checks for new calls and saved turns every five seconds. Open the call to follow its transcript. After hanging up, you can continue the conversation by typing.
 Deleting a call from the console never deletes that chat: only the caller does.
 
 **Asterisk's own logs can hold keys.** Asterisk can log key presses at its higher

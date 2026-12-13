@@ -34,6 +34,8 @@ const TITLES = {
 export default function ScopeChip({
     theme, scope, allowLibrary = false, openDocName = null, openDocVersion = null, openDocProjects = [], onChange, loadProjects,
 }) {
+    const [projectsOnly, setProjectsOnly] = useState(false);
+    const projectsRef = useRef(null);
     const [open, setOpen] = useState(false);
     const [choose, setChoose] = useState(IDLE);   // the "Choose a project…" list: idle | loading | ready | empty | error
     const rootRef = useRef(null);
@@ -46,15 +48,17 @@ export default function ScopeChip({
         loadSeq.current += 1;
         setChoose(IDLE);
         setOpen(false);
-        if (refocus) buttonRef.current?.focus();
-    }, []);
+        setProjectsOnly(false);
+        if (refocus) (projectsOnly ? projectsRef : buttonRef).current?.focus();
+    }, [projectsOnly]);
 
+    const shortcutStatus = projectsOnly && choose.status;
     // Opened: focus the current scope's item, else the first.
     useEffect(() => {
         if (!open) return;
         const all = menuItems(menuRef.current);
         (all.find((el) => el.getAttribute('aria-checked') === 'true') ?? all[0])?.focus();
-    }, [open]);
+    }, [open, shortcutStatus]);
 
     useEffect(() => {
         if (!open) return undefined;
@@ -65,6 +69,7 @@ export default function ScopeChip({
 
     const pick = (next) => {
         close(true);
+        if (projectsOnly) buttonRef.current?.focus();
         onChange?.(next);
     };
 
@@ -124,42 +129,61 @@ export default function ScopeChip({
     const oldVersion = openDocVersion != null ? ` · v${openDocVersion} (old version)` : '';
 
     return (
-        <div ref={rootRef} className="relative self-start max-w-full" onKeyDown={onKeyDown}>
+        <div ref={rootRef} className="relative flex items-center gap-2 self-start max-w-full min-w-0" onKeyDown={onKeyDown}>
             <button
                 ref={buttonRef}
                 type="button"
                 aria-haspopup="menu"
-                aria-expanded={open}
-                aria-controls={open ? menuId : undefined}
+                aria-expanded={open && !projectsOnly}
+                aria-controls={open && !projectsOnly ? menuId : undefined}
                 title={TITLES[scope.kind]}
-                onClick={() => (open ? close(false) : setOpen(true))}
-                className={`max-w-full flex items-center gap-2 px-3 py-1.5 rounded-full border text-[11px] ${theme.border} ${theme.bgTertiary} ${theme.text} outline-none focus-visible:ring-2 focus-visible:ring-blue-500`}
+                onClick={() => {
+                    if (open) close(false);
+                    if (!open || projectsOnly) setOpen(true);
+                }}
+                className={`min-w-0 max-w-full flex items-center gap-2 px-3 py-1.5 rounded-full border text-[11px] ${theme.border} ${theme.bgTertiary} ${theme.text} outline-none focus-visible:ring-2 focus-visible:ring-blue-500`}
             >
                 <Icon size={12} className={`shrink-0 ${accent}`} />
                 <span className="truncate max-w-[16rem]">{labelOf(scope, openDocName)}</span>
                 {scope.kind === 'document' && oldVersion && <span className={`shrink-0 ${theme.textMuted}`}>{oldVersion}</span>}
                 <ChevronDown size={12} className={`shrink-0 ${theme.textMuted}`} />
             </button>
+            {loadProjects && scope.kind !== 'project' && (
+                <button ref={projectsRef} type="button" aria-haspopup="menu" aria-expanded={open && projectsOnly}
+                    aria-controls={open && projectsOnly ? menuId : undefined}
+                    onClick={() => {
+                        if (projectsOnly) return close(false);
+                        setProjectsOnly(true);
+                        setOpen(true);
+                        chooseProject();
+                    }}
+                    className={`shrink-0 flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] focus-visible:ring-2 focus-visible:ring-blue-500 ${theme.border} ${theme.text} ${theme.hover}`}>
+                    <FolderOpen size={12} /> My projects
+                </button>
+            )}
             {open && (
                 <div className={`absolute left-0 bottom-full mb-1 z-30 w-72 max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto rounded-xl border shadow-lg p-1 ${theme.border} ${theme.bgSecondary}`}>
-                    <div ref={menuRef} id={menuId} role="menu" aria-label="What this chat is about" className="flex flex-col">
-                        <Item radio theme={theme} current={scope.kind === 'none'} icon={<FileX size={12} />} onSelect={() => pick({ kind: 'none' })}>
-                            No document
-                        </Item>
-                        {openDocName && (
-                            <Item radio theme={theme} current={scope.kind === 'document'} icon={<FileText size={12} />} onSelect={() => pick({ kind: 'document' })}>
-                                {`This document: ${openDocName}${oldVersion}`}
+                    <div ref={menuRef} id={menuId} role="menu" aria-label={projectsOnly ? 'My projects' : 'What this chat is about'} className="flex flex-col">
+                        {!projectsOnly && <>
+                            <Item radio theme={theme} current={scope.kind === 'none'} icon={<FileX size={12} />} onSelect={() => pick({ kind: 'none' })}>
+                                No document
                             </Item>
-                        )}
-                        {allowLibrary && (
-                            <Item radio theme={theme} current={scope.kind === 'library'} icon={<Library size={12} />}
-                                onSelect={() => pick({ kind: 'library' })}>All library documents</Item>
-                        )}
-                        {openDocProjects.map(projectItem)}
-                        {loadProjects && (
-                            <Item theme={theme} icon={<FolderOpen size={12} />} onSelect={chooseProject}>Choose a project…</Item>
-                        )}
-                        {choose.status === 'ready' && <div role="separator" className={`my-1 border-t ${theme.border}`} />}
+                            {openDocName && (
+                                <Item radio theme={theme} current={scope.kind === 'document'} icon={<FileText size={12} />} onSelect={() => pick({ kind: 'document' })}>
+                                    {`This document: ${openDocName}${oldVersion}`}
+                                </Item>
+                            )}
+                            {allowLibrary && (
+                                <Item radio theme={theme} current={scope.kind === 'library'} icon={<Library size={12} />}
+                                    onSelect={() => pick({ kind: 'library' })}>All library documents</Item>
+                            )}
+                            {openDocProjects.map(projectItem)}
+                            {loadProjects && (
+                                <Item theme={theme} icon={<FolderOpen size={12} />} onSelect={chooseProject}>Choose a project…</Item>
+                            )}
+                            {choose.status === 'ready' && <div role="separator" className={`my-1 border-t ${theme.border}`} />}
+                        </>}
+                        {projectsOnly && choose.status === 'error' && <Item theme={theme} onSelect={chooseProject}>Retry</Item>}
                         {choose.status === 'ready' && choose.projects.map(projectItem)}
                     </div>
                     {choose.status === 'loading' && <Status theme={theme}>Loading projects…</Status>}

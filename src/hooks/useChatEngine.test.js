@@ -364,6 +364,47 @@ describe('useChatEngine — models and reload', () => {
         await act(async () => { finishTurn(ok(loadFixture('plain'))); await sending; });
     });
 
+    it('discovers calls and refreshes the open transcript between turns only while chat is visible', async () => {
+        vi.useFakeTimers();
+        const props = baseProps();
+        const call = { id: 'call', channel: 'phone', updatedAt: 1, messageCount: 1 };
+        const { result, rerender } = renderHook((visible) => useChatEngine({ ...props, chatVisible: visible }),
+            { initialProps: true });
+        store.getRecentSessions.mockResolvedValue([call]);
+        await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+        expect(result.current.sessions).toEqual([call]);
+        expect(store.getSession).not.toHaveBeenCalled();
+        store.getSession.mockResolvedValue({ ...call, messages: [{ content: 'Hello' }] });
+        await act(async () => { await result.current.switchToSession(call.id); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+        expect(store.getSession).toHaveBeenCalledTimes(1);
+        store.getRecentSessions.mockResolvedValue([{ ...call, updatedAt: 2, messageCount: 2 }]);
+        store.getSession.mockResolvedValue({ messages: [{ content: 'Hello' }, { content: 'My question' }] });
+        await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+        expect(result.current.messages.at(-1).content).toBe('My question');
+        rerender(false);
+        const reads = store.getRecentSessions.mock.calls.length;
+        await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+        expect(store.getRecentSessions).toHaveBeenCalledTimes(reads);
+    });
+
+    it('drops an incoming call transcript after switching to a different chat', async () => {
+        vi.useFakeTimers();
+        const call = { id: 'call', channel: 'phone', updatedAt: 1, messageCount: 1 };
+        store.getRecentSessions.mockResolvedValueOnce([call]).mockResolvedValue([{ ...call, updatedAt: 2 }]);
+        let finish;
+        store.getSession.mockResolvedValueOnce({ ...call, messages: [{ content: 'Hello' }] })
+            .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+            .mockResolvedValueOnce({ messages: [{ content: 'Another chat' }] });
+        const props = baseProps();
+        const { result } = renderHook(() => useChatEngine(props));
+        await act(async () => { await result.current.switchToSession(call.id); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+        await act(async () => { await result.current.switchToSession('other'); });
+        await act(async () => { finish({ messages: [{ content: 'Phone answer' }] }); });
+        expect(result.current.messages[0].content).toBe('Another chat');
+    });
+
     it('polls a reloaded chat whose reply is still streaming until it settles', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         store.getSession

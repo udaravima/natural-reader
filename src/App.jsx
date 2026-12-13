@@ -372,6 +372,7 @@ export default function App() {
   } = ttsEngine;
 
   const chatEngine = useChatEngine({
+    chatVisible: canChat && (inChat || showChatPanel),
     selectedModel,
     chatTtsMode, chatAutoTts,
     isLocalhost, selectedVoice, playbackSpeed, requestTimeout,

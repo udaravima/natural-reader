@@ -46,7 +46,13 @@ export function makeSessionStore({ apiHost, apiPort, onBackendOffline }) {
          * List sessions from both stores, tagged with `source`. Newest first.
          * Backend failure is silent — the caller still sees legacy IDB sessions.
          */
-        getRecentSessions: async () => {
+        getRecentSessions: async ({ background = false, phoneActivity } = {}) => {
+            if (background && phoneActivity) {
+                try {
+                    const activity = await fetchJson('/v1/chat/sessions/phone/activity');
+                    if (activity.count === phoneActivity.count && activity.latest === phoneActivity.latest) return null;
+                } catch { return null; }
+            }
             const [pgRes, idbRes] = await Promise.allSettled([
                 fetchJson('/v1/chat/sessions'),
                 idb.getRecentSessions(),
@@ -56,6 +62,7 @@ export function makeSessionStore({ apiHost, apiPort, onBackendOffline }) {
                 ? pgRes.value.map((s) => ({ ...s, source: 'pg' }))
                 : [];
             if (pgRes.status === 'fulfilled') notifyOnline();
+            else if (background) return null; // Keep the visible list during a transient outage.
             else notifyOffline(pgRes.reason);
 
             const local = (idbRes.status === 'fulfilled')

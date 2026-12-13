@@ -62,21 +62,23 @@ describe('useChatEngine — chat titles', () => {
 
     it('re-reads the sessions every 4 s while a row says titlePending, and stops when none does', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
-        store.getRecentSessions
+        // Phone activity checks return null when the call list is unchanged.
+        const list = vi.fn()
             .mockResolvedValueOnce([row({ titlePending: true })])
             .mockResolvedValueOnce([row({ titlePending: true })])
             .mockResolvedValue([row({ title: 'Hardware budget', titleSource: 'model' })]);
+        store.getRecentSessions.mockImplementation(({ background }) => background ? Promise.resolve(null) : list());
         const { result } = renderHook(() => useChatEngine(props()));
         await waitFor(() => expect(result.current.sessions[0]?.titlePending).toBe(true));
-        const reads = store.getRecentSessions.mock.calls.length;
+        const reads = list.mock.calls.length;
         expect(TITLE_POLL_MS).toBe(4000);
         await act(async () => { await vi.advanceTimersByTimeAsync(TITLE_POLL_MS); });
         await act(async () => { await vi.advanceTimersByTimeAsync(TITLE_POLL_MS); });
         await waitFor(() => expect(result.current.sessions[0]?.title).toBe('Hardware budget'));
-        const settled = store.getRecentSessions.mock.calls.length;
+        const settled = list.mock.calls.length;
         expect(settled).toBe(reads + 2);
         await act(async () => { await vi.advanceTimersByTimeAsync(TITLE_POLL_MS * 3); });
-        expect(store.getRecentSessions.mock.calls.length).toBe(settled);
+        expect(list.mock.calls.length).toBe(settled);
     });
 
     it("asks for a title, re-reads the list, and shows the server's refusal", async () => {

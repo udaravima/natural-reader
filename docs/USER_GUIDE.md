@@ -1151,7 +1151,9 @@ was removed.* and the chat uses the default from your next message. You see a
 profile's name and description, never its text.
 
 **What the chat is about.** A chip above the chat box says what the assistant
-may look at. Click it for the menu:
+may look at. Use **My projects** beside it to choose a project you belong to. When a project is already selected, click its name to switch or clear it.
+
+The scope menu offers these choices.
 
 - **No document**: the assistant doesn't search or read any document in this
   chat, so a general question isn't answered from a document, and messages are

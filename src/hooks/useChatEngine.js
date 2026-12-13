@@ -52,6 +52,7 @@ export function useChatEngine({
     apiHost,            // FastAPI host — chat turns, sessions and models
     apiPort,
     currentDocId,       // sha256 of the open doc (null if none) — the server decides what to do with it
+    chatVisible = true,
     userId = null,      // the signed-in user: "Use this document" is kept per user and per chat (v2.4)
     synthesizeText,     // from useTtsEngine — returns Promise<blobUrl|null>
     playChatUrl,        // from useTtsEngine — plays a pre-fetched blob URL
@@ -239,9 +240,22 @@ export function useChatEngine({
 
     const clearPins = useCallback(() => setPins([]), []);
 
-    const refreshSessions = useCallback(async () => {
-        const list = await sessionStore.getRecentSessions();
-        setSessions(list);
+    const syncedPhone = useRef(null);
+    const listRequest = useRef(null);
+    const phoneActivity = useRef(null);
+    const refreshSessions = useCallback(async (background = false) => {
+        if (background && listRequest.current) return;
+        const request = {};
+        listRequest.current = request;
+        try {
+            const list = await sessionStore.getRecentSessions({ background, phoneActivity: phoneActivity.current });
+            if (!list || request !== listRequest.current) return;
+            const calls = list.filter((s) => s.channel === 'phone');
+            phoneActivity.current = { count: calls.length, latest: calls[0]?.updatedAt ?? null };
+            setSessions(list);
+        } finally {
+            if (request === listRequest.current) listRequest.current = null;
+        }
     }, [sessionStore]);
 
     // Chat titles (helper spec §6): whether a helper model is set up (it offers Generate title), and a re-read of the
@@ -362,6 +376,7 @@ export function useChatEngine({
             setEvents([]);
             return;
         }
+        syncedPhone.current = [id, record.updatedAt, record.messages?.length].join('/');
         setMessages(record.messages || []);
         setPins(record.pins || []);
         eventsRef.current = record.events || [];
@@ -416,11 +431,21 @@ export function useChatEngine({
         if (ok) await refreshSessions();
     }, [refreshSessions, sessionStore]);
 
-    // On mount, load the sessions list. Don't auto-load any session — start blank
-    // (matches the "auto-create on first message" UX choice).
+    // Calls start outside this tab. Discover them only while chat is on screen.
     useEffect(() => {
+        const refresh = () => {
+            if (!document.hidden) refreshSessions(true);
+        };
+        if (!chatVisible) return undefined;
         refreshSessions();
-    }, [refreshSessions]);
+        const timer = setInterval(refresh, 5000);
+        document.addEventListener('visibilitychange', refresh);
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+            listRequest.current = null;
+        };
+    }, [chatVisible, refreshSessions, userId]);
 
     // Flush any complete sentences from the rolling buffer; keep the trailing
     // partial fragment for the next chunk.
@@ -840,6 +865,28 @@ export function useChatEngine({
         }, POLL_MS);
         return () => { closed = true; clearInterval(handle); };
     }, [hasRemoteStreaming, activeSessionId, sessionStore, refreshSessions]);
+
+    // Between phone turns no message is streaming. Reload only when the call
+    // changed, without switching sessions or resetting playback, pins or scope.
+    const phoneId = activeSession?.channel === 'phone' ? activeSession.id : null;
+    const phoneVersion = phoneId ? [phoneId, activeSession.updatedAt, activeSession.messageCount].join('/') : null;
+    useEffect(() => {
+        if (!phoneId) syncedPhone.current = null;
+        if (!chatVisible || !phoneId || isStreaming || hasRemoteStreaming || syncedPhone.current === phoneVersion) return;
+        let closed = false;
+        sessionStore.getSession(phoneId).then((record) => {
+            if (closed || sendingRef.current || activeSessionIdRef.current !== phoneId) return;
+            if (!record) {
+                phoneActivity.current = null; // Retry the list and transcript after an outage.
+                return;
+            }
+            syncedPhone.current = phoneVersion;
+            setMessages(record.messages || []);
+            eventsRef.current = record.events || [];
+            setEvents(eventsRef.current);
+        });
+        return () => { closed = true; };
+    }, [chatVisible, activeSession, phoneId, phoneVersion, isStreaming, hasRemoteStreaming, sessionStore]);
 
     const followUp = useChatFollowUp({
         userId, sessionId: activeSessionId, last: messages.at(-1), busy: isStreaming,

@@ -225,6 +225,15 @@ async def test_personal_welcome_after_verification(pool, real_call, line, member
         intro = "Hello, I'm an automated assistant."
         await conn.execute("UPDATE phone_lines SET greeting = %s WHERE id = %s",
                            (intro + " How can I help?", line.id))
+    verified_at = []
+    run = keypad.KeypadPhase.run
+
+    async def timed(self):
+        result = await run(self)
+        verified_at.append(asyncio.get_running_loop().time())
+        return result
+
+    monkeypatch.setattr(keypad.KeypadPhase, "run", timed)
     spoken = []
 
     async def render(text, voice):
@@ -239,6 +248,9 @@ async def test_personal_welcome_after_verification(pool, real_call, line, member
     monkeypatch.setattr(service.voice, "render", render)
     media = await a_verified_call(service.PhoneService(CFG), line, member)
     assert played(media)[:4] == [GREETED, ASK_ID, ASK_PIN, VERIFIED]
+    first = next(t for t, frame in zip(media.sent_at, media.frames)
+                 if np.frombuffer(frame, dtype="<i2")[0] == VERIFIED)
+    assert first - verified_at[0] >= 1.0
     assert spoken[:2] == [intro, "Hello, Ana! How can I help?"]
 
 
@@ -263,6 +275,10 @@ async def test_a_verified_call_is_the_callers_chat(pool, real_call, line, member
     # The member's own chat list: the call is there, marked as a phone call for the sidebar.
     async with sessions_client(member.user_id) as c:
         listed = (await c.get("/v1/chat/sessions")).json()
+        activity = (await c.get("/v1/chat/sessions/phone/activity")).json()
+        assert activity == {"count": 1, "latest": listed[0]["updatedAt"]}
+    async with sessions_client(line.service_user_id) as c:
+        assert (await c.get("/v1/chat/sessions/phone/activity")).json() == {"count": 0, "latest": None}
     assert [(s["id"], s["channel"], s["title"]) for s in listed] == [(sid, "phone", TITLE)]
 
 
