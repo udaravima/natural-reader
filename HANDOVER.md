@@ -6,9 +6,9 @@
 
 ---
 
-## v2.21.0 preparation
+## 2026-12-13 — v2.21.0
 
-See the [release candidate notes](docs/Release_notes/RELEASE_NOTES_v2.21.0.md) and [browser checks](docs/TESTING.md#chromium-journeys-and-accessibility). Before publication verify the release commit, confirm the date in the changelog, update the published tag in the documentation index and complete the physical-device checks. Publication and the homelab upgrade are separate decisions.
+See the [release notes](docs/Release_notes/RELEASE_NOTES_v2.21.0.md) and [browser checks](docs/TESTING.md#chromium-journeys-and-accessibility). Two-tab extension playback passed with local Kokoro. Physical microphone and screen-reader checks remain open. Operators handle deployment separately.
 
 ## 2026-12-13 — v2.20.0
 
