@@ -70,6 +70,18 @@ describe('AssistantProfileSection — 4 task modes, web override, and adaptive p
     });
   });
 
+  it('explains the basics and flags conflicting instructions while editing', async () => {
+    render(<AssistantProfileSection theme={theme} apiHost="" apiPort="" showToast={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add profile' }));
+    expect(screen.getByText('Profile basics').closest('details').open).toBe(true);
+    const rules = screen.getByLabelText('Rules');
+    fireEvent.change(rules, { target: { value: 'Greet them. Always answer in English.' } });
+    expect(screen.getByText(/Check the English restriction/)).toBeTruthy();
+    expect(screen.getByText(/Check the call opening/)).toBeTruthy();
+    fireEvent.change(rules, { target: { value: 'Speak warmly.' } });
+    expect(screen.queryByText(/Check the English restriction|Check the call opening/)).toBeNull();
+  });
+
   it('drafts and saves an adaptive Tutor / Guide profile with auto web search', async () => {
     render(<AssistantProfileSection theme={theme} apiHost="" apiPort="" showToast={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Add profile' }));

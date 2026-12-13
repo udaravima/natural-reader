@@ -176,6 +176,13 @@ describe('PhoneLinesSection', () => {
     expect(screen.queryByTestId('phone-snippet')).toBeNull();
   });
 
+  it('can keep the help question until after verification', async () => {
+    mount();
+    await editFirst();
+    fireEvent.click(await screen.findByRole('button', { name: 'Use introduction only' }));
+    expect(screen.getByLabelText('Welcome message').value).toBe("Hello, you've reached Front desk. I'm an automated assistant.");
+  });
+
   it('plays the welcome from the clip endpoint', async () => {
     const created = []; const played = [];
     class FakeAudio {

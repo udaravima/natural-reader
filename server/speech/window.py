@@ -65,7 +65,7 @@ def _switch(env: Mapping[str, str], variable: str, default: bool) -> bool:
 
 
 def _language(env: Mapping[str, str]) -> str:
-    raw = env.get("SPEECH_WINDOW_LANGUAGE", "en").strip()   # empty: Auto
+    raw = env.get("SPEECH_WINDOW_LANGUAGE", "").strip()   # empty: Auto
     if raw and raw not in WHISPER_LANGUAGES:
         _warn_once("SPEECH_WINDOW_LANGUAGE", raw)
         return "en"

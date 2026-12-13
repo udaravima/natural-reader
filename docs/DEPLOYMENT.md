@@ -1792,7 +1792,7 @@ back to the default follows the variable again when an admin changes it.
 | `SPEECH_WINDOW_FIRST_CLAUSE_CHARS` | `30` | Cut a reply's opening at a comma past this many characters. `0`: never |
 | `SPEECH_WINDOW_MAX_NO_SPEECH` | `0.25` | Whisper's `no_speech` at or above which a clip is noise |
 | `SPEECH_WINDOW_MIN_LOGPROB` | `-1.0` | Whisper's `avg_logprob` below which a clip is noise |
-| `SPEECH_WINDOW_LANGUAGE` | `en` | Sent with every clip. Empty: Whisper detects it |
+| `SPEECH_WINDOW_LANGUAGE` | empty | On Auto, let the recognizer choose. Set a language code to override |
 | `SPEECH_WINDOW_GATE` | `off` | Ignore voices much quieter than the person's ([Talk in a busy room](#talk-in-a-busy-room)). `on` or `off`. Each person can switch it for their own device |
 | `SPEECH_WINDOW_GATE_DB` | `9` | With the gate on: decibels below the person's voice at which another stops counting as theirs, to start a turn and to stay in it. 3 to 30. Lower keeps a nearer voice out; higher lets the person's softer words through |
 
@@ -1937,10 +1937,9 @@ role, or an API that's off, named with its project.
   Gemini-TTS is the only voice the app has. `gemini-2.5-flash-lite-preview-tts` is about 0.4 s
   quicker per sentence, and is a Preview model.
 - **Talk's language:** the person's own **Speech language** when they chose one, else
-  `SPEECH_WINDOW_LANGUAGE` (`en`). **So on Auto every Talk clip is sent as English**, and
-  Google hears Sinhala as if it were English. The **Speaking** chip in Talk says so
-  (*Auto (English)*) and switches the language in one tap; the message box's microphone
-  sends nothing on Auto, so there Google hears the recognizer's first language.
+  `SPEECH_WINDOW_LANGUAGE` (empty by default). Auto lets the recognizer choose. Google may
+  hear only the first recognizer’s language. Choose **Speaking → Sinhala** for a Sinhala
+  recognizer and use a Google reply voice with Gemini-TTS configured.
 - **Speaking:** one call per sentence, at most 4,000 bytes. Each sentence's language comes
   from its letters: mostly Sinhala is `si-LK`, mostly Tamil `ta-IN`, anything else
   `GOOGLE_TTS_LANGUAGE`. If Google fails, the sentence is skipped and the person sees
