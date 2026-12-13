@@ -1464,7 +1464,7 @@ hearing you.
 speak in one tap, mid-conversation: the next thing you say is heard in it, by the model
 your admin offers for it. On **Auto**, the recognizer chooses unless the server sets a language.
 For Sinhala, choose **Speaking → Sinhala**. Clara will try to reply in the language you speak.
-Sinhala audio requires Gemini-TTS, either directly or as the fallback for Chirp. **What it heard** says which language and model heard each clip.
+Kokoro can read Sinhala through eSpeak. Pronunciation varies by voice. Google Gemini-TTS is a paid alternative. **What it heard** says which language and model heard each clip.
 How well it speaks back depends on the voice your admin chose. When Google reads the
 replies, **Settings → Chat → Reply voice** picks your own Google voice: press the play
 button to hear a short sample in English, Sinhala and Tamil first. When Google hears you, the
