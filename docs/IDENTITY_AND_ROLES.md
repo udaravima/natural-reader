@@ -222,6 +222,13 @@ nothing. It grants nothing else: no route other than the conversion checks it.
   unset, the tick only writes the app's mirror, and the next login reverts it to
   what Keycloak says. You only need any of this if you want `role` mode.
 
+### Chat jobs and verified callers
+
+- Chat access permits text turns. A Stop request must match the signed-in person's session and active answer ID. A retry rechecks the latest message pair.
+- The media router checks chat access and resolves the owner through the assistant message and chat session. A missing job and a job belonging to another account both return 404. Starting audio generation additionally checks read-aloud access.
+- Admin access allows changing provider selections, profile eligibility and limits. Project membership does not grant access to a teammate's generated files. Saved document figures use document access checks instead.
+- A verified phone line looks up the caller's first name after verification. It can use the first word of the display name or a generic greeting. Personalized audio stays out of the shared line cache. See [verified calls](PHONE_LINES.md#who-may-call-and-the-keypad).
+
 ### The `talk` capability
 
 `talk` decides who may use **Talk**, the spoken conversation in the chat (the button

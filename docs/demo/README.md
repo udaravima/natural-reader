@@ -12,6 +12,8 @@ This short tour uses fictional sites. You can try it without uploading private d
 
 When both files are indexed, open Harbor and choose **Ask about this project**. Ask *How often does the lighthouse flash?* Open the citation. The document says twice every 30 seconds.
 
+For a longer reply, ask for a visitor briefing based on the same document. Reopen the chat while it is writing and check the saved text. If a document tool ran, expand its line to see the result. With steering enabled in your build, type *Make it two sentences* and choose **Steer now**. Check that the partial briefing is still visible and the correction appears once.
+
 Start a fresh chat, choose **All library documents** and ask *Compare the flash patterns of the harbor lighthouse and hill observatory. Cite both sources.* Check that the second pattern is three flashes every 45 seconds. A fresh chat keeps the earlier answer out of the comparison.
 
 ## Verify a change

@@ -76,12 +76,14 @@ leading zero stays) and set, change or remove their **PIN** there (4 to 8 digits
 digit repeated and not a straight run such as `1234` or `9876`). They need a signed-in
 session in the browser to do it. With no PIN set, verified lines don't let them in.
 
-**What a caller does on a verified line.** After the welcome the line says "Please key in
-your phone id, then hash." The caller keys the six digits and `#`; the line says "Now your
-PIN, then hash."; they key the PIN and `#`. `*` clears what has been keyed so far. On a
-match the line says "Thank you. What would you like to know?" and the call goes on as a
-conversation, with every search and answer made as that person. Nothing the caller keys is
-ever spoken back, shown, logged or sent to the model.
+**What a caller hears on a verified line**
+
+1. The line plays its introduction. In **Admin → Phone lines**, choose **Use introduction only** and save. Check older custom welcomes for an early help question.
+2. The line asks for the six-digit phone ID and then the PIN. Finish each entry with `#`. Press `*` to clear the current entry. Keypad values stay out of speech, transcripts and model input.
+3. After verification, the assistant greets the caller and asks “How can I help?” For example, “Hello, Maya! How can I help?” The line uses the first name or the first word of the display name when suitable. If the name or personalized audio is unavailable, the fallback is “Hello! How can I help?”
+4. The conversation proceeds under the verified member's access and budget. The assistant profile should leave this opening to the line.
+
+Test both a public and a verified line when changing a shared welcome. Public lines do not prompt for a phone ID or PIN. The browser's text queue, background web lookup and media tools are separate from phone calls.
 
 **What the caller hears when it fails.** One message for everything: "That didn't match.
 Please try again." An unknown id, a wrong PIN, a locked id, a person who is no longer a

@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Merged into development
+
+- Continue generating text after leaving a chat or closing a tab. Stop a specific reply, continue from partial text, or retry the latest failed turn with its original files.
+- Show tool activity and available thinking in reply order. Preview direct media links on request, show saved document pictures and optionally find media through SearXNG.
+- Add background image, audio and video generation with approval, profile controls, provider configuration and per-user limits. Migration 040 stores jobs and files in PostgreSQL. Generation starts disabled.
+- Match Talk replies to the speaker's language, reinforce Sinhala and Tamil transcripts, and guide profile authors. Verified calls now introduce the assistant before verification and greet callers by first name when available.
+- Update frontend and backend dependencies.
+
+### Proposed on the steering branch
+
+- Queue one text follow-up or redirect a reply. Ask for clarification while finishing independent calls.
+- Let interactive text chat work during slow web searches. Keep approvals, tool results and usage accounting attached to the turn.
+
+See the [draft upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.20.0.md).
+
 ## [2.19.0] - 2026-12-13
 
 - Reduce repeated work when many Library or project files share the same name. Existing numbered filenames keep their names.
@@ -2318,8 +2333,8 @@ API-auth change is breaking for pre-1.9.0 open deployments — see **Changed**.
   capabilities, and disable/delete — all propagated to Keycloak, with a
   last-active-admin guard on every path that could remove the final admin and
   hard-fail (never fail-open) if the Keycloak write errors.
-  ([server/services/keycloak_admin.py](server/services/keycloak_admin.py),
-  [server/deps/capabilities.py](server/deps/capabilities.py),
+  ([server/auth/kc_admin.py](https://github.com/udaravima/natural-reader/blob/v2.0.0/server/auth/kc_admin.py),
+  [server/auth/capabilities.py](https://github.com/udaravima/natural-reader/blob/v2.0.0/server/auth/capabilities.py),
   [src/components/admin/AdminConsole.jsx](src/components/admin/AdminConsole.jsx))
 - **Document Library with a projects / grants sharing model (RAG Phase 0).**
   Documents move from strictly private to *shareable*: a document is readable by
@@ -2345,7 +2360,7 @@ API-auth change is breaking for pre-1.9.0 open deployments — see **Changed**.
   dark-mode toggle, log out). The reader sidebar keeps navigation only; the chat
   sidebar keeps the model picker and sessions. The chat composer draft also moved
   up to `App`, so it now survives switching tabs.
-  ([src/components/settings/SettingsPage.jsx](src/components/settings/SettingsPage.jsx),
+  ([src/components/settings/SettingsPage.jsx](https://github.com/udaravima/natural-reader/blob/v2.0.0/src/components/settings/SettingsPage.jsx),
   [src/components/ProfileMenu.jsx](src/components/ProfileMenu.jsx))
 
 ### Changed
@@ -2439,7 +2454,7 @@ API-auth change is breaking for pre-1.9.0 open deployments — see **Changed**.
   network or a cloud metadata endpoint. SearXNG runs from `docker-compose` bound to
   `127.0.0.1:18043` (API-only), and `./startup.sh up` bootstraps its config on first
   run. New env: `SEARXNG_URL`, `WEB_SEARCH_*` (see `.env.example`).
-  ([server/services/web_search.py](server/services/web_search.py), [server/routers/tools.py](server/routers/tools.py), [src/lib/chatTools/webSearch.js](src/lib/chatTools/webSearch.js))
+  ([server/services/web_search.py](server/services/web_search.py), [server/routers/tools.py](server/routers/tools.py), [src/lib/chatTools/webSearch.js](https://github.com/udaravima/natural-reader/blob/v1.9.0/src/lib/chatTools/webSearch.js))
 - **File logging.** The backend now writes to a size-rotating `logs/server.log`
   (10 MB × 5 backups) alongside the console, and finally wires up the app's own
   loggers so `INFO` messages surface instead of being swallowed by the missing
