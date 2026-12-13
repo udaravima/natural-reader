@@ -1,28 +1,27 @@
-# Docs index — read in this order
+# Natural Reader documentation
 
-Everything about the project, organized by audience, current as of `v2.19.0` plus `[Unreleased]` on `development`.
-If you're touching a feature, its "owner" doc below is the first thing to read.
+**Published version** [v2.19.0](https://github.com/udaravima/natural-reader/releases/tag/v2.19.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.19.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
 
-| # | Doc | Audience | What it owns |
-|---|---|---|---|
-| 1 | [USER_GUIDE.md](USER_GUIDE.md) | **End users** | Signing in, account states, access tokens, the Library, projects and people, versions, chat (one document or a whole project, citations, the web search card, attaching a text file, speaking a message, Speech language, Talk), Settings and profile, the admin section, daily token budgets, FAQ |
-| 2 | [../README.md](../README.md) | **Users + operators** | Feature tour, tech stack, getting started (all `startup.sh` modes), the API tables, threat model, reverse-proxy/nginx + hardening recipes |
-| 3 | [../deploy/README.md](../deploy/README.md) | **Operators (dev rig)** | The local Keycloak OIDC rig end-to-end: containers, env vars, the two-user walkthrough, prod-like nginx variant |
-| 4 | [DEPLOYMENT.md](DEPLOYMENT.md) | **Operators (production)** | Serving on real hostnames behind nginx + TLS: the same-origin topology, the two vhost samples, the five config values that must agree, the traps (KC proxy headers, live-realm ≠ export, COOKIE_SECURE, upload body size, stale QUIC), voice input (settings, cost, models, the proxy), the speech window behind Talk, and optional Google Cloud speech (setup, the two recognizers that work, measured speed) |
-| 4a | [MAINTENANCE.md](MAINTENANCE.md) | **Operators (running it)** | The routine jobs on a running server: is it healthy, surviving reboots, applying a `.env` change (`rebuild`, not a restart), backup and restore with a nightly job, upgrading, rolling back, rotating secrets, freeing disk space |
-| 5 | [ARCHITECTURE.md](ARCHITECTURE.md) | **Developers** | The whole system map: same-origin rule, frontend hooks/components, backend wiring/auth/routers/services, migrations, end-to-end flows, invariants & traps |
-| 6 | [IDENTITY_AND_ROLES.md](IDENTITY_AND_ROLES.md) | **Developers** | How Keycloak users map to app users: the two stores, the `(iss, sub)` join key, JIT provisioning branches, capabilities (Keycloak realm roles, mirrored into `users.capabilities`, enforced by `require_capability`), the `natural-reader-admin` service account, credentials, create/delete propagation rules (live-verified) |
-| 7 | [LIBRARY.md](LIBRARY.md) | **Developers** | The document library: content, entries and placements, the `can_read` access model (404-indistinguishable), sharing, projects, versions, the schema migrations, the docs + projects API surface and the Library view |
-| 7a | [CHAT_WITH_PDF.md](CHAT_WITH_PDF.md) | **Users + developers** | Document and project chat end to end: indexing, search, the tools, the reader, web search consent, citations, prerequisites |
-| 7b | [PHONE_LINES.md](PHONE_LINES.md) | **Operators + admins** | Phone lines: what a line is, setting one up with Asterisk's AudioSocket (the dialplan snippet), members-only lines (phone id, PIN, the keypad, where keys come from), the `PHONE_*` settings, limits, privacy and the allow list, the fake PBX script, troubleshooting |
-| 8 | [TESTING.md](TESTING.md) | **Developers** | The test map: how to run the suites safely, which file owns which feature, conventions (ASGITransport, MockTransport, `db_conn`), the manual/live verification ledger, known gaps |
-| 9 | [superpowers/specs/](superpowers/specs/) | **Developers (design)** | Design specs, dated, oldest first: from the read-aloud extension (2026-07-27) through multi-user auth, the library, projects and roles, the chat orchestrator, the backend container and document versions, to project chat (2026-10-18), admin console v2 (2026-10-25), the message box inputs (2026-10-27), speech model choice and the speech window (2026-11-02) and Google speech (2026-11-03) |
-| 10 | [superpowers/plans/](superpowers/plans/) | **Developers (execution)** | The committed TDD task plans that implemented the specs |
-| 11 | [../CHANGELOG.md](../CHANGELOG.md) | Everyone | Every release, newest first; `[Unreleased]` is what's on `development` since the last tag. Per-release notes: [Release_notes/](Release_notes/) |
-| 12 | [superpowers/handoff/](superpowers/handoff/) | Session continuity | One folder per feature build: what shipped, how it was verified (walks, evals), rulings, what's deferred. Newest: [project chat](superpowers/handoff/2026-10-18-project-chat/HANDOFF.md) |
-| 13 | [../HANDOVER.md](../HANDOVER.md) | Session continuity | Session notes, newest on top; the top entry is where a fresh session starts, with the procedure and the recommended order of work |
-| 14 | [demo](demo/README.md) | Everyone | Try project selection, citations and change review with sample files. |
-| 15 | [Sustainability](SUSTAINABILITY.md) | Maintainers | Evaluate sponsorship, optional setup help and hosting costs. |
+These guides follow the code in this checkout. The [v2.20.0 draft](Release_notes/RELEASE_NOTES_v2.20.0.md) separates features merged into development from proposed steering features.
+
+## Start with your task
+
+| I want to… | Go to |
+|---|---|
+| Install the app or try a sample | [Quickstart](../README.md#quickstart-linux) · [Two-project demo](demo/README.md) |
+| Read, listen or ask questions | [User guide](USER_GUIDE.md) · [Project chat](CHAT_WITH_PDF.md) |
+| Redirect a reply or create media | [Queue and steer](USER_GUIDE.md#redirecting-a-reply) · [Media in chat](USER_GUIDE.md#images-audio-and-video-in-chat) |
+| Set up a profile or a verified line | [Profile checklist](USER_GUIDE.md#profile-setup-checklist) · [Phone lines](PHONE_LINES.md) |
+| Configure a server | [Local sign-in](../deploy/README.md) · [Production](DEPLOYMENT.md) · [Media providers](DEPLOYMENT.md#background-media-in-chat) |
+| Upgrade, back up or restore | [Maintenance](MAINTENANCE.md) · [Release notes](Release_notes/) |
+| Understand access and storage | [Identity and roles](IDENTITY_AND_ROLES.md) · [Library](LIBRARY.md) · [Report a vulnerability](../SECURITY.md) |
+| Develop or test | [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) · [Contributing](../CONTRIBUTING.md) |
+| Use the browser extension | [Chrome Read Aloud](../extension/README.md) |
+| Maintain the project | [Handover](../HANDOVER.md) · [Sustainability](SUSTAINABILITY.md) |
+
+## Historical references
+
+[Design specs](superpowers/specs/), [implementation plans](superpowers/plans/) and [handoffs](superpowers/handoff/) record decisions at the time they were made. Some have been superseded.
 
 ## Checking feature status
 

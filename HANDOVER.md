@@ -4,6 +4,12 @@
 
 ---
 
+## 2026-12-13 — Chat release preparation
+
+[PR #11](https://github.com/udaravima/natural-reader/pull/11) merged into development at `6194c4a`. It includes migration 040. The steering branch adds follow-ups and clarification in `fd24c07` and overlapping web search in `cca5329`. See the [release draft](docs/Release_notes/RELEASE_NOTES_v2.20.0.md) and [verification checklist](docs/TESTING.md#chat-release-checks). The package version remains 2.19.0.
+
+Before tagging, reconcile the two sections in Unreleased against the chosen commit, run CI on the combined branch, and verify a real Studio connection if advertising Studio support. The local CPU check used the bundled image engine directly. No production provider settings changed.
+
 ## 2026-12-13 — v2.19.0
 
 The release adds optional retention and snapshot recovery with migration 039. Keep recovery tests on disposable data. The authenticated test used a temporary server with three accounts, a read-aloud token, local Whisper, Gemma and Kokoro. The physical microphone test used a separate A12 session.
@@ -1343,8 +1349,8 @@ Does creating/deleting a user in Keycloak propagate to the app? **Live-verified 
 ### Key file map (for the suggested feature)
 | Concern | File |
 |---|---|
-| Tool registry (add tools here) | [src/lib/chatTools/index.js](src/lib/chatTools/index.js) |
-| Existing single-doc search tool + `when` gate | [src/lib/chatTools/searchDocument.js](src/lib/chatTools/searchDocument.js) |
+| Tool registry (add tools here) | [src/lib/chatTools/index.js](https://github.com/udaravima/natural-reader/blob/v2.0.0/src/lib/chatTools/index.js) |
+| Existing single-doc search tool + `when` gate | [src/lib/chatTools/searchDocument.js](https://github.com/udaravima/natural-reader/blob/v2.0.0/src/lib/chatTools/searchDocument.js) |
 | Chat engine + tool loop + round cap | [src/hooks/useChatEngine.js](src/hooks/useChatEngine.js) |
 | Docs + search endpoints (`WHERE doc_id`) | [server/routers/docs.py](server/routers/docs.py) |
 | Schema (documents, doc_chunks, HNSW) | [server/sql/001_init.sql](server/sql/001_init.sql) |

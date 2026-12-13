@@ -47,6 +47,12 @@ above): [`chat.example.com.sample`](../docs/sample_configs/chat.example.com.samp
 `/v1` proxy) and [`auth.example.com.sample`](../docs/sample_configs/auth.example.com.sample)
 (Keycloak). See [../docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md).
 
+## Checking chat with two test accounts
+
+After completing sign-in below, use a separate browser profile for each account. Give both chat access. Start a long reply as the first person and reopen the conversation in that account. The second account should have its own chat list. On a disposable deployment with [media enabled](../docs/DEPLOYMENT.md#background-media-in-chat), verify that a job owned by the first account returns 404 to the second. Use a local renderer and fictional prompts for this check.
+
+For a container, apply new provider environment values with `./startup.sh rebuild`. The [maintenance guide](../docs/MAINTENANCE.md#after-changing-env) covers the differences between restarting and recreating the backend.
+
 ## The one thing that matters: same origin
 
 OIDC session cookies only work when the browser sees the **SPA and the backend
