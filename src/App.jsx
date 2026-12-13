@@ -372,6 +372,7 @@ export default function App() {
   } = ttsEngine;
 
   const chatEngine = useChatEngine({
+    authReady: auth.state === 'active',
     selectedModel,
     chatTtsMode, chatAutoTts,
     isLocalhost, selectedVoice, playbackSpeed, requestTimeout,

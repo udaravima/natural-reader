@@ -530,3 +530,20 @@ def test_the_shell_overrides_backend_runtime_in_the_env_file(proj, tmp_path):
     out = run(proj, "trap - EXIT; cmd_up ''", path, {**ENGINE, "BACKEND_RUNTIME": "container"})
     assert out.returncode == 0, out.stderr
     assert re.search(r"up -d backend", calls.read_text())
+
+
+@pytest.mark.parametrize("settings,command,expected,absent", [
+    ("AUTH_ENABLED=false", "cmd_quickstart", "Sign-in is off", "admin-user /"),
+    ("OIDC_ISSUER=http://localhost:18080/realms/natural-reader", "cmd_quickstart --single-user",
+     "Existing .env keeps sign-in enabled", "Sign-in is off"),
+    ("OIDC_ISSUER=https://example.org", "cmd_quickstart", "configured identity provider", "admin-user /"),
+])
+def test_quickstart_guidance_follows_existing_env(proj, tmp_path, settings, command, expected, absent):
+    _, path = _stubbed(tmp_path)
+    (proj / ".env").write_text(settings + "\n")
+    out = run(proj, command, path, ENGINE)
+    assert out.returncode == 0, out.stderr
+    assert expected in out.stdout + out.stderr
+    assert absent not in out.stdout
+    assert "docs/demo/README.md" in out.stdout
+    assert (proj / ".env").read_text() == settings + "\n"
