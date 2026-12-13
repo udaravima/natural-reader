@@ -445,7 +445,7 @@ class _StuckRouter:
         yield Finish("stop")
 
 
-async def _drive_disconnect_during_send(db_conn, app, monkeypatch):
+async def _drive_disconnect_during_send(db_conn, app, monkeypatch, *, resume=None):
     """Start a turn, let it stream one delta, then hang the ASGI transport's
     `send()` on THAT exact frame — so when the disconnect below is delivered,
     the task carrying the cancellation is parked inside `send()`, never inside
@@ -463,10 +463,10 @@ async def _drive_disconnect_during_send(db_conn, app, monkeypatch):
     application, _, current = app
     alice = await member(db_conn, "alice")
     current["p"] = alice
-    hold = asyncio.Event()
+    hold = resume if resume is not None else asyncio.Event()
     monkeypatch.setattr(chat_turns, "get_router", lambda: _StuckRouter(hold))
 
-    body = json.dumps(BODY).encode()
+    body = json.dumps({**BODY, "background": resume is not None}).encode()
     receive_q: asyncio.Queue = asyncio.Queue()
     await receive_q.put({"type": "http.request", "body": body, "more_body": False})
 
@@ -700,3 +700,60 @@ async def test_diagram_fix_reaches_the_model_but_not_the_stored_message(db_conn,
     assert last.startswith(msg) and "<failed_diagram>" in last and "flowchart TD\nA-->B" in last
     stored = await _one(db_conn, "SELECT content FROM chat_messages WHERE role='user'")
     assert stored[0] == msg
+
+async def test_background_reply_finishes_after_disconnect(db_conn, app, monkeypatch):
+    resume = asyncio.Event()
+    mid = await _drive_disconnect_during_send(db_conn, app, monkeypatch, resume=resume)
+    task = chat_turns._WRITERS[mid]
+    resume.set()
+    await asyncio.wait_for(task, 5)
+    assert await _one(db_conn, "SELECT status, content FROM chat_messages WHERE id=%s", (mid,)) == (
+        "complete", "Hi there.")
+    assert await _one(db_conn, "SELECT active_turn_id FROM chat_sessions WHERE id='s-1'") == (None,)
+
+
+@pytest.mark.parametrize("other_worker", [False, True])
+async def test_only_owner_can_stop_specific_background_reply(db_conn, app, monkeypatch, other_worker):
+    monkeypatch.setattr(store, "FLUSH_EVERY_S", 0.05)
+    mid = await _drive_disconnect_during_send(db_conn, app, monkeypatch, resume=asyncio.Event())
+    task = chat_turns._WRITERS[mid]
+    if other_worker:
+        chat_turns._WRITERS.pop(mid)
+    application, _, current = app
+    alice = current["p"]
+    path = "/v1/chat/sessions/s-1/turns/" + mid + "/stop"
+    async with httpx.AsyncClient(transport=ASGITransport(app=application), base_url="http://t") as client:
+        current["p"] = await member(db_conn, "bob")
+        assert (await client.post(path)).status_code == 404
+        current["p"] = alice
+        assert (await client.post(path)).status_code == 200
+        await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 5)
+        assert (await client.post(path)).status_code == 404
+    assert await _one(db_conn, "SELECT status, content FROM chat_messages WHERE id=%s", (mid,)) == (
+        "aborted", "Hi")
+
+
+async def test_retry_uses_original_prompt_and_file_once(db_conn, app):
+    alice = await member(db_conn, "alice")
+    first = await _post(app, alice, body=_text_body(("notes.txt", b"notes", {"masked": True})))
+    start = _frames(first.text)[0]
+    mid = start["messageId"]
+    retry = {**BODY, "message": {}, "retry_of": mid, "background": True}
+    assert (await _post(app, alice, body=retry)).status_code == 409
+    await db_conn.execute("UPDATE chat_messages SET status='error' WHERE id=%s", (mid,))
+    assert (await _post(app, await member(db_conn, "bob"), body=retry)).status_code == 404
+    second = await _post(app, alice, body=retry)
+    assert second.status_code == 200
+    new = _frames(second.text)[0]
+    assert new["userMessageId"] == start["userMessageId"]
+    assert second.headers["x-chat-turn"] == new["messageId"] != mid
+    assert await _one(db_conn, "SELECT count(*) FROM chat_messages WHERE session_id='s-1'") == (2,)
+    question = app[1].calls[-1]["messages"][-1]
+    assert question.content == 'read\n\n<attached_file name="notes.txt">\nnotes\n</attached_file>'
+    assert (await _post(app, alice, body=retry)).status_code == 409
+
+async def test_shutdown_releases_a_detached_reply(db_conn, app, monkeypatch):
+    mid = await _drive_disconnect_during_send(db_conn, app, monkeypatch, resume=asyncio.Event())
+    await chat_turns.stop_background_replies()
+    assert await _one(db_conn, "SELECT status FROM chat_messages WHERE id=%s", (mid,)) == ("aborted",)
+    assert await _one(db_conn, "SELECT active_turn_id FROM chat_sessions WHERE id='s-1'") == (None,)

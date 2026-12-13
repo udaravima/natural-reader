@@ -25,7 +25,7 @@ from .phone import service as phone_service
 from .routers.admin import router as admin_router
 from .routers.auth import router as auth_router
 from .routers.chat_sessions import router as chat_sessions_router
-from .routers.chat_turns import router as chat_turns_router
+from .routers.chat_turns import router as chat_turns_router, stop_background_replies
 from .routers.chat_voice import router as chat_voice_router
 from .routers.docs import router as docs_router
 from .routers.inference import router as inference_router
@@ -72,7 +72,7 @@ def create_app() -> FastAPI:
         allow_credentials=cors_allow_credentials(cors_origins),
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Total-Count"],   # People: total matches for "Show more"
+        expose_headers=["X-Total-Count", "X-Chat-Turn"],
     )
 
     # Signed cookie holding the transient OIDC flow state (Authlib uses
@@ -207,6 +207,7 @@ def create_app() -> FastAPI:
         # and the pool are still there for its last turn to close. That turn's final write joins the background
         # saves that drain_background waits for below.
         await phone_service.stop()
+        await stop_background_replies()
         stopping = list(_background)
         for task in stopping:
             task.cancel()

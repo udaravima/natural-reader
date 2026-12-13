@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { readEvents, turnPath } from './chatStream';
+import { describe, it, expect, vi } from 'vitest';
+import { postTurn, readEvents, turnPath } from './chatStream';
 import { bodyOf, loadFixture, sseText } from './chatFixtures.testutil';
 
 const collect = async (body) => {
@@ -37,5 +37,23 @@ describe('chatStream', () => {
             + 'data: {"type":"text-delta","delta":"b"}\n\ndata: [DONE]\n\n';
         expect(await collect(bodyOf(text, 7))).toEqual([
             { type: 'text-delta', delta: 'a' }, { type: 'text-delta', delta: 'b' }]);
+    });
+});
+
+describe('background turn transport', () => {
+    it.each(['stop', 'navigation'])('handles %s while waiting for a server id', async (reason) => {
+        const controller = new AbortController();
+        const onStop = vi.fn();
+        vi.stubGlobal('fetch', vi.fn(async () => new Response('', { headers: { 'X-Chat-Turn': 'a-123' } })));
+        try {
+            const pending = postTurn({ apiHost: '', apiPort: '', sessionId: 's-1', body: { background: true },
+                signal: controller.signal, onStop });
+            controller.abort(reason);
+            await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+            if (reason === 'stop') expect(onStop).toHaveBeenCalledWith('a-123');
+            else expect(onStop).not.toHaveBeenCalled();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });
