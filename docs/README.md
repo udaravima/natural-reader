@@ -1,8 +1,8 @@
 # Natural Reader documentation
 
-**Published version** [v2.20.0](https://github.com/udaravima/natural-reader/releases/tag/v2.20.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.20.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.21.0](https://github.com/udaravima/natural-reader/releases/tag/v2.21.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.21.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
 
-See the [v2.20.0 release notes](Release_notes/RELEASE_NOTES_v2.20.0.md) for chat controls, background jobs and upgrade steps.
+See the [v2.21.0 release notes](Release_notes/RELEASE_NOTES_v2.21.0.md) for playback, diagnostics and upgrade steps.
 
 ## Start with your task
 
