@@ -462,7 +462,7 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
         <p className="text-xs">For verified calls, introduce the line here. Clara asks for the phone ID and PIN,
           then greets the caller by first name when available and asks “How can I help?”</p>
         {form.greeting.trim().endsWith(' How can I help?') && (
-          <button type="button" className="text-xs underline"
+          <button type="button" className="min-h-11 md:min-h-0 text-xs underline"
             onClick={() => set({ greeting: form.greeting.trim().slice(0, -' How can I help?'.length), greetingTouched: true })}>
             Use introduction only
           </button>

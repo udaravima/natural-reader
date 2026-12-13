@@ -142,7 +142,7 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
       <h3 className="text-xs font-bold">{initial.id ? `Edit ${initial.name}` : 'New profile'}</h3>
       {!builtin && (
         <details open={!initial.id} className={`text-xs leading-relaxed ${theme.textSecondary}`}>
-          <summary className="cursor-pointer font-bold">Profile basics</summary>
+          <summary className="min-h-11 md:min-h-0 cursor-pointer font-bold">Profile basics</summary>
           <ul className="list-disc pl-5 space-y-1 mt-1">
             <li>Describe who this profile helps and choose a task mode. Use Backstory for personality and Rules for actions. Put instructions shared by all profiles in House rules.</li>
             <li>A tutor’s rule could be “Explain one idea at a time, then ask the learner to try an example.”</li>
