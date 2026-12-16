@@ -244,7 +244,7 @@ dependencies installed. Have the two images in the local Podman cache first.
 
 ```bash
 podman pull docker.io/pgvector/pgvector:pg16
-podman pull quay.io/keycloak/keycloak:26.8.0
+podman pull quay.io/keycloak/keycloak:26.8.3
 python -m scripts.restore_drill
 ```
 

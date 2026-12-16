@@ -52,7 +52,7 @@ services:
   # desyncing the app's users.oidc_sub rows (409 "email already linked to
   # another identity").
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.0
+    image: quay.io/keycloak/keycloak:26.8.3
     container_name: natural-reader-keycloak
     # deploy/keycloak-entrypoint.sh: drops an empty KC_PROXY_HEADERS (Keycloak refuses it and restarts
     # forever), gives any unset secret below a random value, then runs kc.sh with `command`.
