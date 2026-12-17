@@ -16,3 +16,4 @@ CREATE TABLE personal_project_filing (
     FOREIGN KEY (group_id, user_id) REFERENCES personal_project_groups(id, user_id) ON DELETE CASCADE
 );
 CREATE INDEX personal_filing_group ON personal_project_filing(group_id);
+INSERT INTO schema_migrations(version) VALUES (41);
