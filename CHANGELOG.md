@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-18
+
+- Organize projects into personal groups in Library and Reader. Migration 041 stores groups and assignments.
+- Draft group and project descriptions from filenames and existing metadata using the configured helper.
+- Warn when a citation opens a fallback page.
+- Update the Compose Keycloak image to 26.8.3.
+
 ## [2.21.0] - 2026-12-13
 
 - Resume paused Kokoro document playback in the middle of a sentence.
