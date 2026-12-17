@@ -67,6 +67,18 @@ describe('ProjectPage', () => {
     expect(props.onChanged).toHaveBeenCalled();
   });
 
+  it('previews a project description without overwriting the existing one', async () => {
+    mount({ 'GET /v1/projects/p1': json(200, proj({ my_role: 'maintainer', can: can({ edit: true }) })),
+      'POST /v1/projects/p1/description-draft': json(200, { description: 'Review findings' }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit project' }));
+    fireEvent.click(screen.getByText('Generate description'));
+    await screen.findByText('Review findings');
+    expect(screen.getByLabelText('Project description')).toHaveValue('Evidence');
+    fireEvent.click(screen.getByText('Use draft'));
+    expect(screen.getByLabelText('Project description')).toHaveValue('Review findings');
+    expect(apiFetch.mock.calls.some(([, , , opts]) => opts?.method === 'PATCH')).toBe(false);
+  });
+
   it('a Maintainer edits the name and description', async () => {
     const saved = proj({ name: 'Q4 Audit', my_role: 'maintainer', can: can({ edit: true }) });
     mount({ 'GET /v1/projects/p1': json(200, proj({ my_role: 'maintainer', can: can({ edit: true }) })),

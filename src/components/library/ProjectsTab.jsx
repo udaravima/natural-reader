@@ -1,37 +1,91 @@
-import { useState } from 'react';
-import { Folder, Search } from 'lucide-react';
+import DescriptionDraft from '../DescriptionDraft';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUp, ArrowDown, Folder, Search } from 'lucide-react';
 import { roleLabel } from '../../lib/projectRoles';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export default function ProjectsTab({ theme, projects, onOpenProject }) {
+export default function ProjectsTab({ theme, projects, onOpenProject, api, reload }) {
   const [query, setQuery] = useState('');
-  if (projects === null) return <p role="status" className={theme.textMuted}>Loading…</p>;
-  if (!projects.length) {
-    return (
-      <div className={`library-empty ${theme.textSecondary}`}>
-        <Folder size={34} aria-hidden="true" className="text-blue-500" />
-        <p className={`font-semibold ${theme.text}`}>No projects yet. Create one with New project.</p>
-        <p>Use a project to group related documents and invite people to read them.</p>
-      </div>
-    );
+  const [groups, setGroups] = useState([]);
+  const [edit, setEdit] = useState(null);
+  const nameField = useRef(null);
+  const editing = Boolean(edit);
+  useEffect(() => {
+    if (editing) nameField.current?.focus();
+  }, [editing]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!api?.groups) return;
+    let active = true;
+    api.groups().then(rows => { if (active && Array.isArray(rows)) setGroups(rows.filter(row => row.id && row.name)); })
+      .catch(() => { if (active) setError('Could not load your groups.'); });
+    return () => { active = false; };
+  }, [api]);
+
+  async function change(action) {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      setEdit(null);
+      await reload();
+      setGroups(await api.groups());
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
   }
+  if (projects === null) return <p role="status" className={theme.textMuted}>Loading…</p>;
   const needle = query.trim().toLowerCase();
-  const visible = projects.filter(p => [p.name, p.description].some(text => text?.toLowerCase().includes(needle)));
+  const matches = item => [item.name, item.description].some(text => text?.toLowerCase().includes(needle));
+  const byGroup = new Map([...groups, { id: '', name: 'Ungrouped' }].map(g => [g.id, { ...g, items: [] }]));
+  for (const project of projects) {
+    const section = byGroup.get(project.personal_group?.id) || byGroup.get('');
+    if (!needle || matches(project) || matches(section)) section.items.push(project);
+  }
+  const sections = [...byGroup.values()].filter(g => g.items.length || (g.id && (!needle || matches(g))));
+  const field = `w-full rounded-lg border p-2 ${theme.bg} ${theme.border} ${theme.text}`;
   return (
     <>
+      {api && <div className="flex items-center justify-between gap-3">
+        <span className={theme.textSecondary}>Personal groups</span>
+        <button className="min-h-11 font-medium underline" disabled={busy || !!edit}
+          onClick={() => setEdit({ name: '', description: '' })}>New group</button>
+      </div>}
+      {error && <p role="alert">{error}</p>}
+      {edit && <form className={`grid gap-3 rounded-xl border p-4 ${theme.border}`} onSubmit={e => {
+        e.preventDefault();
+        change(() => api.saveGroup(edit.id, { name: edit.name.trim(), description: edit.description }));
+      }}>
+        <label>Group name<input ref={nameField} required maxLength={100} className={field} value={edit.name} disabled={busy}
+          onChange={e => setEdit({ ...edit, name: e.target.value })} /></label>
+        <label>Description<textarea maxLength={500} rows={3} className={field} value={edit.description || ''} disabled={busy}
+          onChange={e => setEdit({ ...edit, description: e.target.value })} /></label>
+        {edit.id && <DescriptionDraft request={() => api.groupDraft(edit.id)} disabled={busy} setBusy={setBusy}
+          onUse={description => setEdit({ ...edit, description })} />}
+        <div className="flex flex-wrap items-center gap-4">
+          <button className="min-h-11 rounded-lg bg-blue-700 px-4 text-white" disabled={busy || !edit.name.trim()}>Save group</button>
+          <button type="button" disabled={busy} onClick={() => setEdit(null)}>Cancel</button>
+          {edit.id && <button type="button" disabled={busy} className="ms-auto underline" onClick={() => {
+            if (window.confirm('Delete this personal group? Its projects will return to Ungrouped.')) change(() => api.deleteGroup(edit.id));
+          }}>Delete group</button>}
+        </div>
+      </form>}
+      {!projects.length && <p className={theme.textSecondary}>No projects yet. Create one with New project.</p>}
       <label className={`library-search ${theme.border} ${theme.bgSecondary}`}>
         <Search size={17} aria-hidden="true" className={theme.textSecondary} />
         <input type="search" value={query} onChange={event => setQuery(event.target.value)}
           className="flex-1 min-w-0" placeholder="Find a project…" aria-label="Search projects" />
       </label>
-      {!visible.length && (
+      {needle && !sections.length && (
         <p role="status" className={theme.textSecondary}>No matching projects. <button className="underline" onClick={() => setQuery('')}>Clear search</button></p>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {visible.map(p => (
-          <button key={p.id} onClick={() => onOpenProject(p.id)} aria-label={`Open project ${p.name}`}
-            className={`project-entry min-w-0 flex flex-col items-start gap-2 p-4 text-left rounded-xl border ${theme.border} ${theme.bgSecondary} hover:border-blue-500`}>
+      {sections.map((g, index) => {
+        const cards = <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {g.items.map(p => (
+          <div key={p.id} className={`flex min-w-0 flex-col rounded-xl border ${theme.border} ${theme.bgSecondary}`}>
+          <button onClick={() => onOpenProject(p.id)} aria-label={`Open project ${p.name}`}
+            className={`project-entry flex-1 min-w-0 flex flex-col items-start gap-2 p-4 text-left rounded-xl border ${theme.border} ${theme.bgSecondary} hover:border-blue-500`}>
             <span className="flex items-center justify-between w-full gap-2">
               <Folder size={25} aria-hidden="true" className="text-blue-500 fill-blue-500/15" />
               {p.my_role && <span className="text-xs font-medium text-blue-600">{roleLabel(p.my_role)}</span>}
@@ -42,8 +96,31 @@ export default function ProjectsTab({ theme, projects, onOpenProject }) {
               {plural(p.member_count, 'member')} · {plural(p.doc_count, 'document')}
             </span>
           </button>
-        ))}
-      </div>
+          {groups.length > 0 && p.my_role && <select aria-label={`Group for ${p.name}`} value={g.id} disabled={busy || !!edit}
+            className={`mx-3 mb-3 min-h-10 min-w-0 rounded-lg px-2 text-sm ${theme.bg} ${theme.text}`}
+            onChange={e => { const id = e.target.value; change(() => api.fileProject(p.id, id)); }}>
+            <option value="">Ungrouped</option>
+            {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </select>}
+          </div>
+          ))}
+        </div>;
+        if (!groups.length) return <div key="all">{cards}</div>;
+        return <details key={g.id + (needle ? ":search" : "")} open className={`border-t py-2 ${theme.border}`}>
+          <summary className="cursor-pointer py-3 font-semibold wrap-anywhere">{g.name}
+            <span className={`ms-3 text-xs font-normal ${theme.textSecondary}`}>{plural(g.items.length, 'project')} · {plural(g.items.reduce((n,p) => n + (p.doc_count ?? 0), 0), 'document')}</span>
+          </summary>
+          {g.description && <p className={`mb-2 text-sm wrap-anywhere ${theme.textSecondary}`}>{g.description}</p>}
+          {g.id && <div className="mb-2 flex items-center gap-2">
+            <button className="min-h-10 underline" disabled={busy || !!edit} aria-label={`Edit group ${g.name}`} onClick={() => setEdit({ id: g.id, name: g.name, description: g.description })}>Edit group</button>
+            {!needle && [['up', ArrowUp], ['down', ArrowDown]].map(([direction, Icon]) =>
+              <button key={direction} className="grid size-11 place-items-center disabled:opacity-40"
+                aria-label={`Move ${g.name} ${direction}`} disabled={busy || !!edit || (direction === 'up' ? index === 0 : index === groups.length - 1)}
+                onClick={() => change(() => api.moveGroup(g.id, direction))}><Icon size={16} /></button>)}
+          </div>}
+          {cards}
+        </details>;
+      })}
     </>
   );
 }

@@ -35,10 +35,12 @@ from ..services import (
     project_members,
     project_policy,
 )
+from . import project_groups
 from .docs import DocId
 from .project_documents import queue_helper
 
 router = APIRouter(prefix="/v1/projects", tags=["projects"])
+router.include_router(project_groups.router)
 _reader = deps.require_capability("reader")
 
 
@@ -129,8 +131,16 @@ async def list_projects(principal: deps.Principal = Depends(_reader),
         _project_sql(visible_projects_where("p")) + " ORDER BY p.created_at DESC",
         [principal.user_id, *visible_projects_params(principal.user_id)])
     show_email = _show_email()
-    return [_project(r, is_admin=principal.role == "admin", show_email=show_email)
+    projects = [_project(r, is_admin=principal.role == "admin", show_email=show_email)
             for r in await cur.fetchall()]
+    rows = await conn.execute(
+        "SELECT f.project_id,g.id,g.name,g.position FROM personal_project_filing f "
+        "JOIN personal_project_groups g ON g.id=f.group_id WHERE f.user_id=%s", (principal.user_id,))
+    filing = {str(pid): dict(id=str(gid), name=name, position=pos) for pid, gid, name, pos in await rows.fetchall()}
+    for project in projects:
+        if project["id"] in filing:
+            project["personal_group"] = filing[project["id"]]
+    return projects
 
 
 @router.get("/{project_id}")
