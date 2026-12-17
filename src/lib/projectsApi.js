@@ -76,6 +76,13 @@ export function projectsApi(host, port) {
   const document = (id, docId) => `${documents(id)}/${enc(docId)}`;
   return {
     list: () => call('/v1/projects'),
+    groups: () => call('/v1/projects/groups'),
+    saveGroup: (id, body) => call('/v1/projects/groups' + (id ? '/' + enc(id) : ''), { method: id ? 'PUT' : 'POST', body }),
+    deleteGroup: id => call('/v1/projects/groups/' + enc(id), { method: 'DELETE' }),
+    moveGroup: (id, direction) => call('/v1/projects/groups/' + enc(id) + '/move/' + direction, { method: 'POST' }),
+    fileProject: (id, group) => call(project(id) + '/group', { method: 'PUT', body: { group_id: group || null } }),
+    projectDraft: id => call(project(id) + '/description-draft', { method: 'POST' }),
+    groupDraft: id => call('/v1/projects/groups/' + enc(id) + '/description-draft', { method: 'POST' }),
     get: (id) => call(project(id)),
     create: (body) => call('/v1/projects', { method: 'POST', body }),
     update: (id, body) => call(project(id), { method: 'PATCH', body }),

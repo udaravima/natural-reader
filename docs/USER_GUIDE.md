@@ -949,6 +949,31 @@ A project is a shared shelf of documents for a team. Open **Library →
 Projects** to see the projects you belong to; **New project** creates one,
 and you become its Owner.
 
+### Personal project groups
+
+In **Library → Projects**, choose **New group**, name it and save. Use the
+selector on each project card to file it in one group or return it to
+**Ungrouped**. Collapse groups by selecting their headings. Use the arrows
+to reorder groups. **Edit group** lets you rename or delete a group.
+Deleting a group keeps every project and document. Each member has their
+own arrangement. Losing membership removes that filing.
+
+In Reader, **From Library** shows groups once you file a project. Select a
+group, a project and then a document. Personal uploads stay available at
+the top level. Chat still searches one project at a time.
+
+### Drafting descriptions
+
+Use **Generate description** in **Edit group** or **Edit project**.
+Project drafting requires a Maintainer or Owner membership. The configured
+helper receives current filenames and saved document descriptions, with
+manual descriptions taking precedence. Group drafts also use project names
+and descriptions. Large collections may be sampled. The helper can be
+remote and the request counts toward your model budget. File contents
+are excluded. Review the suggestion, choose **Use draft**, edit it and
+save. Group descriptions are personal. Saved project descriptions are
+visible to project members.
+
 **Roles.** Each member has one role:
 
 | Role | Can |

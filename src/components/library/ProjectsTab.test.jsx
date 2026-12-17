@@ -35,3 +35,16 @@ it('finds a project by description and clears a missing match', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
   expect(screen.getByText('Recipes')).toBeVisible();
 });
+
+it('keeps generated group text private until it is accepted and saved', async () => {
+  const group = { id: 'g', name: 'Fieldwork', description: 'Original' };
+  const api = { groups: async () => [group], groupDraft: async () => ({ description: 'Beacon notes' }), saveGroup: vi.fn() };
+  render(<ProjectsTab theme={theme} api={api} reload={vi.fn()} projects={[]} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit group Fieldwork' }));
+  fireEvent.click(screen.getByText('Generate description'));
+  fireEvent.click(await screen.findByText('Use draft'));
+  expect(screen.getByLabelText('Description')).toHaveValue('Beacon notes');
+  expect(api.saveGroup).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Save group'));
+  expect(api.saveGroup).toHaveBeenCalledWith('g', { name: 'Fieldwork', description: 'Beacon notes' });
+});

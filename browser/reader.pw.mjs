@@ -27,7 +27,8 @@ async function start(page, signedIn = true, citedPage = 2) {
     const routes = {
         '/v1/auth/me': { id: 'test', email: 'reader@example.org', capabilities: ['reader', 'chat'] },
         '/v1/health': { status: 'ok', database: 'ok', model_loaded: true },
-        '/v1/projects': projects.map(({ id, name }) => ({ id, name, my_role: 'reader' })),
+        '/v1/projects': projects.map(({ id, name }) => ({ id, name, my_role: 'reader',
+            personal_group: { id, name: name + ' collection', position: 1 } })),
         '/v1/synthesize': { audio_base64: wav() },
         '/v1/inference/models': { models: [{ id: 'ollama:test', name: 'test', provider: 'ollama', capabilities: {} }] },
     };
@@ -111,6 +112,8 @@ for (const width of [360, 1280]) {
         await expect(library).toBeVisible();
         await audit(page);
         await library.click();
+        await page.getByText('Hill collection', { exact: true }).click();
+        await expect(page.getByText('Harbor', { exact: true })).toHaveCount(0);
         await page.getByText('Hill', { exact: true }).click();
         await page.getByText('README.md', { exact: true }).click();
         await expect(page.getByText(/observatory beacon flashes/).first()).toBeVisible();
