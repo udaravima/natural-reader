@@ -28,7 +28,13 @@ export async function openServerDoc(deps, docId, name) {
     }
 }
 
-const clampPage = (page, numPages) => Math.max(1, numPages ? Math.min(page, numPages) : page);
+function goToCitedPage(deps, page, numPages) {
+    const target = Math.max(1, numPages ? Math.min(page, numPages) : page);
+    deps.goToPage(target);
+    if (target !== page) {
+        deps.showToast(`Cited page ${page} is unavailable. Showing page ${target} instead.`, 6000);
+    }
+}
 
 /**
  * A "(page N)" citation was clicked. The cited document open already
@@ -39,11 +45,11 @@ const clampPage = (page, numPages) => Math.max(1, numPages ? Math.min(page, numP
 export async function openCitation(deps, { docId, page, docName, openDocId, numPages }) {
     if (openDocId && openDocId === docId) {
         deps.showReader();
-        deps.goToPage(clampPage(page, numPages));
+        goToCitedPage(deps, page, numPages);
         return;
     }
     const opened = await openServerDoc(deps, docId, docName || 'Cited document');
-    if (opened) deps.goToPage(clampPage(page, opened.numPages));
+    if (opened) goToCitedPage(deps, page, opened.numPages);
 }
 
 /**

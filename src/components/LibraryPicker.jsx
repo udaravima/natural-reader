@@ -6,6 +6,7 @@ import FilterList from './FilterList';
 const personal = { id: null, name: 'My uploads and shared files' };
 
 export default function LibraryPicker({ theme, apiHost, apiPort, onOpen }) {
+    const [group, setGroup] = useState(null);
     const [folder, setFolder] = useState(null);
     const [opening, setOpening] = useState(null);
     const [attempt, setAttempt] = useState(0);
@@ -23,22 +24,22 @@ export default function LibraryPicker({ theme, apiHost, apiPort, onOpen }) {
 
     return (
         <>
-            {folder && (
-                <button disabled={opening !== null} onClick={() => setFolder(null)}
+            {(folder || group) && (
+                <button disabled={opening !== null} onClick={() => folder ? setFolder(null) : setGroup(null)}
                     className={`w-full text-left ${theme.hover} ${theme.text}`}>
                     <ChevronLeft size={16} className="shrink-0" aria-hidden="true" />
-                    <span className="text-blue-600">Projects</span>
-                    <span className="flex-1 wrap-anywhere">{folder.name}</span>
+                    <span className="text-blue-600">{folder && group ? group.name : 'Projects'}</span>
+                    <span className="flex-1 wrap-anywhere">{(folder || group).name}</span>
                 </button>
             )}
             <PickerList key={JSON.stringify([apiHost, apiPort, path, attempt])}
-                {...{ theme, apiHost, apiPort, path, folder, opening, open, setFolder }}
+                {...{ theme, apiHost, apiPort, path, folder, group, setGroup, opening, open, setFolder }}
                 retry={() => setAttempt(n => n + 1)} />
         </>
     );
 }
 
-function PickerList({ theme, apiHost, apiPort, path, folder, opening, open, setFolder, retry }) {
+function PickerList({ theme, apiHost, apiPort, path, folder, group, setGroup, opening, open, setFolder, retry }) {
     const [items, setItems] = useState(null);
     useEffect(() => {
         const controller = new AbortController();
@@ -59,11 +60,16 @@ function PickerList({ theme, apiHost, apiPort, path, folder, opening, open, setF
         return () => controller.abort();
     }, [apiHost, apiPort, path, folder]);
 
+    const grouped = !folder && Array.isArray(items) && items.some(p => p.personal_group);
+    const choices = !grouped || group ? [] : [...new Map(items.filter(p => p.personal_group)
+        .map(p => [p.personal_group.id, p.personal_group])).values()].sort((a,b) => a.position - b.position);
+    if (choices.length && items.some(p => !p.personal_group)) choices.push({ id: '', name: 'Ungrouped' });
+    const visible = folder || !group || !Array.isArray(items) ? items : items.filter(p => (p.personal_group?.id || '') === group.id);
     const row = `w-full text-left text-sm ${theme.hover} ${theme.text}`;
     const title = item => folder && !folder.id ? item.file_name : item.name;
     return (
         <div className="max-h-[min(40dvh,20rem)] overflow-y-auto overscroll-contain custom-scrollbar">
-            {!folder && (
+            {!folder && !group && (
                 <button className={row} onClick={() => setFolder(personal)}>
                     <Library size={16} className="shrink-0" aria-hidden="true" />
                     <span className="flex-1">{personal.name}</span>
@@ -76,12 +82,22 @@ function PickerList({ theme, apiHost, apiPort, path, folder, opening, open, setF
                 <div role="alert">Couldn’t load {folder ? 'documents' : 'projects'}.
                     <button className="underline" onClick={retry}>Retry</button>
                 </div>
-            ) : !items.length ? (
+            ) : choices.length ? (
+                <FilterList items={choices} theme={theme} label="Find a group" textOf={title}>
+                    {matches => matches.map(item => (
+                        <button key={item.id} className={row} onClick={() => setGroup(item)}>
+                            <Folder size={16} aria-hidden="true" />
+                            <span className="flex-1 wrap-anywhere">{item.name}</span>
+                            <ChevronRight size={16} aria-hidden="true" />
+                        </button>
+                    ))}
+                </FilterList>
+            ) : !visible.length ? (
                 <div role="status" className={`p-3 ${theme.textMuted}`}>
                     {!folder ? 'No projects yet.' : folder.id ? 'No documents in this project.' : 'No saved documents yet.'}
                 </div>
             ) : (
-                <FilterList items={items} theme={theme} label={folder ? 'Find a document' : 'Find a project'} textOf={title}>
+                <FilterList key={group?.id} items={visible} theme={theme} label={folder ? 'Find a document' : 'Find a project'} textOf={title}>
                     {matches => matches.map(item => (
                         <button key={item.id ?? item.doc_id} disabled={opening !== null} className={row}
                             onClick={() => folder ? open(item) : setFolder(item)}>

@@ -1,3 +1,4 @@
+import DescriptionDraft from '../DescriptionDraft';
 import SectionTabs from '../SectionTabs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Pencil, Loader2, MessageSquare } from 'lucide-react';
@@ -102,15 +103,17 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
               <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={200}
                 aria-label="Project name" disabled={busy}
                 className={`px-2 py-1 text-xs rounded border ${theme.border} ${theme.bg} ${theme.text}`} />
-              <input value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+              <textarea rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })}
                 aria-label="Project description" placeholder="Description (optional)" disabled={busy}
                 className={`px-2 py-1 text-xs rounded border ${theme.border} ${theme.bg} ${theme.text}`} />
+              {project.my_role && <DescriptionDraft request={() => api.projectDraft(project.id)} disabled={busy} setBusy={setBusy}
+                onUse={description => setDraft({ ...draft, description })} />}
               <span className="flex gap-2">
                 <button type="submit" disabled={busy || !draft.name.trim()}
                   className="px-2 py-1 text-xs rounded bg-blue-500 text-white disabled:opacity-50">
                   {busy ? <Loader2 size={12} className="animate-spin" /> : 'Save'}
                 </button>
-                <button type="button" onClick={() => setEditing(false)} className="text-xs underline">Cancel</button>
+                <button type="button" disabled={busy} onClick={() => setEditing(false)} className="text-xs underline">Cancel</button>
               </span>
             </form>
           ) : (

@@ -20,7 +20,7 @@ from server.auth.users import resolve_or_provision_user, set_status
 from server.tests.seed import make_project, seed_doc
 
 PG = "docker.io/pgvector/pgvector:pg16"
-KC = "quay.io/keycloak/keycloak:26.8.0"
+KC = "quay.io/keycloak/keycloak:26.8.3"
 DATA = b"Private restore fixture"
 DOC = hashlib.sha256(DATA).hexdigest()
 NAMES = ("owner", "visitor")

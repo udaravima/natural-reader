@@ -6,6 +6,10 @@
 
 ---
 
+## 2026-12-18 — v2.22.0
+
+See the [release notes](docs/Release_notes/RELEASE_NOTES_v2.22.0.md) for migration 041 and rollback. Groups are personal. Chat searches one project at a time. Continue P2.1 in [issue #13](https://github.com/udaravima/natural-reader/issues/13). Physical Android checks remain open.
+
 ## 2026-12-13 — v2.21.0
 
 See the [release notes](docs/Release_notes/RELEASE_NOTES_v2.21.0.md) and [browser checks](docs/TESTING.md#chromium-journeys-and-accessibility). Two-tab extension playback passed with local Kokoro. Physical microphone and screen-reader checks remain open. Operators handle deployment separately.

@@ -231,8 +231,10 @@ describe('ChatView: recording and transcribing', () => {
   it('Escape returns focus to the message box too', async () => {
     render(<Harness />);
     fireEvent.click(await waitMic());
-    await screen.findByRole('button', { name: 'Stop and transcribe' });
-    fireEvent.keyDown(window, { key: 'Escape' });
+    const stop = await screen.findByRole('button', { name: 'Stop and transcribe' });
+    stop.focus();
+    expect(document.activeElement).toBe(stop);
+    fireEvent.keyDown(stop, { key: 'Escape' });
     await waitFor(() => expect(document.activeElement).toBe(box()));
   });
   describe('focus is only taken when nobody else has it', () => {

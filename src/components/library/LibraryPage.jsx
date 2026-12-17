@@ -478,7 +478,7 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
         {view === 'projects' && projectsFailed ? (
           <div role="alert">Projects could not be loaded. <button className="underline" onClick={loadProjects}>Retry projects</button></div>
         ) : view === 'projects' ? (
-          <ProjectsTab theme={theme} projects={projects} onOpenProject={setOpenProjectId} />
+          <ProjectsTab api={api} reload={loadProjects} theme={theme} projects={projects} onOpenProject={setOpenProjectId} />
         ) : (
           <>
         {/* Search + project filter */}
