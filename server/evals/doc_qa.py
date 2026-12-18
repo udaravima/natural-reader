@@ -248,6 +248,13 @@ def _detail(r: Result) -> str:
     fact = "fact ok" if r.fact else f"fact missing ({', '.join(r.case.expect)})"
     pages = ("pages ok (inline)" if r.cited_inline else "pages ok (chips)" if r.cited
              else f"pages missing (want {', '.join(map(str, r.case.pages))})")
+    if kind == "two-hop" and not (r.fact and r.cited_inline):
+        if not r.fact:
+            missing = [term for term in r.case.expect if not has_term(r.answer, term)]
+            fact = f"fact missing ({', '.join(missing)})"
+        expected = set(r.case.pages)
+        pages += (f"; missing inline {sorted(expected - cited_pages(r.answer))}, "
+                  f"missing from chips {sorted(expected - set(r.chip_pages))}")
     return f"{fact}; {pages}"
 
 

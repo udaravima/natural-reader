@@ -655,3 +655,14 @@ def test_the_script_has_a_character_flag():
     script = Path(__file__).resolve().parents[2] / "scripts" / "eval_doc_qa.py"
     out = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, text=True).stdout
     assert "--character" in out
+
+
+def test_two_page_report_separates_missing_terms_and_page_channels():
+    case = _kind("two-hop")
+    partial = doc_qa.score(case, "ZEPHYR-9 (page 3)", [], chip_pages=[3])
+    mixed = doc_qa.score(case, "ZEPHYR-9 (page 3), Aldermoor", [], chip_pages=[8])
+    assert not partial.passed and mixed.passed
+    report = doc_qa.format_report([[partial]], model="m")
+    assert "fact missing (aldermoor)" in report
+    assert "missing inline [8], missing from chips [8]" in report
+    assert "missing inline [8], missing from chips [3]" in doc_qa.format_report([[mixed]], model="m")
