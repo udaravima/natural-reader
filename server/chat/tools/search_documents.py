@@ -7,6 +7,7 @@ document by its short `ref`."""
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Iterable
 
 from ...db import get_pool
@@ -107,6 +108,28 @@ def _cap(text: str) -> str:
     return text if len(text) <= PER_CHUNK_TEXT_CAP else text[:PER_CHUNK_TEXT_CAP] + " [truncated]"
 
 
+def _preferred_source(scope: list[ScopeDoc], question: str) -> ScopeDoc | None:
+    """A filename or a multi-word title in a source reference. Never resolve a tie."""
+    text = " ".join(question.casefold().split())
+    if not text or re.search(r"\b(?:compare|versus|except|exclude|ignore)\b", text):
+        return None
+    matches = []
+    for doc in scope:
+        name = re.sub(r" \(\d+\)$", "", doc.name.casefold())
+        if not name:
+            continue
+        stem = name.rsplit(".", 1)[0]
+        title = " ".join(re.split(r"[-_\s]+", stem))
+        exact = name in text and re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-]|\.\w)", text)
+        natural = (" " in title and title in text and re.search(
+            r"\b(?:according to|in|what does|from) (?:the )?" + re.escape(title) + r"(?![\w.-])", text))
+        if exact or natural:
+            matches.append(doc)
+            if len(matches) > 1:
+                return None
+    return matches[0] if matches else None
+
+
 class _SearchDocuments:
     name = "search_documents"
     spec = _SPEC
@@ -135,6 +158,11 @@ class _SearchDocuments:
                 if isinstance(found, dict):
                     return found
                 scope = [d for d in scope if d in found]   # the project's order, whatever the model's
+        # Only the first unrestricted search gets a preference. Later searches
+        # can follow a fact into another source. Never expand the authorized scope.
+        preferred = (_preferred_source(scope, ctx.question)
+                     if ctx.project is not None and len(scope) > 1 and not ctx.shown
+                     and not args.get("documents") else None)
         qvec = await embed_query(query)
         # What the model already has is handed to the search as `exclude`: it is set aside BEFORE the per-document
         # balance (so it doesn't use up a document's allowance and starve its deeper passages in a follow-up
@@ -144,7 +172,8 @@ class _SearchDocuments:
         async with get_pool().connection() as conn:
             if ctx.project is not None:
                 # One ranking over the project, a document giving a few passages at a time (spec 5.5).
-                rows = await search_scope(conn, list(by_doc), qvec, k, text=query, exclude=ctx.shown,
+                candidates = k * 2 if preferred else k
+                rows = await search_scope(conn, list(by_doc), qvec, candidates, text=query, exclude=ctx.shown,
                                           per_doc=ctx.cfg.search_per_doc, depth=ctx.cfg.project_fusion_depth)
             else:
                 rows = await search_scope(conn, list(by_doc), qvec, k, text=query, exclude=ctx.shown)
@@ -155,6 +184,15 @@ class _SearchDocuments:
         kept = [(d, r) for d, r in found_rows
                 if r["score"] >= floor
                 or (r.get("word_match") == "all" and (r.get("word_rank") or MAX_ROWS) <= WORD_BYPASS_RANKS)]
+
+        if preferred:
+            # Promote one relevant passage. Never bypass the relevance floor,
+            # increase the prompt size limit or mark unseen results as shown.
+            for index, (doc, _) in enumerate(kept):
+                if doc.ref == preferred.ref:
+                    kept.insert(0, kept.pop(index))
+                    break
+            kept = kept[:k]
 
         passages: list[dict[str, Any]] = []
         new: list[tuple[ScopeDoc, dict[str, Any]]] = []
