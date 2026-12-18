@@ -178,13 +178,25 @@ function hitNodes(value, hit, m) {
     return { nodes: [textNode('('), ...pieces.map((p) => (p.page ? linkNode(p) : textNode(p.value))), textNode(')')], end };
 }
 
-function splitText(node, m) {
+function splitText(node, m, previous) {
     const out = [];
     let last = 0;
+    // Markdown has already decoded escapes in a bold filename. Bind only
+    // the immediately following page label, never later bare pages.
+    const strong = previous?.type === 'strong' && previous.children?.length === 1 && previous.children[0];
+    const label = strong?.type === 'text' ? strong.value.trim().toLowerCase() : '';
+    const attached = m.docIds.size && label && (m.docIds.has(label) || /\.[\w-]+(?: \(\d+\))?$/.test(label));
     for (const hit of node.value.matchAll(m.any)) {
         if (hit.index < last) continue; // inside what the previous hit took
         const found = hitNodes(node.value, hit, m);
         if (!found) continue; // not a citation: left as text
+        if (attached && hit[0].startsWith('(') && !hit.groups?.name && !node.value.slice(0, hit.index).trim()) {
+            const docId = m.docIds.get(label);
+            if (!docId) continue;
+            for (const piece of found.nodes) {
+                if (piece.type === 'link') piece.data.hProperties['data-cite-doc'] = docId;
+            }
+        }
         if (hit.index > last) out.push(textNode(node.value.slice(last, hit.index)));
         out.push(...found.nodes);
         last = found.end;
@@ -196,8 +208,8 @@ function splitText(node, m) {
 
 function walk(node, m) {
     if (!Array.isArray(node.children) || SKIP.has(node.type)) return;
-    node.children = node.children.flatMap((child) => {
-        if (child.type === 'text') return splitText(child, m);
+    node.children = node.children.flatMap((child, i, siblings) => {
+        if (child.type === 'text') return splitText(child, m, siblings[i - 1]);
         walk(child, m);
         return [child];
     });
