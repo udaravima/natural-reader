@@ -1,3 +1,4 @@
+import { AccountDetails } from './ActivitySection';
 import ChoiceButton from '../ChoiceButton';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
@@ -47,10 +48,10 @@ function BudgetField({ u, theme, onSet }) {
         placeholder="default"
         aria-label={`Budget for ${u.email}`}
         title="empty = default, 0 = unlimited"
-        className={`min-h-11 md:min-h-0 px-1.5 py-0.5 text-[10px] rounded border ${theme.border} ${theme.bg} w-20`}
+        className={`min-h-11 md:min-h-0 px-1.5 py-0.5 text-xs rounded border ${theme.border} ${theme.bg} w-20`}
       />
-      <span aria-hidden="true" className={`text-[10px] ${theme.textMuted}`}>tokens/day</span>
-      <button onClick={() => onSet(u, val)} className="min-h-11 md:min-h-0 text-[10px] underline">Set</button>
+      <span aria-hidden="true" className={`text-xs ${theme.textMuted}`}>tokens/day</span>
+      <button onClick={() => onSet(u, val)} className="min-h-11 md:min-h-0 text-xs underline">Set</button>
     </span>
   );
 }
@@ -67,10 +68,10 @@ function ProjectLimitField({ u, theme, onSet }) {
         placeholder="default"
         aria-label={`Project limit for ${u.email}`}
         title="projects this person may create; empty = default, 0 = unlimited"
-        className={`min-h-11 md:min-h-0 px-1.5 py-0.5 text-[10px] rounded border ${theme.border} ${theme.bg} w-16`}
+        className={`min-h-11 md:min-h-0 px-1.5 py-0.5 text-xs rounded border ${theme.border} ${theme.bg} w-16`}
       />
-      <span aria-hidden="true" className={`text-[10px] ${theme.textMuted}`}>projects</span>
-      <button onClick={() => onSet(u, val)} aria-label={`Set project limit for ${u.email}`} className="min-h-11 md:min-h-0 text-[10px] underline">Set</button>
+      <span aria-hidden="true" className={`text-xs ${theme.textMuted}`}>projects</span>
+      <button onClick={() => onSet(u, val)} aria-label={`Set project limit for ${u.email}`} className="min-h-11 md:min-h-0 text-xs underline">Set</button>
     </span>
   );
 }
@@ -176,7 +177,12 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
         body: JSON.stringify(body),
       });
       if (res.status === 409) {
-        const missing = roleMissingMessage(await res.json().catch(() => null));
+        const refusal = await res.json().catch(() => null);
+        if (refusal?.detail?.reason === 'last_active_admin') {
+          showToast('Keep at least one active administrator.', 5000);
+          return;
+        }
+        const missing = roleMissingMessage(refusal);
         if (missing) { showToast(missing, 8000); return; }
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -203,6 +209,7 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
     if (budget !== '') body.inference_daily_token_budget = Number(budget);
     const caps = CAPABILITIES.filter((cap) => enrollCaps[cap]);
     if (caps.length) body.capabilities = caps;
+    if (caps.includes('admin') && !window.confirm(`Enroll ${body.email} with full administrator access?`)) return;
     setEnrolling(true);
     try {
       const res = await apiFetch(apiHost, apiPort, '/v1/admin/users', {
@@ -252,6 +259,7 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
       showToast('Budget must be a whole number ≥ 0 (empty = default, 0 = unlimited).', 4000);
       return;
     }
+    if (value === 0 && !window.confirm(`Allow unlimited daily tokens for ${u.email}?`)) return;
     await patchUser(u.id, { inference_daily_token_budget: value });
   };
 
@@ -262,6 +270,7 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
       showToast('Project limit must be a whole number ≥ 0 (empty = default, 0 = unlimited).', 4000);
       return;
     }
+    if (value === 0 && !window.confirm(`Allow unlimited projects for ${u.email}?`)) return;
     await patchUser(u.id, { project_limit: value });
   };
 
@@ -290,13 +299,15 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
     }
   };
 
+  const [expanded, setExpanded] = useState(null);
   const sectionTitle = 'text-xs font-bold uppercase tracking-wider text-blue-500';
 
   return (
       <section className="flex flex-col gap-3" aria-label="Users">
         <h2 className={sectionTitle}>Users</h2>
 
-        {/* Enroll form */}
+        <details>
+          <summary className="min-h-11 md:min-h-0 cursor-pointer font-semibold text-sm">Enroll a person</summary>
         <form onSubmit={submitEnroll} className={`flex flex-wrap items-center gap-2 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary}`}>
           <input
             type="email" required value={enrollEmail}
@@ -350,11 +361,12 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
             {enrolling ? (<><Loader2 size={12} className="animate-spin" /> Enrolling…</>) : 'Enroll'}
           </button>
           {enrollNote && (
-            <span className={`text-[10px] w-full ${enrollNote.kind === 'ok' ? 'text-green-600' : 'text-red-500'}`}>
+            <span className={`text-xs w-full ${enrollNote.kind === 'ok' ? 'text-green-600' : 'text-red-500'}`}>
               {enrollNote.text}
             </span>
           )}
         </form>
+        </details>
 
         {/* Search and filters */}
         <div className="flex flex-wrap items-center gap-2">
@@ -366,7 +378,7 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
             maxLength={200}
             className={`min-h-11 md:min-h-0 px-2 py-1 text-xs rounded border ${theme.border} ${theme.bg} min-w-[200px] flex-1`}
           />
-          <label className="flex items-center gap-1 text-[10px]">
+          <label className="flex items-center gap-1 text-xs">
             <span className={theme.textMuted}>Status</span>
             <select
               value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
@@ -378,7 +390,7 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
               <option value="disabled">Disabled</option>
             </select>
           </label>
-          <label className="flex items-center gap-1 text-[10px]">
+          <label className="flex items-center gap-1 text-xs">
             <span className={theme.textMuted}>Capability</span>
             <select
               value={capFilter} onChange={(e) => setCapFilter(e.target.value)}
@@ -390,7 +402,7 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
           </label>
         </div>
         {users !== null && (
-          <p role="status" className={`text-[10px] ${theme.textMuted}`}>Showing {users.length} of {total}</p>
+          <p role="status" className={`text-xs ${theme.textMuted}`}>Showing {users.length} of {total}</p>
         )}
 
         {/* User rows */}
@@ -402,8 +414,15 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
           const isSelf = u.id === currentUserId;
           const deleting = deleteTarget === u.id;
           return (
-            <div key={u.id} data-testid={`user-row-${u.id}`} className={`flex flex-col gap-1 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <details key={u.id} name="manage-person" onToggle={e => {
+              if (e.currentTarget.open) setExpanded(u.id);
+              else {
+                setExpanded(current => current === u.id ? null : current);
+                if (deleting) { setDeleteTarget(null); setDeleteTyped(''); }
+              }
+            }} data-testid={`user-row-${u.id}`} className={`flex flex-col gap-1 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary}`}>
+              <summary className="min-h-11 md:min-h-0 cursor-pointer text-sm">
+                <span className="inline-flex w-[94%] flex-wrap items-center gap-2 align-middle">
                 <span className="truncate flex items-center gap-2 max-w-full">
                   <span className="truncate">{u.email}</span>
                   {u.oidc_sub === null && (
@@ -412,10 +431,19 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
                     </span>
                   )}
                 </span>
-                <span className={`text-[10px] ${theme.textMuted} whitespace-nowrap`}>
+                <span className={`text-xs ${theme.textMuted} whitespace-nowrap`}>
                   {u.role}/{u.status}{u.created_at ? ` · ${formatDay(u.created_at, zone)}` : ''}
                 </span>
-                <span className="flex flex-wrap gap-2 items-center">
+                <span className={`text-xs wrap-anywhere ${theme.textSecondary}`}>{(u.capabilities || []).join(' · ')}</span>
+                <span className="ms-auto font-semibold underline">{expanded === u.id ? 'Close' : 'Manage'}</span>
+                </span>
+              </summary>
+              <div className={`border-t mt-2 pt-3 space-y-3 ${theme.border}`}>
+                <h3 className="text-sm font-semibold wrap-anywhere">{u.display_name || "Account access"}</h3>
+                <Permissions key={JSON.stringify(u.capabilities)} user={u} self={isSelf} patch={patchUser} />
+                <p className={`text-xs ${theme.textSecondary}`}>Reader opens documents. Chat enables conversations. Talk adds voice to chat. Docling converts documents. Admin manages the entire service.</p>
+                <p className="text-xs">Leave a limit blank for the server default. Zero means unlimited.</p>
+                <div className="flex flex-wrap gap-3 items-center">
                   <BudgetField
                     key={`${u.id}-${u.inference_daily_token_budget ?? 'null'}`}
                     u={u} theme={theme} onSet={setBudget}
@@ -424,23 +452,26 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
                     key={`${u.id}-pl-${u.project_limit ?? 'null'}`}
                     u={u} theme={theme} onSet={setProjectLimit}
                   />
+                </div>
+                {expanded === u.id && <AccountDetails key={JSON.stringify(u)} apiHost={apiHost} apiPort={apiPort} userId={u.id} zone={zone} />}
+                <div className={`flex flex-wrap items-center gap-4 border-t pt-2 ${theme.border}`}>
+                  <strong className="text-xs">Account actions</strong>
                   {u.status !== 'active' && (
-                    <button onClick={() => window.confirm(`Activate access for ${u.email}?`) && patchUser(u.id, { status: 'active' })} className="min-h-11 md:min-h-0 text-[10px] text-green-600 underline">Activate</button>
+                    <button onClick={() => window.confirm(`Activate access for ${u.email}?`) && patchUser(u.id, { status: 'active' })} className="min-h-11 md:min-h-0 text-xs text-green-600 underline">Activate</button>
                   )}
                   {u.status === 'active' && !isSelf && (
-                    <button onClick={() => window.confirm(`Disable access for ${u.email}?`) && patchUser(u.id, { status: 'disabled' })} className="min-h-11 md:min-h-0 text-[10px] text-red-500 underline">Disable</button>
+                    <button onClick={() => window.confirm(`Disable access for ${u.email}?`) && patchUser(u.id, { status: 'disabled' })} className="min-h-11 md:min-h-0 text-xs text-red-600 underline">Disable</button>
                   )}
                   {!isSelf && (
                     <button
                       onClick={() => { setDeleteTarget(deleting ? null : u.id); setDeleteTyped(''); }}
-                      className="min-h-11 md:min-h-0 text-[10px] text-red-500 underline"
+                      className="min-h-11 md:min-h-0 text-xs text-red-600 underline"
                     >{deleting ? 'Cancel' : 'Delete'}</button>
                   )}
-                </span>
+                </div>
               </div>
-              <Permissions key={JSON.stringify(u.capabilities)} user={u} self={isSelf} patch={patchUser} />
               {deleting && (
-                <div className="flex flex-wrap items-center gap-2 text-[10px] pt-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs pt-1">
                   <span className="text-red-500">
                     This permanently deletes their library and chat history. Projects they belong to stay; any they were the only Owner of become ownerless (recover them under Projects).
                   </span>
@@ -449,7 +480,7 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
                     onChange={(e) => setDeleteTyped(e.target.value)}
                     placeholder="type their email to confirm"
                     aria-label="Confirm email"
-                    className={`min-h-11 md:min-h-0 px-1.5 py-0.5 text-[10px] rounded border ${theme.border} ${theme.bg} w-44`}
+                    className={`min-h-11 md:min-h-0 px-1.5 py-0.5 text-xs rounded border ${theme.border} ${theme.bg} w-44`}
                   />
                   <button
                     onClick={() => confirmDelete(u)}
@@ -458,7 +489,7 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
                   >Confirm delete</button>
                 </div>
               )}
-            </div>
+            </details>
           );
         })}
 
@@ -483,6 +514,7 @@ function Permissions({ user, self, patch }) {
 
   async function confirm() {
     if (saving || !changes.length || (self && remove.includes('admin'))) return;
+    if (add.includes('admin') && !window.confirm(`Grant full administrator access to ${user.email}? They will be able to change accounts, projects and global settings.`)) return;
     setSaving(true);
     try {
       // Send only explicit edits so a concurrent login can safely grant other roles.

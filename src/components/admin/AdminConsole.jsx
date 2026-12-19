@@ -1,3 +1,4 @@
+import { ActivitySection } from './ActivitySection';
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../utils/apiFetch';
 import { DeploymentSection } from './DeploymentSection';
@@ -27,16 +28,17 @@ import ProjectPage from '../projects/ProjectPage';
 
 const SECTIONS = [
   { id: 'overview', label: 'Overview' },
-  { id: 'people', label: 'People' },
-  { id: 'projects', label: 'Projects' },
-  { id: 'phone', label: 'Phone lines' },
-  { id: 'calls', label: 'Calls' },
-  { id: 'models', label: 'Models' },
-  { id: 'documents', label: 'Documents' },
-  { id: 'chat', label: 'Chat' },
-  { id: 'defaults', label: 'Defaults for users' },
-  { id: 'usage', label: 'Usage' },
-  { id: 'deployment', label: 'Deployment' },
+  { id: 'people', group: 'Access', label: 'People' },
+  { id: 'projects', group: 'Access', label: 'Projects' },
+  { id: 'phone', group: 'Access', label: 'Phone lines' },
+  { id: 'calls', group: 'Access', label: 'Calls' },
+  { id: 'models', group: 'AI & content', label: 'Models' },
+  { id: 'documents', group: 'AI & content', label: 'Documents' },
+  { id: 'chat', group: 'AI & content', label: 'Chat' },
+  { id: 'defaults', group: 'AI & content', label: 'Defaults for users' },
+  { id: 'usage', group: 'Operations', label: 'Usage' },
+  { id: 'activity', group: 'Operations', label: 'Activity log' },
+  { id: 'deployment', group: 'Operations', label: 'Deployment' },
 ];
 
 export function AdminConsole({ theme, apiHost, apiPort, currentUserId, onBack, leaveRef, showToast, openSection = null, onSectionOpened }) {
@@ -96,6 +98,7 @@ export function AdminConsole({ theme, apiHost, apiPort, currentUserId, onBack, l
         <OverviewSection theme={theme} apiHost={apiHost} apiPort={apiPort} sectionLabel={sectionLabel}
           onOpenSection={(id) => openRef.current(id)} />
       )}
+      {active === 'activity' && <ActivitySection apiHost={apiHost} apiPort={apiPort} zone={zone} />}
       {active === 'people' && (
         <PeopleSection theme={theme} apiHost={apiHost} apiPort={apiPort} currentUserId={currentUserId} showToast={showToast}
           zone={zone} />

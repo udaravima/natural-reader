@@ -61,6 +61,7 @@ function mount({ users, usage = [], deployment = { settings: { timezone: { value
       if (i >= 0) users.splice(i, 1);
       return noContent();
     }
+    if (path.endsWith('/details')) return json(200, { memberships: [], activity: [], entries: 0, exclusive: 0 });
     if (path === '/v1/admin/users') return json(200, users);
     if (path.startsWith('/v1/admin/users?')) return usersPage(users, path);
     if (path.startsWith('/v1/admin/inference/usage')) return json(200, usage);
@@ -101,6 +102,7 @@ describe('AdminConsole — users', () => {
   it('captions the budget and project-limit fields visibly, not only for screen readers', async () => {
     mount({ users: [user()] });
     await screen.findByLabelText('Project limit for a@x.io');
+    fireEvent.click(screen.getByText('Manage'));
     expect(screen.getByText('tokens/day')).toBeVisible();
     expect(screen.getByText('projects')).toBeVisible();
   });
@@ -197,7 +199,10 @@ describe('AdminConsole — users', () => {
     mount({ users: [user()] });
     await screen.findByText('a@x.io');
     const input = screen.getByLabelText('Budget for a@x.io');
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    expect(calls('PATCH')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Set' }));
     await waitFor(() => expect(calls('PATCH').length).toBe(1));
     expect(lastBody('PATCH')).toEqual({ inference_daily_token_budget: 0 });

@@ -50,9 +50,23 @@ export function SettingRow({ theme, id, label, help, warn, source, envName, canU
 // `canSave` false: something on screen is invalid, so Save stays off until it is put right. The bar sticks to the
 // bottom of the scrolling area, so a section with long lists never makes anyone scroll down to reach it. The negative
 // margins take it to the edges of the card it sits in, which keeps the rows from showing around it.
-export function SectionSaveBar({ theme, dirty, saving, error, canSave = true, onSave, onDiscard }) {
+function reviewValue(value) {
+  if (value == null) return 'Server default';
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (Array.isArray(value)) return value.map(reviewValue).join(', ') || 'None';
+  if (typeof value === 'object') return Object.entries(value).map(([k, v]) => `${k} = ${reviewValue(v)}`).join(', ') || 'None';
+  return String(value) || 'Empty';
+}
+
+export function SectionSaveBar({ review, theme, dirty, saving, error, canSave = true, onSave, onDiscard }) {
   return (
     <div className={`sticky bottom-0 z-10 -mx-3 -mb-3 px-3 py-2 flex flex-col gap-2 rounded-b-lg border-t ${theme.border} ${theme.bgSecondary}`}>
+      {review?.length > 0 && <div className="max-h-36 overflow-auto text-xs wrap-anywhere">
+        <strong>Review before saving</strong>
+        {review.map(({ name, before, after, reset }) => <p key={name}>
+          {name.replaceAll('_', ' ')} · {reviewValue(before)} → {reviewValue(after)} {reset && '(server default)'}
+        </p>)}
+      </div>}
       <div className="flex flex-wrap items-center gap-3 text-xs">
         <button
           type="button"

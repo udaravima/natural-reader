@@ -95,7 +95,7 @@ export function DeploymentSection({ theme, apiHost, apiPort, showToast, onDirtyC
                 </label>
               </div>
             </SettingRow>
-            <SectionSaveBar theme={theme} dirty={s.dirty} saving={s.saving} error={s.error} onSave={save} onDiscard={s.discard} />
+            <SectionSaveBar review={s.review} theme={theme} dirty={s.dirty} saving={s.saving} error={s.error} onSave={save} onDiscard={s.discard} />
           </div>
 
           <div className="flex flex-col gap-2">

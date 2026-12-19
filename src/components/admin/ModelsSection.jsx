@@ -354,7 +354,7 @@ export function ModelsSection({ theme, apiHost, apiPort, showToast, onDirtyChang
               </div>
             </SettingRow>
 
-            <SectionSaveBar theme={theme} dirty={s.dirty} saving={s.saving} error={s.error}
+            <SectionSaveBar review={s.review} theme={theme} dirty={s.dirty} saving={s.saving} error={s.error}
               canSave={canSave} onSave={save} onDiscard={discard} />
           </div>
         </>

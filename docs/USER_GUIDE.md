@@ -270,9 +270,18 @@ jump to the first and last.
 | **Defaults for users** | Defaults for speech and reading preferences, plus the shared thinking setting for typed chats |
 | **Phone lines** | Numbers people can ring to talk to an assistant that knows one project: the line's extension, model and managers ([below](#phone-lines-calls-answered-from-a-project)) |
 | **Usage** | Token use by model, by person and by day ([below](#usage-who-spent-tokens-on-which-model)) |
+| **Activity log** | Recent account, project access and settings changes |
 | **Deployment** | The deployment timezone, and the server's own values read-only |
 
-**People** lists every account, 50 at a time. Over the list:
+**People** lists accounts 50 at a time. Select **Manage** to expand a person.
+Their panel shows permissions, limits, project memberships and the last five
+recorded changes affecting their account. **Sole owner** marks a project that
+would lose its last owner if you deleted this person. The deletion preview
+counts library entries and documents with no other holder at the time you
+opened the panel. Deletion still requires typing the person's email.
+Choose **Enroll a person** to open the enrollment form.
+
+The list has three filters.
 
 - **Search people** (the box that says "Name, email or username") finds
   accounts as you type, after a short pause (300 ms). It matches part of an
@@ -302,7 +311,7 @@ Review the email address and the proposed grants and revocations, then choose
 **Confirm permissions** or **Cancel**. Activating or disabling an account also asks
 for confirmation. `talk` gives someone [Talk](#talking-with-the-assistant), the spoken conversation in the chat; it adds to `chat` and `reader`, and alone it opens nothing. A change takes effect on their very next request, with no re-login; their open tab refreshes its view on the next page load.
 
-**Enrolling someone.** The form above the list creates an account before its owner ever logs in: their email and name, a status, a budget and permissions. With the Keycloak service account configured it also creates their Keycloak user and either emails them an invite or shows a one-time temporary password, once, to pass on. Without it, the row waits for its owner's first login with that email.
+**Enrolling someone.** The **Enroll a person** form creates an account before its owner ever logs in: their email and name, a status, a budget and permissions. With the Keycloak service account configured it also creates their Keycloak user and either emails them an invite or shows a one-time temporary password, once, to pass on. Without it, the row waits for its owner's first login with that email.
 
 Notes:
 
@@ -456,7 +465,7 @@ Notes:
 
 ### Settings that share one look
 
-**Models**, **Documents** and **Deployment** show where each setting comes from and let you return to the server setting. Each section has a Save button. In **Chat options**, the web search choice saves immediately. Media has its own **Save media settings** button. **Assistant** and **Defaults for users** also have separate Save buttons.
+**Models**, **Documents** and **Deployment** show where each setting comes from and let you return to the server setting. Each section shows the previous and proposed values above **Save**. In **Chat options**, the web search choice saves immediately. Media has its own **Save media settings** button. **Assistant** and **Defaults for users** also have separate Save buttons.
 
 **Long lists.** The Save at the bottom of a section stays on screen as you scroll, so
 you never have to go to the end of the page to reach it. Past 12 entries, a dropdown
@@ -488,7 +497,28 @@ a box with a mistake in it stays visible.
 - Every saved change writes a line to the audit log: who, which setting, the
   value before and after.
 
+### Activity log
+
+**Operations → Activity log** shows the most recent changes first, 50 per page.
+Select **Older changes** to look back. Timestamps use the deployment timezone.
+The log records account enrollment, status, permissions, budgets, project limits,
+deletion, project membership changes made by administrators, shared model,
+document and deployment settings, chat and speech choices, and user defaults.
+It does not cover every administrative operation. For example, phone line
+edits and assistant profile text are outside this history.
+
+The log starts with migration 043. It stores IDs and looks up the current
+account email or project name when you open the log. A deleted account appears
+by ID. **Configured** hides values such as model names and provider identifiers.
+The database retains these entries until removed by an operator. Include the
+history in your database backup and retention planning.
+
 ### Overview: does it work right now?
+
+The overview shows person and project counts, document count and size, failed
+documents, tokens used today since midnight UTC and the app version.
+Document size sums stored document metadata in MiB. It excludes indexes,
+backups and model files. Use **Check again** to refresh the numbers and checks.
 
 **Overview** runs a check for each part of the deployment that can be quietly
 broken, and shows a state for each: **OK**, **Warning**, **Problem** or

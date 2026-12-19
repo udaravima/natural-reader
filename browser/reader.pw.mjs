@@ -23,9 +23,9 @@ const projects = ['Hill', 'Harbor'].map(name => {
     return { id, name, body, doc_id: createHash('sha256').update(body).digest('hex') };
 });
 
-async function start(page, signedIn = true, citedPage = 2) {
+async function start(page, signedIn = true, citedPage = 2, admin = false) {
     const routes = {
-        '/v1/auth/me': { id: 'test', email: 'reader@example.org', capabilities: ['reader', 'chat'] },
+        '/v1/auth/me': { id: 'test', role: admin ? 'admin' : 'member', email: 'reader@example.org', capabilities: admin ? ['reader', 'admin'] : ['reader', 'chat'] },
         '/v1/health': { status: 'ok', database: 'ok', model_loaded: true },
         '/v1/projects': projects.map(({ id, name }) => ({ id, name, member_count: 3, doc_count: 1, my_role: 'reader',
             personal_group: { id, name: name + ' collection', position: 1 } })),
@@ -257,4 +257,39 @@ test('many groups stay inside the picker and cancel leaves filings alone', async
     await picker.getByText('Cancel').click();
     await expect(picker).toBeHidden();
     expect(writes).toEqual([]);
+});
+
+test('admin reviews access, cancels promotion and checks activity on mobile', async ({ page }) => {
+    await start(page, true, 2, true);
+    const changes = [];
+    const events = [{ id: 1, at: '2026-01-01T00:00:00Z', actor: 'admin@example.com', subject: 'user@example.com',
+        action: 'Account updated', changes: { status: ['pending', 'active'] } }];
+    const responses = {
+        '/v1/admin/overview': { checks: [], totals: { active: 2, pending: 1, projects: 1, documents: 2, bytes: 2000000, failed: 0, tokens: 347 } },
+        '/v1/admin/users': [{ id: 'person', email: 'user@example.com', capabilities: ['reader'], status: 'active', role: 'member' }],
+        '/v1/admin/users/person/details': { memberships: [{ name: 'Harbor', role: 'owner', sole_owner: true }], activity: events, entries: 2, exclusive: 1 },
+        '/v1/admin/activity': events,
+    };
+    await page.route('**/v1/admin/**', route => {
+        if (route.request().method() !== 'GET') changes.push(route.request().method());
+        return route.fulfill({ json: responses[new URL(route.request().url()).pathname] ?? {} });
+    });
+    await page.getByRole('button', { name: 'Admin', exact: true }).click();
+    await page.getByRole('button', { name: /Active people/ }).click();
+    await page.getByText('Manage', { exact: true }).click();
+    await expect(page.getByText('· Sole owner', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'admin', exact: true }).last().click();
+    const prompt = page.waitForEvent('dialog').then(async dialog => {
+        expect(dialog.message()).toContain('user@example.com');
+        await dialog.dismiss();
+    });
+    await page.getByText('Confirm permissions').click();
+    await prompt;
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(changes).toEqual([]);
+    await page.setViewportSize({ width: 360, height: 720 });
+    await expect(page.getByText('Project memberships')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByLabel('Admin section', { exact: true }).selectOption('activity');
+    await expect(page.getByText('status · pending → active')).toBeVisible();
 });

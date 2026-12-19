@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Shield, Activity, Users, Folders, Phone, PhoneCall, Cpu, Files,
   MessagesSquare, SlidersHorizontal, ChartColumn, Server,
@@ -8,7 +8,7 @@ import './console.css';
 const icons = {
   overview: Activity, people: Users, projects: Folders, phone: Phone, calls: PhoneCall,
   models: Cpu, documents: Files, chat: MessagesSquare, defaults: SlidersHorizontal,
-  usage: ChartColumn, deployment: Server,
+  activity: Activity, usage: ChartColumn, deployment: Server,
 };
 
 function SectionIcon({ id }) {
@@ -150,11 +150,14 @@ export function ConsoleShell({ theme, sections, active, onSelect, onBack, dirty 
             onChange={(e) => goTo(e.target.value)}
             className={`md:hidden w-full min-h-11 px-3 font-medium text-base rounded-lg border ${theme.border} ${theme.bgSecondary}`}
           >
-            {sections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            {Object.entries(Object.groupBy(sections, s => s.group || 'General')).map(([group, items]) =>
+              <optgroup key={group} label={group}>{items.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>)}
           </select>
           <div role="tablist" aria-label="Admin sections" aria-orientation="vertical" onKeyDown={onTabKey}
             className="hidden md:flex md:flex-col gap-1">
-            {sections.map((s) => (
+            {sections.map((s, i) => <Fragment key={s.id}>
+              {s.group && sections[i-1]?.group !== s.group &&
+                <span aria-hidden="true" className={`px-3 mt-3 text-xs font-medium ${theme.textMuted}`}>{s.group}</span>}
               <button
                 key={s.id}
                 id={`admin-tab-${s.id}`}
@@ -167,7 +170,7 @@ export function ConsoleShell({ theme, sections, active, onSelect, onBack, dirty 
               >
                 <SectionIcon id={s.id} />{s.label}
               </button>
-            ))}
+            </Fragment>)}
           </div>
         </nav>
 

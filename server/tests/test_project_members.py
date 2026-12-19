@@ -166,6 +166,10 @@ async def test_admin_adds_themselves_to_an_ownerless_project(db_conn, caplog):
         async with _client(db_conn, _p(admin, admin=True)) as c:
             r = await c.put(f"/v1/projects/{pid}/members/{admin}", json={"role": "owner"})
     assert r.status_code == 200 and r.json()["added_via"] == "admin"
+    event = await (await db_conn.execute(
+        "SELECT changes FROM admin_activity WHERE actor=%s AND subject=%s AND project=%s",
+        (admin, admin, pid))).fetchone()
+    assert event[0] == {"role": [None, "owner"]}
     assert f"admin {admin} added themselves to project {pid} as owner" in caplog.text
 
 

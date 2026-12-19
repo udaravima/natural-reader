@@ -199,7 +199,7 @@ export function DocumentsSection({ theme, apiHost, apiPort, showToast, onDirtyCh
               {pagesInvalid && <p id="documents-max-pages-error" className="text-xs text-red-500">{PAGES_ERROR}</p>}
             </SettingRow>
 
-            <SectionSaveBar theme={theme} dirty={s.dirty} saving={s.saving} error={s.error}
+            <SectionSaveBar review={s.review} theme={theme} dirty={s.dirty} saving={s.saving} error={s.error}
               canSave={canSave} onSave={save} onDiscard={discard} />
           </div>
 
