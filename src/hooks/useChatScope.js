@@ -23,13 +23,15 @@ export function useChatScope({ docUse, activeSessionId, activeSession, hasDoc })
     const project = held && held.sessionId === activeSessionId ? held.project : stored;
     // Whole-library access is explicit and session-local. Never infer it from an absent project.
     const library = held?.sessionId === activeSessionId && held?.library === true;
+    const projectIds = held?.sessionId === activeSessionId ? held?.projectIds : undefined;
     const documentOn = docUse.enabled && hasDoc;
 
     const scope = useMemo(() => {
+        if (projectIds) return { kind: 'projects', projectIds };
         if (library) return { kind: 'library' };
         if (project) return { kind: 'project', project };
         return { kind: documentOn ? 'document' : 'none' };
-    }, [library, project, documentOn]);
+    }, [library, project, documentOn, projectIds]);
 
     // The picker's choice, for the chat on screen. Choosing the document or
     // none also leaves any project (held null: the next turn sends project_id null).
@@ -38,7 +40,8 @@ export function useChatScope({ docUse, activeSessionId, activeSession, hasDoc })
             setHeld({ sessionId: activeSessionId, project: next.project });
             return;
         }
-        setHeld({ sessionId: activeSessionId, project: null, library: next.kind === 'library' });
+        setHeld({ sessionId: activeSessionId, project: null, library: next.kind === 'library',
+            projectIds: next.kind === 'projects' ? next.projectIds : undefined });
         docUse.setEnabled(next.kind === 'document');
     }, [activeSessionId, docUse]);
 
@@ -52,20 +55,20 @@ export function useChatScope({ docUse, activeSessionId, activeSession, hasDoc })
 
     // What this chat has now, read once before a send, while its session id can
     // still change (a new chat, a fork): { project, docEnabled }.
-    const read = useCallback((sessionId) => ({ project, library, docEnabled: docUse.enabledFor(sessionId) }), [project, library, docUse]);
+    const read = useCallback((sessionId) => ({ project, library, projectIds, docEnabled: docUse.enabledFor(sessionId) }), [project, library, projectIds, docUse]);
 
     // A new chat, or a browser-only chat forked to the server, takes the scope
     // of the chat it was sent from (`from`, from read()).
     const adopt = useCallback((sessionId, from) => {
         docUse.adopt(sessionId, from.docEnabled);
-        setHeld({ sessionId, project: from.project, library: from.library });
+        setHeld({ sessionId, project: from.project, library: from.library, projectIds: from.projectIds });
     }, [docUse]);
 
     // A refused first send: the new chat never existed, so its scope goes back
     // to being the person's pending choice (adopt() had reset the document's).
     const restore = useCallback((from) => {
         docUse.setEnabledFor(null, from.docEnabled);
-        setHeld({ sessionId: null, project: from.project, library: from.library });
+        setHeld({ sessionId: null, project: from.project, library: from.library, projectIds: from.projectIds });
     }, [docUse]);
 
     // The server refused the chat's project (404) and cleared its stored scope:

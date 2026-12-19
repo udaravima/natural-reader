@@ -1,3 +1,4 @@
+import { groupsFor, projectGroups } from '../lib/projectGroups';
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, FileText, Folder, Library, Loader2 } from 'lucide-react';
 import { apiFetch } from '../utils/apiFetch';
@@ -60,11 +61,11 @@ function PickerList({ theme, apiHost, apiPort, path, folder, group, setGroup, op
         return () => controller.abort();
     }, [apiHost, apiPort, path, folder]);
 
-    const grouped = !folder && Array.isArray(items) && items.some(p => p.personal_group);
-    const choices = !grouped || group ? [] : [...new Map(items.filter(p => p.personal_group)
-        .map(p => [p.personal_group.id, p.personal_group])).values()].sort((a,b) => a.position - b.position);
-    if (choices.length && items.some(p => !p.personal_group)) choices.push({ id: '', name: 'Ungrouped' });
-    const visible = folder || !group || !Array.isArray(items) ? items : items.filter(p => (p.personal_group?.id || '') === group.id);
+    const choices = folder || group || !Array.isArray(items) ? [] : projectGroups(items);
+    if (choices.length && items.some(p => !groupsFor(p).length)) choices.push({ id: '', name: 'Ungrouped' });
+    const visible = folder || !group || !Array.isArray(items) ? items : items.filter(p =>
+        group.id ? groupsFor(p).some(g => g.id === group.id) : !groupsFor(p).length);
+
     const row = `w-full text-left text-sm ${theme.hover} ${theme.text}`;
     const title = item => folder && !folder.id ? item.file_name : item.name;
     return (

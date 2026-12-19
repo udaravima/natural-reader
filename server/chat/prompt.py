@@ -152,7 +152,10 @@ def _project_line(project: ProjectScope) -> str:
     n = len(project.docs)
     listed = "its 1 document is" if n == 1 else f"its {n} documents are"
     line = f'The user is asking about the project "{display_name(project.name)}": {listed} listed in <{PROJECT_TAG}> below.'
-    if project.project_id is None:
+    if project.selected:
+        line = (f"The user selected projects with {n} distinct documents. "
+                f"Search covers only indexed files in these projects. See <{PROJECT_TAG}> below.")
+    elif project.project_id is None:
         line = (f"The user is asking about their library ({n} documents). "
                 f"<{PROJECT_TAG}> below lists library files. Search covers all indexed library files.")
     open_doc = next((d for d in project.docs if d.open_in_reader), None)

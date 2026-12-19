@@ -165,7 +165,9 @@ async def test_a_cancelled_render_keeps_its_lane_until_its_thread_ends(monkeypat
         release.set()
     await asyncio.wait_for(asyncio.gather(second, third), 5)
     assert speak.peak == 2
-    assert endpoints.lanes.idle()
+    # Gathering B and C does not join A's shielded worker. Its done callback
+    # can run last, even after both other callers have returned.
+    await _until(endpoints.lanes.idle)
 
 
 async def test_the_phonemizer_runs_one_at_a_time_even_with_lanes(monkeypatch):

@@ -952,15 +952,21 @@ and you become its Owner.
 ### Personal project groups
 
 In **Library → Projects**, choose **New group**, name it and save. Use the
-selector on each project card to file it in one group or return it to
-**Ungrouped**. Collapse groups by selecting their headings. Use the arrows
+**Groups** checkboxes on a project card to file it in several groups.
+Clear every checkbox to return it to **Ungrouped**. Collapse groups by selecting their headings. Use the arrows
 to reorder groups. **Edit group** lets you rename or delete a group.
 Deleting a group keeps every project and document. Each member has their
 own arrangement. Losing membership removes that filing.
 
 In Reader, **From Library** shows groups once you file a project. Select a
 group, a project and then a document. Personal uploads stay available at
-the top level. Chat still searches one project at a time.
+the top level. In chat, open the document menu and choose
+**Select projects or groups…**. A group checks its current projects. Adjust
+the individual choices and select **Use selected projects**. Overlapping
+groups include each project once. Only current files in those projects are
+searched. Earlier chat messages remain in context. Start a new chat for
+a separate discussion. Reapply the selection after reopening a chat or to
+include later additions to a group.
 
 ### Drafting descriptions
 
@@ -1135,6 +1141,25 @@ of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 **Recovery controls in v2.19.0.** Maintainers and owners can choose **Restore snapshot**. Verify the snapshot list before confirming. The action restores retained files and names together, leaves later additions alone and stops if a required file is missing. Owners can enable **Automatically remove the oldest eligible version** with a version limit of at least two. Each update at the limit can permanently remove one earlier version. Current files and content in snapshots are skipped. Keep independent backups.
 
 ## Chat: models and streaming
+
+### How long chats fit the model
+
+Chat and Talk keep the saved conversation intact. When the model has a known
+window of at least 32,768 tokens, the server aims to use up to 80% for the
+initial input. For 128,000 tokens that is about 102,400. It estimates size
+from characters and attachments. Tokenization varies and later tool results
+can consume the remaining space.
+
+When needed, the server replaces older attachments with markers, shortens
+older tool results, then omits older exchanges from the model input. The
+latest exchange is protected during early trimming. The usual reply reserve
+still applies. Pins and the new request stay in the input. Pin details you
+need throughout a long chat. A model may forget omitted details or give
+incorrect answers even with room to spare.
+
+Operators can set `CHAT_AUTO_COMPACT_PERCENT` from 50 to 100. At 100 only
+the usual hard-limit trimming applies. This setting does not change the
+loaded model size or make an extra summarization call.
 
 Every chat message runs on the server — your browser never talks to a model
 provider directly, and there's no per-device setup to do.

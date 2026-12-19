@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import ProjectsTab from './ProjectsTab';
 
 const theme = { bg: '', bgSecondary: '', bgTertiary: '', border: '', text: '', textSecondary: '', textMuted: '' };
@@ -47,4 +47,18 @@ it('keeps generated group text private until it is accepted and saved', async ()
   expect(api.saveGroup).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Save group'));
   expect(api.saveGroup).toHaveBeenCalledWith('g', { name: 'Fieldwork', description: 'Beacon notes' });
+});
+
+it('shows both filings and removes only the checked group', async () => {
+  const groups = [{ id: 'a', name: 'Fieldwork' }, { id: 'b', name: 'Reports' }];
+  const api = { groups: async () => groups, fileProject: vi.fn() };
+  render(<ProjectsTab theme={theme} api={api} reload={vi.fn()} projects={[
+    { id: 'p', name: 'Survey', my_role: 'reader', personal_groups: groups, member_count: 1, doc_count: 1 },
+  ]} />);
+  await screen.findByRole('button', { name: 'Edit group Fieldwork' });
+  expect(screen.getAllByText('Survey')).toHaveLength(2);
+  const toggle = screen.getAllByText('Groups (2)')[0];
+  fireEvent.click(toggle);
+  fireEvent.click(within(toggle.closest('details')).getByRole('checkbox', { name: 'Reports' }));
+  expect(api.fileProject).toHaveBeenCalledWith('p', 'b', 'remove');
 });

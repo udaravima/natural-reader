@@ -216,3 +216,21 @@ test('Talk interrupts an audible reply on a second utterance', async ({ page }) 
         return [aborted, player.paused, turns[1].text, turns[1].options.heard.messageId];
     })).toEqual([true, true, 'Wait a moment', 'reply']);
 });
+
+test('chat combines a personal group and a project without enabling library search', async ({ page }) => {
+    await start(page);
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await page.locator('select:visible').selectOption('ollama:test');
+    await page.getByRole('button', { name: 'No document' }).click();
+    await page.getByText('Select projects or groups…').click();
+    await page.getByRole('menuitemcheckbox', { name: /Group: Hill collection/ }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Harbor', exact: true }).click();
+    await page.getByText('Use selected projects (2)').click();
+    await page.locator('textarea:visible').fill('Compare the two beacons');
+    const sent = page.waitForRequest(request => request.url().endsWith('/turns'));
+    await page.getByTitle('Send (Enter)').click();
+    const { context } = (await sent).postDataJSON();
+    expect(context.project_ids).toEqual(['hill', 'harbor']);
+    expect(context.library).toBeFalsy();
+    expect(context.doc_id).toBeNull();
+});

@@ -312,3 +312,13 @@ def test_a_web_source_title_is_one_inert_line():
 def test_a_web_source_without_a_title_is_named_by_its_url():
     [page] = web_sources({1: {"url": "https://a.test/x", "read": True}})
     assert page["title"] == "https://a.test/x"
+
+
+def test_bold_filename_and_page_are_one_source():
+    text = r"In **USER\_GUIDE.md** (page 4), the answer is clear."
+    assert cited_pages(text, ["USER_GUIDE.md", "Other.md"]) == {"USER_GUIDE.md": {4}}
+    assert cited_pages(text, ["USER_GUIDE.md", "user_guide.md"]) == {}
+    assert cited_pages(f"`{text}`", ["USER_GUIDE.md"]) == {}
+    assert cited_pages("**Guide.md** (pages 2 and 5)", ["Guide.md"]) == {"Guide.md": {2, 5}}
+    # Only one document has evidence. An explicit other filename must not count as its bare page.
+    assert not sources_by_document(text, [("b", 4, "unrelated")], [("b", "Other.md")])[0]["used"]

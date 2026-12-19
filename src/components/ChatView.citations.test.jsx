@@ -145,6 +145,20 @@ describe('ChatView — project citations (C2.1)', () => {
         expect(screen.getByText(/It is set up in/).textContent).toBe('It is set up in (Guide.md, page 7).');
     });
 
+    it('resolves a bold escaped filename only for the adjacent page', () => {
+        const notes = [scope(['USER_GUIDE.md', DOC], ['Notes.txt', B])];
+        const onOpen = renderReply(reply('In **USER\\_GUIDE.md** (page 4), see also (page 6).', { docContext: { notes } }));
+        fireEvent.click(screen.getByRole('button', { name: 'Open USER_GUIDE.md at page 4' }));
+        expect(onOpen).toHaveBeenCalledWith(DOC, 4, 'USER_GUIDE.md');
+        expect(screen.queryByRole('button', { name: /at page 6/ })).toBeNull();
+    });
+
+    it('does not send an unknown bold filename to the only document read', () => {
+        const sources = { kind: 'sources', documents: [{ docId: DOC, docName: 'Guide.md', pages: [5], used: true }] };
+        renderReply(reply('**Unknown.md** (page 4)', project(sources)));
+        expect(screen.queryByTitle('Open page 4')).toBeNull();
+    });
+
     it('links each part of a joined citation to its own document', () => {
         const onOpen = renderReply(reply('Both agree (Guide.md, page 3; Notes.txt, pages 1-2 and 5).', project()));
         fireEvent.click(screen.getByRole('button', { name: 'Open Guide.md at page 3' }));

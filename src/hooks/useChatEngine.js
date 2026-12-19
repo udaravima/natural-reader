@@ -651,6 +651,7 @@ export function useChatEngine({
             // the chat's scope, null clears it (C2.1 spec §5.1).
             context: {
                 doc_id: (from.project || from.docEnabled) ? (currentDocId || null) : null,
+                ...(from.projectIds ? { project_ids: from.projectIds } : {}),
                 ...(from.library ? { library: true } : {}),
                 project_id: from.project ? from.project.id : null,
                 timezone: browserTimezone(),
@@ -846,7 +847,7 @@ export function useChatEngine({
     const followUp = useChatFollowUp({
         userId, sessionId: activeSessionId, last: messages.at(-1), busy: isStreaming,
         destination: JSON.stringify([apiHost, apiPort, selectedModel, profileId, scope.kind,
-            scope.project?.id, scope.kind === 'document' || scope.kind === 'project' ? currentDocId : null]),
+            scope.project?.id, scope.projectIds, scope.kind === 'document' || scope.kind === 'project' ? currentDocId : null]),
         send: sendMessage,
         interrupt: (session, turn) => {
             stopSpeaking();

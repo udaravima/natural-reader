@@ -6,6 +6,10 @@
 
 ---
 
+## 2026-12-19 — v2.23.0
+
+See the [release notes](docs/Release_notes/RELEASE_NOTES_v2.23.0.md) for multi-project chat, migration 042 and rollback. Personal groups select explicit projects. Continue P2.1 with repeated cross-model comparisons on fixed inputs. Physical Android checks remain open.
+
 ## 2026-12-18 — v2.22.0
 
 See the [release notes](docs/Release_notes/RELEASE_NOTES_v2.22.0.md) for migration 041 and rollback. Groups are personal. Chat searches one project at a time. Continue P2.1 in [issue #13](https://github.com/udaravima/natural-reader/issues/13). Physical Android checks remain open.

@@ -1,9 +1,11 @@
+import { groupsFor, projectGroups } from '../../lib/projectGroups';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, FileX, Folder, FolderOpen, Library } from 'lucide-react';
 
 const IDLE = { status: 'idle', projects: [] };
 
 const labelOf = (scope, openDocName) => {
+    if (scope.kind === 'projects') return `Selected projects (${scope.projectIds.length})`;
     if (scope.kind === 'library') return 'All library documents';
     if (scope.kind === 'project') return scope.project?.name ? `Project: ${scope.project.name}` : 'Project unavailable';
     if (scope.kind === 'document') return openDocName ? `This document: ${openDocName}` : 'This document';
@@ -13,6 +15,7 @@ const labelOf = (scope, openDocName) => {
 const menuItems = (menu) => [...(menu?.querySelectorAll('[role^="menuitem"]') ?? [])];
 
 const TITLES = {
+    projects: 'Search only current documents in the selected projects.',
     library: 'Search indexed uploads, shares and current files across your projects.',
     none: "The assistant won't read a document in this chat.",
     document: 'The assistant can search and read this document.',
@@ -68,14 +71,15 @@ export default function ScopeChip({
         onChange?.(next);
     };
 
-    const chooseProject = () => {
+    const chooseProject = (multiple = false) => {
         const seq = ++loadSeq.current;
         setChoose({ status: 'loading', projects: [] });
         new Promise((resolve) => resolve(loadProjects())).then(
             (list) => {
                 if (loadSeq.current !== seq) return;
                 const projects = Array.isArray(list) ? list : [];
-                setChoose({ status: projects.length ? 'ready' : 'empty', projects });
+                const selected = projects.filter(p => scope.projectIds?.includes(p.id)).map(p => p.id);
+                setChoose({ status: projects.length ? 'ready' : 'empty', projects, multiple, selected });
             },
             () => { if (loadSeq.current === seq) setChoose({ status: 'error', projects: [] }); },
         );
@@ -119,8 +123,13 @@ export default function ScopeChip({
             {p.name}
         </Item>
     );
-    const accent = ['project', 'document', 'library'].includes(scope.kind) ? 'text-blue-500' : theme.textMuted;
-    const Icon = scope.kind === 'library' ? Library : scope.kind === 'project' ? Folder : scope.kind === 'document' ? FileText : FileX;
+    const toggle = (ids) => {
+        const current = ids.every(id => choose.selected.includes(id));
+        const selected = current ? choose.selected.filter(id => !ids.includes(id)) : [...new Set([...choose.selected, ...ids])];
+        setChoose({ ...choose, selected });
+    };
+    const accent = ['projects', 'project', 'document', 'library'].includes(scope.kind) ? 'text-blue-500' : theme.textMuted;
+    const Icon = scope.kind === 'library' ? Library : ['project', 'projects'].includes(scope.kind) ? Folder : scope.kind === 'document' ? FileText : FileX;
     const oldVersion = openDocVersion != null ? ` · v${openDocVersion} (old version)` : '';
 
     return (
@@ -157,10 +166,27 @@ export default function ScopeChip({
                         )}
                         {openDocProjects.map(projectItem)}
                         {loadProjects && (
-                            <Item theme={theme} icon={<FolderOpen size={12} />} onSelect={chooseProject}>Choose a project…</Item>
+                            <Item theme={theme} icon={<FolderOpen size={12} />} onSelect={() => chooseProject()}>Choose a project…</Item>
                         )}
                         {choose.status === 'ready' && <div role="separator" className={`my-1 border-t ${theme.border}`} />}
-                        {choose.status === 'ready' && choose.projects.map(projectItem)}
+                        {allowLibrary && loadProjects && (
+                            <Item theme={theme} icon={<FolderOpen size={12} />} onSelect={() => chooseProject(true)}>
+                                Select projects or groups…
+                            </Item>
+                        )}
+                        {choose.status === 'ready' && (!choose.multiple ? choose.projects.map(projectItem) : <>
+                            {projectGroups(choose.projects).map(group => {
+                                const ids = choose.projects.filter(p => groupsFor(p).some(g => g.id === group.id)).map(p => p.id);
+                                return <Item key={group.id} theme={theme} checkbox current={ids.every(id => choose.selected.includes(id))}
+                                    onSelect={() => toggle(ids)}>Group: {group.name} ({ids.length})</Item>;
+                            })}
+                            <div role="separator" className={`my-1 border-t ${theme.border}`} />
+                            {choose.projects.map(p => <Item key={p.id} theme={theme} checkbox current={choose.selected.includes(p.id)}
+                                onSelect={() => toggle([p.id])}>{p.name}</Item>)}
+                            {choose.selected.length > 0 && <Item theme={theme} onSelect={() => pick({
+                                kind: 'projects', projectIds: choose.selected,
+                            })}>Use selected projects ({choose.selected.length})</Item>}
+                        </>)}
                     </div>
                     {choose.status === 'loading' && <Status theme={theme}>Loading projects…</Status>}
                     {choose.status === 'empty' && <Status theme={theme}>You're not in any project yet.</Status>}
@@ -172,13 +198,13 @@ export default function ScopeChip({
 }
 
 // `radio`: one of the scopes (aria-checked says which is current); else an action.
-function Item({ theme, radio = false, current = false, icon = null, onSelect, children }) {
+function Item({ theme, radio = false, checkbox = false, current = false, icon = null, onSelect, children }) {
     return (
         <button
             type="button"
-            role={radio ? 'menuitemradio' : 'menuitem'}
+            role={checkbox ? 'menuitemcheckbox' : radio ? 'menuitemradio' : 'menuitem'}
             tabIndex={-1}
-            aria-checked={radio ? current : undefined}
+            aria-checked={checkbox || radio ? current : undefined}
             onClick={onSelect}
             className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11px] outline-none hover:bg-blue-500/10 focus:bg-blue-500/15 focus:ring-1 focus:ring-inset focus:ring-blue-500 ${theme.text} ${current ? 'font-bold' : ''}`}
         >

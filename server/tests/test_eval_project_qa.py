@@ -1019,3 +1019,16 @@ def test_the_chip_total_counts_the_documents_that_were_only_searched():
     both = pq.format_report([[used, searched, nothing]], model="m", variant="9")
     assert "source chips: documents 2/3 (1 searched only), pages 2/3" in both
     assert all(r.passed for r in (used, searched, nothing))                   # recorded, never scored
+
+
+def test_named_source_report_distinguishes_missing_searched_and_wrongly_cited():
+    case = next(c for c in pq.CASES if c.name == "user-guide-pins")
+    chip = {"docName": "USER_GUIDE.md", "docId": "guide", "pages": [3], "used": False}
+    absent = _score(case, "Pins go with each message.", chips=[])
+    searched = _score(case, "Pins go with each message.", chips=[chip])
+    wrong = _score(case, "Pins go with each message (README.md, page 1).", chips=[chip])
+    assert "chip doc missing (USER_GUIDE.md)" in pq._detail(absent)
+    assert "chip doc ok (searched only)" in pq._detail(searched)
+    assert "not cited (USER_GUIDE.md)" in pq._detail(searched)
+    assert "cited the wrong document (README.md)" in pq._detail(wrong)
+    assert not any(r.passed for r in (absent, searched, wrong))

@@ -132,6 +132,8 @@ def _line(d: ScopeDoc, outline: Outline | None, step: _Step) -> str:
 def _body(scope: ProjectScope, outlines: dict[str, Outline], step: _Step) -> list[str]:
     lines = [_line(d, outlines.get(d.doc.doc_id) if d.doc.state == INDEXED else None, step)
              for d in scope.docs]
+    if not lines and scope.selected:
+        return ["The selected projects have no documents yet."]
     if not lines and scope.project_id is None:
         return ["The library has no documents yet."]
     return lines or ["The project has no documents yet."]

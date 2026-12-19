@@ -39,6 +39,7 @@ class ProjectScope:
     project_id: str | None  # None for a library-wide turn, never a synthetic project id
     name: str             # the project's own name, as stored (make it inert before showing it)
     docs: tuple[ScopeDoc, ...]
+    selected: bool = False
 
     @property
     def searchable(self) -> tuple[ScopeDoc, ...]:
@@ -128,3 +129,24 @@ async def _build_scope(conn, project_id, scope_name, listed, content, open_doc_i
             conn, ReadableDoc(d["doc_id"], d["name"], state, page_count, profile, model), embedder)
         docs.append(ScopeDoc(ref, doc, name, d["doc_id"] == open_doc_id, d.get("description") or ""))
     return ProjectScope(project_id, scope_name, tuple(docs))
+
+
+async def load_selected_scope(conn, user_id: str, project_ids: tuple[str, ...]) -> ProjectScope:
+    """Check every membership and read current files in the same snapshot, including empty projects."""
+    cur = await conn.execute(
+        "SELECT m.project_id, d.doc_id, d.state, d.page_count, d.embedding_profile, d.embedding_model, v.file_name "
+        "FROM project_members m LEFT JOIN project_documents v ON v.project_id=m.project_id "  # CURRENT
+        "AND v.is_current AND v.verified LEFT JOIN documents d ON d.doc_id=v.doc_id "
+        "WHERE m.user_id=%s AND m.project_id=ANY(%s::uuid[]) ORDER BY lower(v.file_name), m.project_id, v.project_doc_id",
+        (user_id, list(project_ids)))
+    rows = await cur.fetchall()
+    if not project_ids or {str(r[0]) for r in rows} != set(project_ids):
+        raise LookupError("project not visible")
+    content = {}
+    listed = []
+    for _, doc_id, state, count, profile, model, name in rows:
+        if doc_id and doc_id not in content:
+            content[doc_id] = (doc_id, state, count, profile, model)
+            listed.append({"doc_id": doc_id, "name": name})
+    scope = await _build_scope(conn, None, "Selected projects", listed, content, None)
+    return ProjectScope(None, scope.name, scope.docs, selected=True)

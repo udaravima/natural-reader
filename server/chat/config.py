@@ -49,6 +49,7 @@ class ChatConfig:
     attachment_token_estimate: int = 1500  # tokens counted per image/audio when trimming (a guess)
     max_request_mb: int = 25               # turn request body cap, in MB
     history_tool_turns: int = 2            # recent tool-bearing turns replayed verbatim (hot tier, KV-cache friendly)
+    auto_compact_percent: int = 80        # soft input target on large windows, 100 disables early trimming
     history_hot_chars: int = 8000          # max characters of hot tool output persisted per turn
 
 
@@ -93,6 +94,7 @@ def load_chat_config(env: Mapping[str, str]) -> ChatConfig:
         project_map_chars=num("CHAT_PROJECT_MAP_CHARS", d.project_map_chars, int, 500, 100_000),
         extract_max_pages=num("CHAT_EXTRACT_MAX_PAGES", d.extract_max_pages, int, 1, 200),
         extract_output_chars=num("CHAT_EXTRACT_OUTPUT_CHARS", d.extract_output_chars, int, 500, 50_000),
+        auto_compact_percent=num("CHAT_AUTO_COMPACT_PERCENT", d.auto_compact_percent, int, 50, 100),
         reply_reserve_tokens=num("CHAT_REPLY_RESERVE_TOKENS", d.reply_reserve_tokens, int, 0, 1_000_000),
         attachment_token_estimate=num("CHAT_ATTACHMENT_TOKEN_ESTIMATE", d.attachment_token_estimate,
                                       int, 0, 100_000),
