@@ -908,3 +908,59 @@ async def test_fix_block_is_dropped_when_the_exposed_reply_has_no_model_recorded
                StoredMessage("a1", "assistant", "ok", [], None)]
     built = await build_context(_turn(history=history, model="ollama:a", diagram_fix=_FIX), ChatConfig())
     assert "failed_diagram" not in _all_text(built)
+
+
+@pytest.mark.parametrize("spoken", [False, True])
+async def test_large_window_compacts_before_full_without_rewriting_history(search, spoken):
+    history = [StoredMessage("u", "user", "old" * 140000, []),
+               StoredMessage("a", "assistant", "old answer", []),
+               StoredMessage("q", "user", "recent question", []),
+               StoredMessage("r", "assistant", "recent answer (page 8)", [])]
+    turn = _turn(history=history, window=128000, spoken=spoken, text="Which source?", pins=[{"text": "Keep the date"}])
+    built = await build_context(turn, ChatConfig())
+    assert "old answer" not in _all_text(built)
+    assert "Keep the date" in built.messages[0].content
+    assert "recent answer (page 8)" in _all_text(built)
+    assert built.messages[-1].content.endswith("Which source?")
+    assert {"kind": "trimmed", "messages": 2, "attachments": 0} in built.notes
+    assert len(history[0].content) == 420000
+    disabled = load_chat_config({"CHAT_AUTO_COMPACT_PERCENT": "100"})
+    assert "old answer" in _all_text(await build_context(turn, disabled))
+
+
+def test_soft_threshold_preserves_recent_turn_and_respects_hard_limit():
+    history = [StoredMessage("u", "user", "x" * 420000, []), StoredMessage("a", "assistant", "answer", [])]
+    for window in (128000, None):
+        assert ctx_mod._fit_history(history, 0, 0, window, ChatConfig())[1:] == (0, 0)
+    assert ctx_mod._fit_history(history, 110000, 0, 128000, ChatConfig())[1:] == (2, 0)
+    assert load_chat_config({"CHAT_AUTO_COMPACT_PERCENT": "0"}) == ChatConfig()
+
+
+def test_soft_threshold_demotes_old_tool_payload_before_dropping_conversation():
+    exchange = [{"calls": [{"name": "read_document_pages", "arguments": {},
+                            "hot_result": "x" * 7000, "cold_digest": "page 3"}]}]
+    history = [StoredMessage("u1", "user", "x" * 405000, []),
+               StoredMessage("a1", "assistant", "answer", [], tool_exchanges=exchange),
+               StoredMessage("u2", "user", "last question", []),
+               StoredMessage("a2", "assistant", "recent answer", [])]
+    items, messages, attachments = ctx_mod._fit_history(history, 0, 0, 128000, ChatConfig())
+    assert (messages, attachments) == (0, 0)
+    assert items[1].tool_tier == "cold"
+    assert len(history[1].tool_exchanges[0]["calls"][0]["hot_result"]) == 7000
+
+
+@pytest.mark.parametrize("window,percent,chars,expected", [
+    (128000, 80, 409600, 0),  # at the target
+    (128000, 80, 409601, 2),  # one character over
+    (128000, 90, 409601, 0),
+    (32767, 80, 110000, 0),   # compact only near the hard limit on smaller windows
+    (32768, 80, 110000, 2),
+])
+def test_compaction_boundary(window, percent, chars, expected):
+    history = [StoredMessage("u1", "user", "x" * (chars - 2), []),
+               StoredMessage("a1", "assistant", "a", []),
+               StoredMessage("u2", "user", "q", [])]
+    cfg = load_chat_config({"CHAT_AUTO_COMPACT_PERCENT": str(percent)})
+    items, dropped, _ = ctx_mod._fit_history(history, 0, 0, window, cfg)
+    assert dropped == expected
+    assert items[0].stored.role == "user"

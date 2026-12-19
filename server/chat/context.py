@@ -355,39 +355,52 @@ def _fit_history(history: list[StoredMessage], fixed_chars: int, fixed_attachmen
         return items, 0, 0
     budget = window - cfg.reply_reserve_tokens
 
-    def tokens() -> int:
-        # A kept text file costs its characters (stored `size` is bytes: a safe over-estimate); images and audio
-        # cost a flat estimate.
-        chars = fixed_chars + sum(
-            len(_REPLY_HELD if i.reply_held else i.stored.content)
-            + _exchange_chars(i.stored.tool_exchanges, i.tool_tier)
-            + sum(len(_marker(a)) + 2 for a in i.dropped)
-            + sum(len(_HELD_MARKER.format(name=_held_name(a))) + 2 for a in i.held)
-            + sum(int(a.get("size") or 0) for a in i.keep if a.get("kind") == "text")
-            for i in items
-        )
-        attachments = fixed_attachments + sum(1 for i in items for a in i.keep if a.get("kind") != "text")
-        return math.ceil(chars / 4) + attachments * cfg.attachment_token_estimate
+    def cost(i: _Item) -> int:
+        # Character equivalents, so rounding to whole tokens happens only once.
+        return (len(_REPLY_HELD if i.reply_held else i.stored.content)
+                + _exchange_chars(i.stored.tool_exchanges, i.tool_tier)
+                + sum(len(_marker(a)) + 2 for a in i.dropped)
+                + sum(len(_HELD_MARKER.format(name=_held_name(a))) + 2 for a in i.held)
+                + sum(int(a.get("size") or 0) if a.get("kind") == "text"
+                      else 4 * cfg.attachment_token_estimate for a in i.keep))
 
-    dropped_attachments = 0
-    for item in items:
-        while item.keep and tokens() > budget:
-            item.dropped.append(item.keep.pop(0))
-            dropped_attachments += 1
-    for item in items:
-        if tokens() <= budget:
-            break
-        if item.tool_tier == "hot":
-            item.tool_tier = "cold"
-    for item in items:
-        if tokens() <= budget:
-            break
-        if item.tool_tier == "cold":
-            item.tool_tier = "none"
-    dropped_messages = 0
-    while items and tokens() > budget:
-        items.pop(0)
-        dropped_messages += 1
+    fixed = fixed_chars + fixed_attachments * 4 * cfg.attachment_token_estimate
+
+    remaining = fixed + sum(map(cost, items))
+    dropped_messages = dropped_attachments = 0
+
+    def compact(limit: int, end: int) -> None:
+        """Shrink the eligible prefix. Track changes without rescanning the whole chat per drop."""
+        nonlocal remaining, dropped_messages, dropped_attachments
+        for item in items[dropped_messages:end]:
+            if remaining <= limit:
+                return
+            while item.keep and remaining > limit:
+                before = cost(item)
+                item.dropped.append(item.keep.pop(0))
+                dropped_attachments += 1
+                remaining += cost(item) - before
+        for old, new in (("hot", "cold"), ("cold", "none")):
+            for item in items[dropped_messages:end]:
+                if remaining <= limit:
+                    return
+                if item.tool_tier == old:
+                    before = cost(item)
+                    item.tool_tier = new
+                    remaining += cost(item) - before
+        while dropped_messages < end and remaining > limit:
+            remaining -= cost(items[dropped_messages])
+            dropped_messages += 1
+
+    # Leave room for later tool rounds. Protect the latest question and its
+    # evidence from early trimming, but always enforce the usual hard limit.
+    target = window * cfg.auto_compact_percent // 100
+    if window >= 32768 and target < budget and remaining > target * 4:
+        last = next((i for i in reversed(range(len(items))) if items[i].stored.role == "user"), 0)
+        compact(target * 4, last)
+    if remaining > budget * 4:
+        compact(budget * 4, len(items))
+    items = items[dropped_messages:]
     # The budget pass can stop mid-turn (an odd number of drops from
     # alternating user/assistant history), leaving an assistant reply at the
     # head with no question before it — broken input, and some providers

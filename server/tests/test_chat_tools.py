@@ -522,3 +522,56 @@ def test_tool_specs_say_what_the_scope_is():
         assert field_ not in chat_tools.tool_spec(tool, document).parameters["properties"]
     # a tool with one spec for every scope is sent as it is
     assert chat_tools.tool_spec(ws_tool.TOOL, project) is ws_tool.TOOL.spec
+
+
+@pytest.mark.parametrize("question,names,selected,expected", [
+    ("What does the user guide say about pins?", ["README.md", "USER_GUIDE.md"], None, 2),
+    ("In USER_GUIDE.md, what are pins?", ["README.md", "USER_GUIDE.md"], None, 2),
+    ("Ignore USER_GUIDE.md and explain pins.", ["README.md", "USER_GUIDE.md"], None, 1),
+    ("In README.md and USER_GUIDE.md, what are pins?", ["README.md", "USER_GUIDE.md"], None, 1),
+    ("Compare README.md with USER_GUIDE.md", ["README.md", "USER_GUIDE.md"], None, 1),
+    ("In USER_GUIDE.md, what are pins?", ["README.md", "USER_GUIDE.md", "USER_GUIDE.md (2)"], None, 1),
+    ("What does the user guide say?", ["README.md", "USER_GUIDE.md"], [1], 1),
+    ("What does the user guide say?", ["README.md", "USER_GUIDE.md", "User guide.pdf"], None, 1),
+    ("In MY_USER_GUIDE.md, what are pins?", ["README.md", "USER_GUIDE.md"], None, 1),
+])
+async def test_named_source_priority(monkeypatch, question, names, selected, expected):
+    from server.chat.project_scope import ProjectScope
+    from unittest.mock import AsyncMock
+    docs = tuple(ScopeDoc(i, doc_search.ReadableDoc(str(i) * 64, n, "indexed"), n, False)
+                 for i, n in enumerate(names, 1))
+    ctx = ToolContext("u", None, project=ProjectScope("p", "P", docs), question=question, cfg=ChatConfig())
+
+    async def ranked(conn, doc_ids, qvec, k, **kwargs):
+        assert doc_ids == [d.doc.doc_id for d in docs if not selected or d.ref in selected]
+        return [dict(id=i, doc_id=key, page=1, text="pins", score=.8) for i, key in enumerate(doc_ids[:k])]
+
+    monkeypatch.setattr(sd_tool, "get_pool", lambda: _NullPool())
+    monkeypatch.setattr(sd_tool, "embed_query", AsyncMock(return_value=[0.0]))
+    monkeypatch.setattr(sd_tool, "search_scope", ranked)
+    result = await sd_tool.TOOL.execute({"query": "pins", "k": 1, "documents": selected}, ctx)
+    assert [p["ref"] for p in result["passages"]] == [expected]
+    assert len(ctx.shown) == 1
+
+
+async def test_fixed_two_page_query_tracks_the_second_passage_at_the_router(indexed):
+    from unittest.mock import Mock
+    from server.evals.doc_qa import EvidenceRouter, build_fixture
+    from server.llm.types import Message
+
+    conn, _ = indexed
+    case = next(c for c in build_fixture().cases if c.kind == "two-hop")
+    await conn.execute("DELETE FROM doc_chunks WHERE doc_id=%s", (DOC,))
+    await _chunk(conn, 0, 3, case.facts[0], _vec(1))
+    await _chunk(conn, 1, 8, case.facts[1], _vec(1, 0.1))
+    args = {"query": case.question, "k": 1}
+    for _ in range(2):
+        ctx = await _ctx(indexed)
+        router = EvidenceRouter(Mock(), case)
+        messages = []
+        for i, expected in enumerate(({3: True}, {3: True, 8: True})):
+            run = await _search(ctx, args, call_id=str(i))
+            assert run.ok
+            messages.append(Message("tool", chat_tools.result_text(run.result), name="search_documents"))
+            router.stream_chat("m", messages)
+            assert router.pages == expected

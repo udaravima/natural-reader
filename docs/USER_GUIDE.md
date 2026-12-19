@@ -1136,6 +1136,25 @@ of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 
 ## Chat: models and streaming
 
+### How long chats fit the model
+
+Chat and Talk keep the saved conversation intact. When the model has a known
+window of at least 32,768 tokens, the server aims to use up to 80% for the
+initial input. For 128,000 tokens that is about 102,400. It estimates size
+from characters and attachments. Tokenization varies and later tool results
+can consume the remaining space.
+
+When needed, the server replaces older attachments with markers, shortens
+older tool results, then omits older exchanges from the model input. The
+latest exchange is protected during early trimming. The usual reply reserve
+still applies. Pins and the new request stay in the input. Pin details you
+need throughout a long chat. A model may forget omitted details or give
+incorrect answers even with room to spare.
+
+Operators can set `CHAT_AUTO_COMPACT_PERCENT` from 50 to 100. At 100 only
+the usual hard-limit trimming applies. This setting does not change the
+loaded model size or make an extra summarization call.
+
 Every chat message runs on the server — your browser never talks to a model
 provider directly, and there's no per-device setup to do.
 

@@ -100,7 +100,48 @@ def _page_numbers(spec: str) -> set[int]:
     return pages
 
 
+def _bold_pages(answer: str, names: list[str]) -> tuple[dict[str, set[int]], set[int]]:
+    """Resolve Markdown escapes and exclude page labels attached to filenames from the bare fallback."""
+    if not ("**" in answer or "__" in answer) or "(" not in answer:
+        return {}, {p for spec in _BARE_CITATION.findall(answer) for p in _page_numbers(spec)}
+    from markdown_it import MarkdownIt
+
+    canonical = {}
+    for name in names:
+        key = name.strip().lower()
+        canonical[key] = name if key not in canonical else None
+    found: dict[str, set[int]] = {}
+    bare = set()
+    for block in MarkdownIt().parse(answer):
+        children = block.children or []
+        in_link = False
+        for i, token in enumerate(children):
+            if token.type in ("link_open", "link_close"):
+                in_link = token.type == "link_open"
+            if token.type != "text" or in_link:
+                continue
+            text = token.content
+            if i >= 3 and [t.type for t in children[i-3:i]] == ["strong_open", "text", "strong_close"]:
+                label = children[i-2].content.strip().lower()
+                page = _BARE_CITATION.match(text.lstrip())
+                if page and (label in canonical or re.search(r"\.[\w-]+(?: \(\d+\))?$", label)):
+                    name = canonical.get(label)
+                    pages = _page_numbers(page[1])
+                    if name and pages:
+                        found.setdefault(name, set()).update(pages)
+                    text = text.lstrip()[page.end():]
+            for spec in _BARE_CITATION.findall(text):
+                bare.update(_page_numbers(spec))
+    return found, bare
+
+
 def cited_pages(answer: str, names: list[str]) -> dict[str, set[int]]:
+    """Named citations including a bold Markdown filename followed by a page label."""
+    found, _ = _bold_pages(answer, names)
+    return _named_pages(answer, names, found)
+
+
+def _named_pages(answer: str, names: list[str], found: dict[str, set[int]]) -> dict[str, set[int]]:
     """The pages the answer cites as `(Name, page N)`, by document, for any of `names` (their canonical
     spelling is the key; the match ignores case). A name may hold commas and parentheses, and one that is the
     front of another ("Guide.md", "Guide.md (2)") never claims the longer one's citation, because the longest
@@ -117,7 +158,6 @@ def cited_pages(answer: str, names: list[str]) -> dict[str, set[int]]:
     alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
     part = re.compile(rf"(?<=[(;])\s*({alternatives})\s*,\s*{_PAGE_LABEL}({_PAGE_LIST})(?=\s*[;)])", re.IGNORECASE)
     canonical = {n.lower(): n for n in names}
-    found: dict[str, set[int]] = {}
     for name, spec in part.findall(answer):
         pages = _page_numbers(spec)
         if pages and name.lower() in canonical:
@@ -143,8 +183,10 @@ def sources_by_document(answer: str, evidence: list[tuple[str, int | None, str]]
     present = [(doc_id, name) for doc_id, name in docs if doc_id in given]
     if not present:
         return []
-    cited = cited_pages(answer, [name for _, name in present])
-    bare = {p for spec in _BARE_CITATION.findall(answer) for p in _page_numbers(spec)} if len(present) == 1 else set()
+    bold, bare = _bold_pages(answer, [name for _, name in docs])
+    cited = _named_pages(answer, [name for _, name in present], bold)
+    if len(present) != 1:
+        bare = set()
     distinctive = _distinctive(answer, (runs for doc_id, _ in present for runs in given[doc_id].values()))
     sources = []
     for doc_id, name in present:
