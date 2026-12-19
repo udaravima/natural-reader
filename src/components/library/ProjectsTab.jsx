@@ -1,3 +1,4 @@
+import { groupsFor } from '../../lib/projectGroups';
 import DescriptionDraft from '../DescriptionDraft';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, ArrowDown, Folder, Search } from 'lucide-react';
@@ -40,8 +41,10 @@ export default function ProjectsTab({ theme, projects, onOpenProject, api, reloa
   const matches = item => [item.name, item.description].some(text => text?.toLowerCase().includes(needle));
   const byGroup = new Map([...groups, { id: '', name: 'Ungrouped' }].map(g => [g.id, { ...g, items: [] }]));
   for (const project of projects) {
-    const section = byGroup.get(project.personal_group?.id) || byGroup.get('');
-    if (!needle || matches(project) || matches(section)) section.items.push(project);
+    const sections = groupsFor(project).map(g => byGroup.get(g.id)).filter(Boolean);
+    for (const section of sections.length ? sections : [byGroup.get('')]) {
+      if (!needle || matches(project) || matches(section)) section.items.push(project);
+    }
   }
   const sections = [...byGroup.values()].filter(g => g.items.length || (g.id && (!needle || matches(g))));
   const field = `w-full rounded-lg border p-2 ${theme.bg} ${theme.border} ${theme.text}`;
@@ -96,12 +99,17 @@ export default function ProjectsTab({ theme, projects, onOpenProject, api, reloa
               {plural(p.member_count, 'member')} · {plural(p.doc_count, 'document')}
             </span>
           </button>
-          {groups.length > 0 && p.my_role && <select aria-label={`Group for ${p.name}`} value={g.id} disabled={busy || !!edit}
-            className={`mx-3 mb-3 min-h-10 min-w-0 rounded-lg px-2 text-sm ${theme.bg} ${theme.text}`}
-            onChange={e => { const id = e.target.value; change(() => api.fileProject(p.id, id)); }}>
-            <option value="">Ungrouped</option>
-            {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
-          </select>}
+          {groups.length > 0 && p.my_role && <details className="mx-3 mb-3 text-sm">
+            <summary className="cursor-pointer py-2">Groups ({groupsFor(p).length})</summary>
+            {groups.map(group => <label key={group.id} className="flex items-center gap-2 min-h-10 wrap-anywhere">
+              <input type="checkbox" disabled={busy || !!edit} checked={groupsFor(p).some(item => item.id === group.id)}
+                onChange={event => {
+                  const action = event.target.checked ? 'add' : 'remove';
+                  change(() => api.fileProject(p.id, group.id, action));
+                }} />
+              {group.name}
+            </label>)}
+          </details>}
           </div>
           ))}
         </div>;

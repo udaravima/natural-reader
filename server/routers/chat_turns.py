@@ -104,6 +104,7 @@ class ContextIn(BaseModel):
     # left out, the chat keeps the scope it has.
     project_id: UUID | None = None
     # Explicit on every turn. Never widen a stored session's scope implicitly.
+    project_ids: list[UUID] | None = Field(default=None, min_length=1)
     library: bool = Field(default=False, strict=True)
     timezone: str | None = Field(default=None, max_length=64)
     web: WebIn | None = None
@@ -115,7 +116,7 @@ class ContextIn(BaseModel):
 
     def requested_scope(self) -> Any:
         """The scope this turn asks for: a project id, None, or store.KEEP."""
-        if self.library:
+        if self.library or self.project_ids:
             return None  # clear a previously stored project
         if "project_id" not in self.model_fields_set:
             return store.KEEP
@@ -446,6 +447,11 @@ async def post_turn(session_id: SessionId, request: Request,
     except ValidationError as e:
         raise refusal(422, "invalid_request", "The request is malformed.",
                       errors=e.errors(include_url=False, include_input=False, include_context=False))
+    selected = tuple(dict.fromkeys(body.context.project_ids or ()))
+    if selected:
+        check_capability(principal, "reader")
+        if body.context.library or body.context.project_id or body.context.doc_id:
+            raise refusal(422, "invalid_request", "Choose one document scope.")
     if body.context.library:
         check_capability(principal, "reader")
         if body.context.project_id is not None:
@@ -491,6 +497,13 @@ async def post_turn(session_id: SessionId, request: Request,
     if state is not None:
         raise refusal(429, "budget_exhausted", "Daily inference budget exhausted.", **state)
     # The project scope, checked before anything is written (spec §5.1, §5.10).
+    if selected:
+        async with get_pool().connection() as conn:
+            row = await (await conn.execute(
+                "SELECT count(*) FROM project_members WHERE user_id=%s AND project_id=ANY(%s)",
+                (principal.user_id, list(selected)))).fetchone()
+            if row[0] != len(selected):
+                raise refusal(404, "not_found", "A selected project is unavailable. Choose projects again.")
     requested = body.context.requested_scope()
     project_id = requested if requested is not store.KEEP else (
         await store.session_scope(session_id, principal.user_id) if info is not None else None)
@@ -517,7 +530,7 @@ async def post_turn(session_id: SessionId, request: Request,
         real_values=any(a.real_values for a in attachments),
         settings=settings,
         doc_id=body.context.doc_id, timezone=body.context.timezone, project_id=project_id,
-        library=body.context.library,
+        library=body.context.library, project_ids=tuple(map(str, selected)),
         interactive=body.background,
         web_query=body.context.web.query if body.context.web else None, spoken=body.context.spoken,
         diagram_fix=(body.context.diagram_fix.source, body.context.diagram_fix.error)

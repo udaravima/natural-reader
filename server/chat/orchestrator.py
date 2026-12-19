@@ -46,7 +46,7 @@ from .evidence import EvidencePool
 from .privacy import PrivacyEnvelope
 from .pending_web import INTERIM_RULE, PendingWeb
 from .project_map import ProjectMap, build_doc_outline_map, build_map
-from .project_scope import ProjectScope, load_library_scope, load_project_scope
+from .project_scope import ProjectScope, load_library_scope, load_project_scope, load_selected_scope
 from .prompt import OUTLINE, document_tools_offered
 from .strategies import pages_per_call_for
 from .reader import BatchCall, ReaderConfig, get_reader_config, resolve_model
@@ -143,6 +143,7 @@ class TurnRequest:
     # The profile the person picked for this turn (chat/profile_text.py); None: the chat's own, else the default.
     profile_id: str | None = None
     library: bool = False
+    project_ids: tuple[str, ...] = ()
     interactive: bool = False
 
 
@@ -824,7 +825,7 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
     """The turn's model, scope, map, web mode and tools, read and decided once. `history` is the chat's stored
     messages (a file sent with its real values in it changes the web mode); `web_query` an approved search, cleaned."""
     caps = await _capabilities(router, req.model_id)
-    project = await _project_scope(req) if req.project_id or req.library else None
+    project = await _project_scope(req) if req.project_id or req.library or req.project_ids else None
     doc = None if project is not None else await _open_doc(req)
     # One context size per self-hosted Ollama model, for every call of the turn and for the trimming window:
     # Ollama loads a model at 4,096 tokens unless the request names a size (services/model_settings.py).
@@ -1175,6 +1176,8 @@ async def _project_scope(req: TurnRequest) -> ProjectScope:
     """The project's documents. Not caught: a project turn without them would
     answer as if the project were empty."""
     async with get_pool().connection() as conn:
+        if req.project_ids:
+            return await load_selected_scope(conn, req.user_id, req.project_ids)
         if req.library:
             return await load_library_scope(conn, req.user_id, open_doc_id=req.doc_id)
         return await load_project_scope(conn, req.user_id, req.project_id, open_doc_id=req.doc_id)

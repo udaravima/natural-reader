@@ -619,3 +619,40 @@ async def test_library_turn_requires_reader_and_unambiguous_scope(db_conn, app):
     response = await _post(app, reader, body=body)
     assert response.status_code == 200
     assert 'notes.md' in app[1].calls[0]["messages"][0].content
+
+
+async def test_selected_projects_check_every_membership_and_deduplicate(db_conn):
+    from server.chat.project_scope import load_selected_scope
+    owner, first = await _two_doc_project(db_conn)
+    second = await seed.make_project(db_conn, owner.user_id, "Notes")
+    await seed.place_doc(db_conn, second, B, owner.user_id, file_name="Copy.md")
+    await _doc(db_conn, C, owner, "Alpha.md")
+    await seed.place_doc(db_conn, second, C, owner.user_id, file_name="Alpha.md")
+    await _doc(db_conn, D, owner, "Outside.md")
+    reader = await member(db_conn, "reader")
+    for pid in (first, second):
+        await seed.add_member(db_conn, pid, reader.user_id, role="reader")
+    ids = (first, second)
+    scope = await load_selected_scope(db_conn, reader.user_id, ids)
+    assert {d.doc.doc_id for d in scope.docs} == {A2, B, C}
+    assert len({d.name for d in scope.docs}) == len(scope.docs) == 3
+    await db_conn.execute("DELETE FROM project_members WHERE user_id=%s AND project_id=%s", (reader.user_id, second))
+    with pytest.raises(LookupError):
+        await load_selected_scope(db_conn, reader.user_id, ids)
+
+
+async def test_selection_turn_excludes_unselected_files_and_refuses_invalid_scope(db_conn, app):
+    reader = await member(db_conn, "reader", caps=("chat", "reader"))
+    first, second, outside = [await seed.make_project(db_conn, reader.user_id, name)
+                              for name in ("First", "Second", "Outside")]
+    for pid, doc, name in [(first, A1, "North.md"), (second, B, "South.md"), (outside, C, "Other.md")]:
+        await _doc(db_conn, doc, reader, name)
+        await seed.place_doc(db_conn, pid, doc, reader.user_id, file_name=name)
+    body = {"message": {"content": "Find notes"}, "model": "ollama:m"}
+    for ids, status in [([], 422), ([first, "11111111-1111-1111-1111-111111111111"], 404)]:
+        assert (await _post(app, reader, body={**body, "context": {"project_ids": ids}})).status_code == status
+    assert (await _post(app, reader, body={**body, "context": {"project_ids": [first], "library": True}})).status_code == 422
+    response = await _post(app, reader, body={**body, "context": {"project_ids": [first, second, first]}})
+    assert response.status_code == 200
+    prompt = app[1].calls[0]["messages"][0].content
+    assert "North.md" in prompt and "South.md" in prompt and "Other.md" not in prompt

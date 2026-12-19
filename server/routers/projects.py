@@ -135,11 +135,14 @@ async def list_projects(principal: deps.Principal = Depends(_reader),
             for r in await cur.fetchall()]
     rows = await conn.execute(
         "SELECT f.project_id,g.id,g.name,g.position FROM personal_project_filing f "
-        "JOIN personal_project_groups g ON g.id=f.group_id WHERE f.user_id=%s", (principal.user_id,))
-    filing = {str(pid): dict(id=str(gid), name=name, position=pos) for pid, gid, name, pos in await rows.fetchall()}
+        "JOIN personal_project_groups g ON g.id=f.group_id WHERE f.user_id=%s ORDER BY g.position", (principal.user_id,))
+    filing = {}
+    for pid, gid, name, pos in await rows.fetchall():
+        filing.setdefault(str(pid), []).append(dict(id=str(gid), name=name, position=pos))
     for project in projects:
         if project["id"] in filing:
-            project["personal_group"] = filing[project["id"]]
+            project["personal_groups"] = filing[project["id"]]
+            project["personal_group"] = project["personal_groups"][0]
     return projects
 
 

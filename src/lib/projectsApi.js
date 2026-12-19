@@ -80,7 +80,7 @@ export function projectsApi(host, port) {
     saveGroup: (id, body) => call('/v1/projects/groups' + (id ? '/' + enc(id) : ''), { method: id ? 'PUT' : 'POST', body }),
     deleteGroup: id => call('/v1/projects/groups/' + enc(id), { method: 'DELETE' }),
     moveGroup: (id, direction) => call('/v1/projects/groups/' + enc(id) + '/move/' + direction, { method: 'POST' }),
-    fileProject: (id, group) => call(project(id) + '/group', { method: 'PUT', body: { group_id: group || null } }),
+    fileProject: (id, group, action = 'replace') => call(project(id) + '/group', { method: 'PUT', body: { group_id: group || null, action } }),
     projectDraft: id => call(project(id) + '/description-draft', { method: 'POST' }),
     groupDraft: id => call('/v1/projects/groups/' + enc(id) + '/description-draft', { method: 'POST' }),
     get: (id) => call(project(id)),
