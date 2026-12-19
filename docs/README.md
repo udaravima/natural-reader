@@ -1,8 +1,8 @@
 # Natural Reader documentation
 
-**Published version** [v2.22.0](https://github.com/udaravima/natural-reader/releases/tag/v2.22.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.22.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.23.0](https://github.com/udaravima/natural-reader/releases/tag/v2.23.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.23.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
 
-See the [v2.22.0 release notes](Release_notes/RELEASE_NOTES_v2.22.0.md) for personal groups, description drafts and upgrade steps.
+See the [v2.23.0 release notes](Release_notes/RELEASE_NOTES_v2.23.0.md) for multi-project chat, long conversations and upgrade steps.
 
 ## Start with your task
 
