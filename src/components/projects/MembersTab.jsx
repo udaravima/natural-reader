@@ -51,9 +51,14 @@ export default function MembersTab({ theme, api, project, currentUserId, showToa
   };
 
   const editable = (m) => m.user_id !== currentUserId && (m.role === 'owner' ? can.manage_owners : can.manage_members);
-  const changeRole = (m, role) => run(m.user_id, () => api.putMember(project.id, m.user_id, role), `${m.name} is now ${roleLabel(role)}.`);
-  const remove = (m) => run(m.user_id, () => api.removeMember(project.id, m.user_id), `Removed ${m.name} from ${project.name}.`);
+  const changeRole = (m, role) =>
+    window.confirm(`Change ${m.name} from ${roleLabel(m.role)} to ${roleLabel(role)} in ${project.name}?`) &&
+    run(m.user_id, () => api.putMember(project.id, m.user_id, role), `${m.name} is now ${roleLabel(role)}.`);
+  const remove = (m) =>
+    window.confirm(`Remove ${m.name} from ${project.name}? They will lose project access.`) &&
+    run(m.user_id, () => api.removeMember(project.id, m.user_id), `Removed ${m.name} from ${project.name}.`);
   const add = async () => {
+    if (!window.confirm(`Add ${picked.name} to ${project.name} as ${roleLabel(newRole)}?`)) return;
     const ok = await run('add', () => api.putMember(project.id, picked.id, newRole), `Added ${picked.name} as ${roleLabel(newRole)}.`);
     if (ok) { setPicked(null); setAdding(false); setNewRole('contributor'); }
   };

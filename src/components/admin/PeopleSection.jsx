@@ -1,3 +1,4 @@
+import ChoiceButton from '../ChoiceButton';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { apiFetch } from '../../utils/apiFetch';
@@ -180,21 +181,10 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await loadUsers();
+      return true;
     } catch (e) {
       showToast(`Update failed: ${e.message}`, 5000);
     }
-  };
-
-  // locked=true (self-lockout guard on the admin's own admin capability) is a
-  // belt-and-suspenders no-op: the checkbox that calls this is also disabled,
-  // so onChange never fires, but this keeps the guard co-located with the
-  // mutation rather than relying solely on the disabled prop.
-  // Sends only the change: the server applies it to the row as it is now, so roles
-  // the person's login brought after this list loaded aren't taken away.
-  const toggleCapability = (u, cap, locked) => {
-    if (locked) return;
-    const held = (u.capabilities ?? []).includes(cap);
-    patchUser(u.id, held ? { remove_capabilities: [cap] } : { add_capabilities: [cap] });
   };
 
   const toggleEnrollCap = (cap) =>
@@ -347,17 +337,9 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
             aria-label="Enroll budget"
             className={`min-h-11 md:min-h-0 px-2 py-1 text-xs rounded border ${theme.border} ${theme.bg} w-32`}
           />
-          <span className="flex items-center gap-2 text-[10px]">
-            {CAPABILITIES.map((cap) => (
-              <label key={cap} className="flex items-center gap-1 cursor-pointer min-h-11 md:min-h-0">
-                <input
-                  type="checkbox"
-                  checked={enrollCaps[cap]}
-                  onChange={() => toggleEnrollCap(cap)}
-                  className="h-3 w-3 accent-blue-500"
-                />
-                {cap}
-              </label>
+          <span className="flex flex-wrap items-center gap-2">
+            {CAPABILITIES.map(cap => (
+              <ChoiceButton key={cap} selected={!!enrollCaps[cap]} onClick={() => toggleEnrollCap(cap)}>{cap}</ChoiceButton>
             ))}
           </span>
           <button
@@ -443,10 +425,10 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
                     u={u} theme={theme} onSet={setProjectLimit}
                   />
                   {u.status !== 'active' && (
-                    <button onClick={() => patchUser(u.id, { status: 'active' })} className="min-h-11 md:min-h-0 text-[10px] text-green-600 underline">Activate</button>
+                    <button onClick={() => window.confirm(`Activate access for ${u.email}?`) && patchUser(u.id, { status: 'active' })} className="min-h-11 md:min-h-0 text-[10px] text-green-600 underline">Activate</button>
                   )}
                   {u.status === 'active' && !isSelf && (
-                    <button onClick={() => patchUser(u.id, { status: 'disabled' })} className="min-h-11 md:min-h-0 text-[10px] text-red-500 underline">Disable</button>
+                    <button onClick={() => window.confirm(`Disable access for ${u.email}?`) && patchUser(u.id, { status: 'disabled' })} className="min-h-11 md:min-h-0 text-[10px] text-red-500 underline">Disable</button>
                   )}
                   {!isSelf && (
                     <button
@@ -456,30 +438,7 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
                   )}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 text-[10px]">
-                <span className={theme.textMuted}>capabilities:</span>
-                {CAPABILITIES.map((cap) => {
-                  // Self-lockout guard: an admin cannot strip their own
-                  // admin capability from their own row (server would
-                  // allow it and lock them out of the console).
-                  const locked = isSelf && cap === 'admin';
-                  return (
-                    <label
-                      key={cap}
-                      className={`min-h-11 md:min-h-0 flex items-center gap-1 ${locked ? 'opacity-50' : 'cursor-pointer'}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={(u.capabilities ?? []).includes(cap)}
-                        disabled={locked}
-                        onChange={() => toggleCapability(u, cap, locked)}
-                        className="h-3 w-3 accent-blue-500"
-                      />
-                      {cap}
-                    </label>
-                  );
-                })}
-              </div>
+              <Permissions key={JSON.stringify(u.capabilities)} user={u} self={isSelf} patch={patchUser} />
               {deleting && (
                 <div className="flex flex-wrap items-center gap-2 text-[10px] pt-1">
                   <span className="text-red-500">
@@ -512,5 +471,47 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
           </button>
         )}
       </section>
+  );
+}
+
+function Permissions({ user, self, patch }) {
+  const [changes, setChanges] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const held = cap => user.capabilities?.includes(cap) ?? false;
+  const add = changes.filter(cap => !held(cap));
+  const remove = changes.filter(held);
+
+  async function confirm() {
+    if (saving || !changes.length || (self && remove.includes('admin'))) return;
+    setSaving(true);
+    try {
+      // Send only explicit edits so a concurrent login can safely grant other roles.
+      const body = {};
+      if (add.length) body.add_capabilities = add;
+      if (remove.length) body.remove_capabilities = remove;
+      if (await patch(user.id, body)) setChanges([]);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div role="group" aria-label={`Permissions for ${user.email}`} className="flex flex-wrap items-center gap-2 text-xs">
+      {CAPABILITIES.map(cap => (
+        <ChoiceButton key={cap} selected={held(cap) !== changes.includes(cap)}
+          disabled={saving || (self && cap === 'admin')}
+          onClick={() => setChanges(changes.includes(cap) ? changes.filter(c => c !== cap) : [...changes, cap])}>
+          {cap}
+        </ChoiceButton>
+      ))}
+      {changes.length > 0 && <div className="w-full flex flex-wrap gap-3 items-center">
+        <p role="status" className="wrap-anywhere">
+          Pending for {user.email}. {add.length > 0 && `Grant ${add.join(', ')}. `}
+          {remove.length > 0 && `Revoke ${remove.join(', ')}.`}
+        </p>
+        <button disabled={saving} onClick={() => setChanges([])} className="min-h-11 md:min-h-0 underline">Cancel</button>
+        <button disabled={saving} onClick={confirm} className="min-h-11 md:min-h-0 rounded-lg bg-blue-700 px-3 py-2 text-white">Confirm permissions</button>
+      </div>}
+    </div>
   );
 }

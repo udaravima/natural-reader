@@ -129,14 +129,18 @@ describe('AdminConsole — users', () => {
       extra: (path, opts) => (path.startsWith('/v1/admin/users/') && opts?.method === 'PATCH' ? roleMissing() : undefined),
     });
     const row = await screen.findByTestId('user-row-u1');
-    fireEvent.click(within(row).getByRole('checkbox', { name: 'docling' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'docling' }));
+    expect(calls('PATCH')).toHaveLength(0);
+    fireEvent.click(within(row).getByText('Confirm permissions'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(ROLE_MISSING_MSG, 8000));
   });
 
   it('gives someone Talk with the talk tick', async () => {
     mount({ users: [user({ capabilities: ['reader', 'chat'] })] });
     const row = await screen.findByTestId('user-row-u1');
-    fireEvent.click(within(row).getByRole('checkbox', { name: 'talk' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'talk' }));
+    expect(calls('PATCH')).toHaveLength(0);
+    fireEvent.click(within(row).getByText('Confirm permissions'));
     await waitFor(() => expect(calls('PATCH').length).toBe(1));
     expect(lastBody('PATCH')).toEqual({ add_capabilities: ['talk'] });
   });
@@ -144,7 +148,9 @@ describe('AdminConsole — users', () => {
   it('unticking sends only the one taken away, so roles the list hasn\'t seen stay', async () => {
     mount({ users: [user({ capabilities: ['reader', 'chat', 'talk'] })] });
     const row = await screen.findByTestId('user-row-u1');
-    fireEvent.click(within(row).getByRole('checkbox', { name: 'talk' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'talk' }));
+    expect(calls('PATCH')).toHaveLength(0);
+    fireEvent.click(within(row).getByText('Confirm permissions'));
     await waitFor(() => expect(calls('PATCH').length).toBe(1));
     expect(lastBody('PATCH')).toEqual({ remove_capabilities: ['talk'] });
   });
@@ -152,7 +158,7 @@ describe('AdminConsole — users', () => {
   it('can enroll someone with Talk', async () => {
     mount({ users: [user()] });
     fireEvent.change(await screen.findByLabelText('Enroll email'), { target: { value: 'n@example.com' } });
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'talk' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'talk' })[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Enroll' }));
     await waitFor(() => expect(calls('POST').length).toBe(1));
     expect(lastBody('POST').capabilities).toEqual(['talk']);
@@ -164,7 +170,7 @@ describe('AdminConsole — users', () => {
       extra: (path, opts) => (path === '/v1/admin/users' && opts?.method === 'POST' ? roleMissing() : undefined),
     });
     fireEvent.change(await screen.findByLabelText('Enroll email'), { target: { value: 'n@example.com' } });
-    const enrollCaps = screen.getAllByRole('checkbox', { name: 'docling' })[0];
+    const enrollCaps = screen.getAllByRole('button', { name: 'docling' })[0];
     fireEvent.click(enrollCaps);
     fireEvent.click(screen.getByRole('button', { name: 'Enroll' }));
     expect(await screen.findByText(ROLE_MISSING_MSG)).toBeInTheDocument();
@@ -181,6 +187,7 @@ describe('AdminConsole — users', () => {
 
   it('PATCHes status without the budget field when untouched (exclude_unset)', async () => {
     mount({ users: [user({ status: 'pending' })] });
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
     fireEvent.click(await screen.findByRole('button', { name: /activate/i }));
     await waitFor(() => expect(calls('PATCH').length).toBeGreaterThan(0));
     expect(lastBody('PATCH')).toEqual({ status: 'active' });
@@ -206,23 +213,38 @@ describe('AdminConsole — users', () => {
     const row = screen.getByTestId('user-row-me');
     expect(within(row).queryByRole('button', { name: /disable/i })).toBeNull();
     expect(within(row).queryByRole('button', { name: /delete/i })).toBeNull();
-    // Self-lockout guard: the admin checkbox is checked (it reflects the
+    // Self-lockout guard: the admin button is checked (it reflects the
     // real capability) but disabled, so the admin can't strip their own
     // admin access from this row. reader/chat stay editable.
-    const adminBox = within(row).getByRole('checkbox', { name: 'admin' });
-    expect(adminBox).toBeChecked();
+    const adminBox = within(row).getByRole('button', { name: 'admin' });
+    expect(adminBox).toHaveAttribute('aria-pressed', 'true');
     expect(adminBox).toBeDisabled();
-    expect(within(row).getByRole('checkbox', { name: 'reader' })).toBeEnabled();
+    expect(within(row).getByRole('button', { name: 'reader' })).toBeEnabled();
     fireEvent.click(adminBox);
     expect(calls('PATCH').length).toBe(0);
   });
 
-  it('PATCHes capabilities when a capability checkbox is toggled', async () => {
+  it('discards pending grants and revocations, and lets an admin cancel disabling access', async () => {
+    mount({ users: [user({ id: 'u2', capabilities: ['reader'], status: 'active' })] });
+    const row = within(await screen.findByTestId('user-row-u2'));
+    fireEvent.click(row.getByRole('button', { name: 'admin' }));
+    fireEvent.click(row.getByRole('button', { name: 'reader' }));
+    expect(row.getByRole('status')).toHaveTextContent('Grant admin. Revoke reader.');
+    fireEvent.click(row.getByText('Cancel'));
+    expect(row.getByRole('button', { name: 'admin' })).toHaveAttribute('aria-pressed', 'false');
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
+    fireEvent.click(row.getByText('Disable'));
+    expect(calls('PATCH')).toHaveLength(0);
+  });
+
+  it('PATCHes capabilities when permission changes are confirmed', async () => {
     const users = [user({ id: 'u2', email: 'b@x.io', capabilities: ['reader'] })];
     mount({ users });
     await screen.findByText('b@x.io');
     const row = screen.getByTestId('user-row-u2');
-    fireEvent.click(within(row).getByRole('checkbox', { name: 'chat' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'chat' }));
+    expect(calls('PATCH')).toHaveLength(0);
+    fireEvent.click(within(row).getByText('Confirm permissions'));
     await waitFor(() => expect(calls('PATCH').length).toBe(1));
     expect(calls('PATCH')[0][2]).toBe('/v1/admin/users/u2');
     expect(lastBody('PATCH')).toEqual({ add_capabilities: ['chat'] });
@@ -233,11 +255,13 @@ describe('AdminConsole — users', () => {
     mount({ users });
     await screen.findByText('b@x.io');
     const row = screen.getByTestId('user-row-u2');
-    fireEvent.click(within(row).getByRole('checkbox', { name: 'docling' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'docling' }));
+    expect(calls('PATCH')).toHaveLength(0);
+    fireEvent.click(within(row).getByText('Confirm permissions'));
     await waitFor(() => expect(calls('PATCH').length).toBe(1));
     expect(lastBody('PATCH')).toEqual({ add_capabilities: ['docling'] });
     const form = screen.getByLabelText(/enroll email/i).closest('form');
-    expect(within(form).getByRole('checkbox', { name: 'docling' })).not.toBeChecked();
+    expect(within(form).getByRole('button', { name: 'docling' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('includes selected capabilities in the enroll POST body', async () => {
@@ -245,8 +269,8 @@ describe('AdminConsole — users', () => {
     await screen.findByText('a@x.io');
     const form = screen.getByLabelText(/enroll email/i).closest('form');
     fireEvent.change(screen.getByLabelText(/enroll email/i), { target: { value: 'new3@x.io' } });
-    fireEvent.click(within(form).getByRole('checkbox', { name: 'reader' }));
-    fireEvent.click(within(form).getByRole('checkbox', { name: 'chat' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'reader' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'chat' }));
     fireEvent.click(screen.getByRole('button', { name: /^enroll$/i }));
     await waitFor(() => expect(calls('POST').length).toBe(1));
     expect(lastBody('POST').capabilities).toEqual(expect.arrayContaining(['reader', 'chat']));
@@ -862,6 +886,7 @@ describe('AdminConsole — searching people', () => {
     await typeAndWait('Search people', 'bob');
     await screen.findByText('Showing 1 of 1');
     const before = usersCalls().length;
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
     fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
     await waitFor(() => expect(usersCalls().length).toBe(before + 1));
     expect(usersCalls().at(-1).get('q')).toBe('bob');
@@ -871,6 +896,7 @@ describe('AdminConsole — searching people', () => {
     mount({ users: many(120) });
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     await screen.findByText('Showing 100 of 120');
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
     fireEvent.click(screen.getAllByRole('button', { name: 'Disable' })[0]);
     await waitFor(() => expect(usersCalls().at(-1).get('limit')).toBe('100'));
     expect(usersCalls().at(-1).get('offset')).toBe('0');

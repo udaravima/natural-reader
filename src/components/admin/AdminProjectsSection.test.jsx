@@ -44,6 +44,7 @@ describe('AdminProjectsSection', () => {
 
   it('recovers an ownerless project by adding me as Owner', async () => {
     const props = mount();
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Add me as Owner of Orphan' }));
     await waitFor(() => expect(props.showToast).toHaveBeenCalledWith("You're now an Owner of Orphan.", 4000));
     const put = apiFetch.mock.calls.find(([, , , o]) => o?.method === 'PUT');

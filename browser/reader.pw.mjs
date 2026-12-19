@@ -27,7 +27,7 @@ async function start(page, signedIn = true, citedPage = 2) {
     const routes = {
         '/v1/auth/me': { id: 'test', email: 'reader@example.org', capabilities: ['reader', 'chat'] },
         '/v1/health': { status: 'ok', database: 'ok', model_loaded: true },
-        '/v1/projects': projects.map(({ id, name }) => ({ id, name, my_role: 'reader',
+        '/v1/projects': projects.map(({ id, name }) => ({ id, name, member_count: 3, doc_count: 1, my_role: 'reader',
             personal_group: { id, name: name + ' collection', position: 1 } })),
         '/v1/synthesize': { audio_base64: wav() },
         '/v1/inference/models': { models: [{ id: 'ollama:test', name: 'test', provider: 'ollama', capabilities: {} }] },
@@ -233,4 +233,28 @@ test('chat combines a personal group and a project without enabling library sear
     expect(context.project_ids).toEqual(['hill', 'harbor']);
     expect(context.library).toBeFalsy();
     expect(context.doc_id).toBeNull();
+});
+
+test('many groups stay inside the picker and cancel leaves filings alone', async ({ page }) => {
+    await start(page);
+    const groups = Array.from({ length: 100 }, (_, i) => ({ id: String(i), name: 'Collection ' + i }));
+    await page.route('**/v1/projects/groups', route => route.fulfill({ json: groups }));
+    const writes = [];
+    page.on('request', request => {
+        if (request.method() === 'PUT') writes.push(request.url());
+    });
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    const open = page.getByRole('button', { name: 'Groups for Hill' });
+    await expect(open).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 640 });
+    await open.click();
+    const picker = page.getByRole('dialog', { name: 'Groups for Hill' });
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    await picker.getByRole('searchbox').fill('99');
+    await picker.getByRole('button', { name: 'Collection 99' }).click();
+    await expect(picker.getByText('Add to Collection 99')).toBeVisible();
+    await picker.getByText('Cancel').click();
+    await expect(picker).toBeHidden();
+    expect(writes).toEqual([]);
 });

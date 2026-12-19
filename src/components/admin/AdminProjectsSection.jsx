@@ -34,6 +34,7 @@ export function AdminProjectsSection({ theme, apiHost, apiPort, currentUserId, s
   useEffect(() => { load(); }, [load, reloadKey]);
 
   const recover = async (p) => {
+    if (!window.confirm(`Give yourself Owner access to ${p.name}?`)) return;
     setBusyId(p.id);
     try {
       await api.putMember(p.id, currentUserId, 'owner');

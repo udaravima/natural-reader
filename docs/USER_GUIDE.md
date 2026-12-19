@@ -285,7 +285,7 @@ jump to the first and last.
 - A line under them reads "Showing 50 of 212": how many are on screen, and how
   many match. **Show more** loads the next 50. With nothing matching, the list
   says "No one matches."
-- Changing someone (a button, a capability tick, a budget) keeps your search
+- Changing someone (a button, a permission change, a budget) keeps your search
   and filters, and the rows you had opened with **Show more**, up to 200 rows;
   past 200 the list reloads as its first 200.
 
@@ -297,13 +297,16 @@ Each row has buttons per user:
 | **Disable** | Signs the user out **everywhere, immediately** and blocks them until reactivated. Their data is kept |
 | **Delete** | Removes the account for good, once you type their email to confirm: sessions, tokens, usage, library entries, project memberships and chats go with it, and so do documents nobody else holds. Projects survive (ownerless if this was their last Owner). With the Keycloak service account configured, their Keycloak user is deleted too |
 
-Under each row, the **capabilities** ticks (`reader`, `chat`, `admin`, `docling`, `talk`) grant or remove what the person can do. `talk` gives someone [Talk](#talking-with-the-assistant), the spoken conversation in the chat; it adds to `chat` and `reader`, and alone it opens nothing. A change takes effect on their very next request, with no re-login; their open tab refreshes its view on the next page load.
+In **People**, select permission buttons on a person's row. A check mark means selected.
+Review the email address and the proposed grants and revocations, then choose
+**Confirm permissions** or **Cancel**. Activating or disabling an account also asks
+for confirmation. `talk` gives someone [Talk](#talking-with-the-assistant), the spoken conversation in the chat; it adds to `chat` and `reader`, and alone it opens nothing. A change takes effect on their very next request, with no re-login; their open tab refreshes its view on the next page load.
 
-**Enrolling someone.** The form above the list creates an account before its owner ever logs in: their email and name, a status, a budget and capability ticks. With the Keycloak service account configured it also creates their Keycloak user and either emails them an invite or shows a one-time temporary password, once, to pass on. Without it, the row waits for its owner's first login with that email.
+**Enrolling someone.** The form above the list creates an account before its owner ever logs in: their email and name, a status, a budget and permissions. With the Keycloak service account configured it also creates their Keycloak user and either emails them an invite or shows a one-time temporary password, once, to pass on. Without it, the row waits for its owner's first login with that email.
 
 Notes:
 
-- You can't disable or delete **yourself**, or untick your own `admin`, from
+- You can't disable or delete **yourself**, or remove your own `admin`, from
   this list — the controls are hidden or locked on your own row, and the server
   refuses to remove the last active admin.
 - New users appear here automatically, as `pending`, the first time they log
@@ -316,15 +319,15 @@ Notes:
   email address becomes permanently unusable (a new account with the same
   email will be rejected with "email already linked to another identity").
 - **Capabilities live in the login system.** They are Keycloak realm roles, and
-  each login copies them into the app. A tick here writes to Keycloak first when
+  each login copies them into the app. A confirmed change writes to Keycloak first when
   the server has the Keycloak service account (`KC_ADMIN_*`), so it lasts.
-  Without that account a tick lasts only until the person's next login. See
+  Without that account a change lasts only until the person's next login. See
   [IDENTITY_AND_ROLES.md](IDENTITY_AND_ROLES.md#where-roles-actually-live-keycloak-realm-roles--userscapabilities).
 - **A role given in Keycloak applies at the person's next login**, not on a reload.
-  A tick here applies at once. A realm set up before a role existed has to be given
+  A confirmed change applies at once. A realm set up before a role existed has to be given
   it by hand once (**Realm roles → Create role**): `docling` from 2.5, `talk` from
-  2.6. Until then the tick says which role to create.
-- **A tick changes only that capability.** It adds or removes the one you ticked,
+  2.6. Until then the error says which role to create.
+- **Only the permissions you changed are updated**
   on the person as they are now, so roles their login brought since you opened the
   list stay. (Up to 2.10 a tick sent the whole set the list showed, and could take
   those roles away.)
@@ -716,9 +719,9 @@ list) still decides whether conversion exists at all.
   and the stored choice of presets is kept: allow OCR again and Accurate comes
   back.
 - **The Docling role** is the `docling` capability. Give it to someone with
-  its checkbox under **People** (it applies at once), or as a realm role in
+  the `docling` button and **Confirm permissions** under **People**, or as a realm role in
   Keycloak (it applies at their next login). On a Keycloak set up before this
-  release, create the `docling` realm role once first; until then the tick says
+  release, create the `docling` realm role once first; until then the error says
   "Keycloak has no “docling” role yet" and changes nothing. See
   [IDENTITY_AND_ROLES.md](IDENTITY_AND_ROLES.md#the-docling-capability).
 - Under the settings, the section lists the server's upload limits
@@ -951,10 +954,13 @@ and you become its Owner.
 
 ### Personal project groups
 
-In **Library → Projects**, choose **New group**, name it and save. Use the
-**Groups** checkboxes on a project card to file it in several groups.
-Clear every checkbox to return it to **Ungrouped**. Collapse groups by selecting their headings. Use the arrows
-to reorder groups. **Edit group** lets you rename or delete a group.
+In **Library → Projects**, each project appears once. Choose **New group**,
+name it and save. Open **Groups** on a card, search for groups and select
+as many as you want. **Confirm groups** saves the changes. **Cancel** discards
+them. Clear all selections and confirm to return a project to **Ungrouped**.
+
+Use the **All projects** menu to filter by group. Select a group to reorder
+it with the arrows or choose **Edit group** to rename or delete it.
 Deleting a group keeps every project and document. Each member has their
 own arrangement. Losing membership removes that filing.
 

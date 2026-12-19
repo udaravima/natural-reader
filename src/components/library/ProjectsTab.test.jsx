@@ -40,6 +40,8 @@ it('keeps generated group text private until it is accepted and saved', async ()
   const group = { id: 'g', name: 'Fieldwork', description: 'Original' };
   const api = { groups: async () => [group], groupDraft: async () => ({ description: 'Beacon notes' }), saveGroup: vi.fn() };
   render(<ProjectsTab theme={theme} api={api} reload={vi.fn()} projects={[]} />);
+  await screen.findByRole('option', { name: 'Fieldwork' });
+  fireEvent.change(screen.getByLabelText('Filter by group'), { target: { value: 'g' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Edit group Fieldwork' }));
   fireEvent.click(screen.getByText('Generate description'));
   fireEvent.click(await screen.findByText('Use draft'));
@@ -55,10 +57,14 @@ it('shows both filings and removes only the checked group', async () => {
   render(<ProjectsTab theme={theme} api={api} reload={vi.fn()} projects={[
     { id: 'p', name: 'Survey', my_role: 'reader', personal_groups: groups, member_count: 1, doc_count: 1 },
   ]} />);
-  await screen.findByRole('button', { name: 'Edit group Fieldwork' });
-  expect(screen.getAllByText('Survey')).toHaveLength(2);
-  const toggle = screen.getAllByText('Groups (2)')[0];
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const toggle = await screen.findByRole('button', { name: 'Groups for Survey' });
+  expect(screen.getAllByText('Survey')).toHaveLength(1);
   fireEvent.click(toggle);
-  fireEvent.click(within(toggle.closest('details')).getByRole('checkbox', { name: 'Reports' }));
+  const picker = within(screen.getByRole('dialog'));
+  fireEvent.click(picker.getByRole('button', { name: 'Reports', pressed: true }));
+  expect(api.fileProject).not.toHaveBeenCalled();
+  fireEvent.click(picker.getByText('Confirm groups'));
   expect(api.fileProject).toHaveBeenCalledWith('p', 'b', 'remove');
 });
