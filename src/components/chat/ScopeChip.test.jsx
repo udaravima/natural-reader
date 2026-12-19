@@ -263,3 +263,20 @@ describe('ScopeChip', () => {
         expect(status).toBeInTheDocument();
     });
 });
+
+it('expands overlapping groups into explicit projects that can be adjusted', async () => {
+    const a = { id: 'a', name: 'Maps' }, b = { id: 'b', name: 'Travel' };
+    const { props } = mount({ allowLibrary: true, loadProjects: async () => [
+        { id: '1', name: 'North', personal_groups: [a, b] },
+        { id: '2', name: 'South', personal_groups: [b] },
+        { id: '3', name: 'East' },
+    ] });
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByText(/Select projects or groups/));
+    fireEvent.click(await screen.findByText(/Group: Maps/));
+    fireEvent.click(screen.getByText(/Group: Travel/));
+    fireEvent.click(screen.getByText('North'));
+    fireEvent.click(screen.getByText('East'));
+    fireEvent.click(screen.getByText('Use selected projects (2)'));
+    expect(props.onChange).toHaveBeenCalledWith({ kind: 'projects', projectIds: ['2', '3'] });
+});

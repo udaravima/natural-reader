@@ -58,6 +58,12 @@ async def test_group_order_and_revoked_memberships(db_conn):
             assert (await client.put(path, json={"group_id": gid})).status_code == 204
             project = (await client.get("/v1/projects")).json()[0]
             assert project.get("personal_group", {}).get("id") == gid
+        for gid in (second, second):
+            assert (await client.put(path, json={"group_id": gid, "action": "add"})).status_code == 204
+        project = (await client.get("/v1/projects")).json()[0]
+        assert [g["id"] for g in project["personal_groups"]] == [second, first]
+        assert (await client.put(path, json={"group_id": second, "action": "remove"})).status_code == 204
+        assert (await client.get("/v1/projects")).json()[0]["personal_group"]["id"] == first
         await db_conn.execute("DELETE FROM project_members WHERE user_id=%s AND project_id=%s", (reader["id"], pid))
         assert (await client.put(path, json={"group_id": second})).status_code == 404
         assert (await client.post(f"{groups}/{first}/description-draft")).status_code == 422

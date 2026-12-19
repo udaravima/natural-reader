@@ -92,6 +92,20 @@ describe('From Library', () => {
         expect(await screen.findByText(/No saved documents/)).toBeVisible();
     });
 
+    it('opens the same project from either personal group', async () => {
+        const groups = [{ id: 'a', name: 'Reports' }, { id: 'b', name: 'Notes' }];
+        const project = { id: 'p', name: 'Survey', my_role: 'reader', personal_groups: groups };
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => [project] })));
+        mount({ onOpenLibraryDoc: vi.fn(), apiHost: '' });
+        const user = userEvent.setup();
+        await user.click(screen.getByText('From Library'));
+        for (const group of groups) {
+            await user.click(await screen.findByText(group.name));
+            expect(screen.getByText('Survey')).toBeVisible();
+            await user.click(screen.getByText('Projects'));
+        }
+    });
+
     it('shows member projects first and opens the correct same-named file after switching projects', async () => {
         const projects = [{ id: 'a', name: 'Alpha', my_role: 'reader' }, { id: 'b', name: 'Beta', my_role: 'owner' },
             { id: 'c', name: 'Counts only', my_role: null }];

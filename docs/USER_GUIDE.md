@@ -952,15 +952,21 @@ and you become its Owner.
 ### Personal project groups
 
 In **Library → Projects**, choose **New group**, name it and save. Use the
-selector on each project card to file it in one group or return it to
-**Ungrouped**. Collapse groups by selecting their headings. Use the arrows
+**Groups** checkboxes on a project card to file it in several groups.
+Clear every checkbox to return it to **Ungrouped**. Collapse groups by selecting their headings. Use the arrows
 to reorder groups. **Edit group** lets you rename or delete a group.
 Deleting a group keeps every project and document. Each member has their
 own arrangement. Losing membership removes that filing.
 
 In Reader, **From Library** shows groups once you file a project. Select a
 group, a project and then a document. Personal uploads stay available at
-the top level. Chat still searches one project at a time.
+the top level. In chat, open the document menu and choose
+**Select projects or groups…**. A group checks its current projects. Adjust
+the individual choices and select **Use selected projects**. Overlapping
+groups include each project once. Only current files in those projects are
+searched. Earlier chat messages remain in context. Start a new chat for
+a separate discussion. Reapply the selection after reopening a chat or to
+include later additions to a group.
 
 ### Drafting descriptions
 

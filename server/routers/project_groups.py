@@ -24,6 +24,7 @@ class Group(BaseModel):
 
 class Filing(BaseModel):
     group_id: UUID | None
+    action: Literal["replace", "add", "remove"] = "replace"
 
 
 async def owned(conn, uid, gid):
@@ -98,14 +99,18 @@ async def move_group(gid: UUID, direction: Literal["up", "down"], principal=Depe
 @router.put("/{pid}/group", status_code=204)
 async def file_project(pid: UUID, body: Filing, principal=Depends(reader), conn=connection):
     uid = principal.user_id
-    if body.group_id is None:
+    if body.action == "remove":
+        await conn.execute("DELETE FROM personal_project_filing WHERE user_id=%s AND project_id=%s AND group_id=%s",
+                           (uid, pid, body.group_id))
+        return Response(status_code=204)
+    if body.action == "replace":
         await conn.execute("DELETE FROM personal_project_filing WHERE user_id=%s AND project_id=%s", (uid, pid))
-    else:
+    if body.group_id is not None:
         await owned(conn, uid, body.group_id)
         row = await (await conn.execute(
             "INSERT INTO personal_project_filing(user_id,project_id,group_id) "
             "SELECT user_id,project_id,%s FROM project_members WHERE user_id=%s AND project_id=%s "
-            "ON CONFLICT(project_id,user_id) DO UPDATE SET group_id=excluded.group_id RETURNING project_id",
+            "ON CONFLICT(project_id,user_id,group_id) DO UPDATE SET group_id=excluded.group_id RETURNING project_id",
             (body.group_id, uid, pid))).fetchone()
         if not row:
             raise refusal(404, "project_missing", "Project unavailable.")
