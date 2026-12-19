@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.23.0] - 2026-12-19
+
+- File a project in multiple personal groups and select projects or groups together in chat.
+- Preserve existing filings with migration 042. Restore the pre-upgrade backup before downgrading.
+- Improve named-file retrieval and Markdown page links. Report evidence coverage in two-page evaluations.
+- Trim older input earlier in long conversations without changing the stored chat.
+
 ## [2.22.0] - 2026-12-18
 
 - Organize projects into personal groups in Library and Reader. Migration 041 stores groups and assignments.
