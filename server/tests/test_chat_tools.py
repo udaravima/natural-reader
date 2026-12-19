@@ -552,3 +552,26 @@ async def test_named_source_priority(monkeypatch, question, names, selected, exp
     result = await sd_tool.TOOL.execute({"query": "pins", "k": 1, "documents": selected}, ctx)
     assert [p["ref"] for p in result["passages"]] == [expected]
     assert len(ctx.shown) == 1
+
+
+async def test_fixed_two_page_query_tracks_the_second_passage_at_the_router(indexed):
+    from unittest.mock import Mock
+    from server.evals.doc_qa import EvidenceRouter, build_fixture
+    from server.llm.types import Message
+
+    conn, _ = indexed
+    case = next(c for c in build_fixture().cases if c.kind == "two-hop")
+    await conn.execute("DELETE FROM doc_chunks WHERE doc_id=%s", (DOC,))
+    await _chunk(conn, 0, 3, case.facts[0], _vec(1))
+    await _chunk(conn, 1, 8, case.facts[1], _vec(1, 0.1))
+    args = {"query": case.question, "k": 1}
+    for _ in range(2):
+        ctx = await _ctx(indexed)
+        router = EvidenceRouter(Mock(), case)
+        messages = []
+        for i, expected in enumerate(({3: True}, {3: True, 8: True})):
+            run = await _search(ctx, args, call_id=str(i))
+            assert run.ok
+            messages.append(Message("tool", chat_tools.result_text(run.result), name="search_documents"))
+            router.stream_chat("m", messages)
+            assert router.pages == expected

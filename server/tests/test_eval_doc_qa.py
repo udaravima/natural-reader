@@ -666,3 +666,41 @@ def test_two_page_report_separates_missing_terms_and_page_channels():
     assert "fact missing (aldermoor)" in report
     assert "missing inline [8], missing from chips [8]" in report
     assert "missing inline [8], missing from chips [3]" in doc_qa.format_report([[mixed]], model="m")
+
+
+@pytest.mark.parametrize("collector, expected", [(None, {}), ("[redacted]", {8: False}),
+                                                  ("Aldermoor Institute", {8: True})])
+def test_two_page_model_inputs_are_independent_of_citations(collector, expected):
+    from unittest.mock import Mock
+    from server.chat.tools import result_text
+    from server.llm.types import Message
+
+    case = _kind("two-hop")
+    router = doc_qa.EvidenceRouter(Mock(), case)
+    messages = [Message("tool", result_text({"passages": [{"ref": 1, "page": 3, "text": "ZEPHYR-9"}],
+                                             "already_shown": [{"ref": 1, "pages": [8]}]}),
+                        name="search_documents")]
+    router.stream_chat("m", messages)
+    if collector:
+        messages.append(Message("tool", result_text({"pages": [{"ref": 1, "page": 8, "text": collector}]}),
+                                name="read_document_pages"))
+        router.stream_chat("m", messages)
+    assert router.pages == {3: True, **expected}
+    result = doc_qa.score(case, "ZEPHYR-9 (page 3)", [], chip_pages=[8])
+    result.evidence = router.pages
+    assert not result.passed
+    report = doc_qa.format_report([[result]], model="m")
+    assert f"input pages {sorted(router.pages)}" in report
+    assert "Institute" not in report and "redacted" not in report
+
+
+def test_tool_free_prefetch_counts_only_the_passage_text():
+    from unittest.mock import Mock
+    from server.chat.context import _passages_block
+    from server.llm.types import Message
+
+    router = doc_qa.EvidenceRouter(Mock(), _kind("two-hop"))
+    block = _passages_block([{"ref": 1, "page": 3, "text": "ZEPHYR-9"},
+                             {"ref": 1, "page": 8, "text": "Hidden"}], [])
+    router.stream_chat("m", [Message("user", block + "\n\nWas it Aldermoor?")])
+    assert router.pages == {3: True, 8: False}

@@ -13,6 +13,7 @@ the local machine: `python scripts/eval_doc_qa.py --model ollama:llama3.2:3b`.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import random
 import re
@@ -160,6 +161,44 @@ class Result:
     first_word: float | None = None   # seconds from sending the question to its first text; None: no text
     offered: bool = False             # the model called offer_web_search (the turn ends with the offer)
     mode: str = "auto"                # the deployment's web search mode for the run (ask | auto | off)
+    evidence: dict[int, bool] | None = None
+
+
+class EvidenceRouter:
+    """Observe document messages at the router boundary, before provider formatting."""
+
+    def __init__(self, router, case):
+        self.router = router
+        self.terms = dict(zip(case.pages, case.expect, strict=True))
+        self.pages = {}
+
+    def __getattr__(self, name):
+        return getattr(self.router, name)
+
+    def _record(self, page, text):
+        if page in self.terms:
+            self.pages[page] = self.pages.get(page, False) or has_term(text, self.terms[page])
+
+    def stream_chat(self, model, messages, *args, **kwargs):
+        from ..chat.prompt import PASSAGES_TAG
+
+        for msg in messages:
+            if msg.role == "user" and msg.content.startswith(f"<{PASSAGES_TAG} "):
+                # Without tool support, single-document prefetch precedes the question.
+                block = msg.content.partition(f"</{PASSAGES_TAG}>")[0]
+                parts = re.split(r"(?m)^\[\d+\] \(page (\d+)\)\n", block)
+                for page, text in zip(parts[1::2], parts[2::2]):
+                    self._record(int(page), text)
+            if msg.role != "tool" or msg.name not in ("search_documents", "read_document_pages"):
+                continue
+            try:
+                data = json.loads(msg.content)
+            except ValueError:
+                continue  # compacted tool history
+            key = "passages" if msg.name == "search_documents" else "pages"
+            for row in data.get(key, []):
+                self._record(row["page"], row["text"])
+        return self.router.stream_chat(model, messages, *args, **kwargs)
 
 
 def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], *, error: str | None = None,
@@ -255,6 +294,8 @@ def _detail(r: Result) -> str:
         expected = set(r.case.pages)
         pages += (f"; missing inline {sorted(expected - cited_pages(r.answer))}, "
                   f"missing from chips {sorted(expected - set(r.chip_pages))}")
+    if r.evidence is not None:
+        pages += f"; input pages {sorted(r.evidence)}, term present {sorted(p for p in r.evidence if r.evidence[p])}"
     return f"{fact}; {pages}"
 
 
@@ -424,6 +465,10 @@ async def _ask(case: Case, *, web_offered: bool, mode: str, **turn) -> Result:
             _, _, error, _, _, _ = await _turn(text, session_id=session_id, **turn)
             if error:
                 return score(case, "", [], error=error)
+        trace = None
+        if case.kind == "two-hop":
+            trace = EvidenceRouter(turn["router"], case)
+            turn["router"] = trace
         started = time.monotonic()
         answer, calls, error, prefetched, chips, first_word = await _turn(case.question, session_id=session_id,
                                                                           **turn)
@@ -434,6 +479,7 @@ async def _ask(case: Case, *, web_offered: bool, mode: str, **turn) -> Result:
             await conn.execute("DELETE FROM chat_sessions WHERE id = %s", (session_id,))
     result = score(case, answer, calls, error=error, prefetched=prefetched, web_offered=web_offered,
                    chip_pages=chips, mode=mode)
+    result.evidence = trace.pages if trace else None
     result.seconds = seconds
     result.first_word = first_word
     return result
