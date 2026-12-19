@@ -228,7 +228,8 @@ def _memory_line(offered: set[str]) -> str | None:
     if REMEMBER not in offered:
         return None
     return ("   - Durable facts or preferences the person shares about themselves (level, goals, how they like "
-            "things explained): call remember_about_user so future chats adapt too.")
+            "things explained): call remember_about_user if not already in <user_context> (pass replaces to "
+            "update an existing note in place).")
 
 
 def build_mode_procedure(

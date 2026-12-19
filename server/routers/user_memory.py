@@ -3,8 +3,9 @@
 Gives each signed-in user full transparency and control over what adaptive
 profiles remember about their preferences and learning progress:
 - toggle `enabled` on/off
-- view all global and project/profile notes
-- edit/replace notes in any scope
+- view all global and project/profile active, pinned, and inactive (archived) notes
+- edit, pin/unpin, restore, swap, or delete notes in any scope
+- compact a scope's notes on demand (respecting local-only privacy)
 - clear one scope or all stored memories
 """
 from __future__ import annotations
@@ -28,7 +29,15 @@ class MemoryNotesIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scopeKind: str = Field(default="global", max_length=20)
     scopeId: str = Field(default="", max_length=120)
-    notes: list[str] = Field(default_factory=list, max_length=user_memory.MAX_NOTES_PER_SCOPE * 2)
+    notes: list[str] = Field(default_factory=list, max_length=80)
+    pinned: list[str] | None = Field(default=None, max_length=80)
+    archived: list[str] | None = Field(default=None, max_length=120)
+
+
+class MemoryCompactIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scopeKind: str = Field(default="global", max_length=20)
+    scopeId: str = Field(default="", max_length=120)
 
 
 @router.get("/v1/me/memory")
@@ -56,17 +65,51 @@ async def put_my_memory_notes(
     conn=Depends(deps.get_conn, scope="function"),
 ):
     try:
-        await user_memory.replace_scope_notes(
+        await user_memory.replace_scope_state(
             conn,
             user_id=str(principal.user_id),
             scope_kind=body.scopeKind.strip().lower(),
             scope_id=body.scopeId,
             notes=body.notes,
+            pinned=body.pinned,
+            archived=body.archived,
             invalidate_snapshots=True,
         )
     except ValueError as e:
         raise refusal(422, "invalid", str(e)) from None
     return await user_memory.list_memories(conn, str(principal.user_id))
+
+
+@router.post("/v1/me/memory/compact")
+async def compact_my_memory(
+    body: MemoryCompactIn,
+    principal: deps.Principal = Depends(deps.require_capability("chat")),
+    conn=Depends(deps.get_conn, scope="function"),
+):
+    kind = body.scopeKind.strip().lower()
+    if kind not in user_memory.SCOPES:
+        raise refusal(422, "invalid", f"scopeKind must be one of {', '.join(user_memory.SCOPES)}.")
+    sid = "" if kind == "global" else body.scopeId.strip()
+    if kind != "global" and not sid:
+        raise refusal(422, "invalid", "scopeId is required for non-global memory.")
+
+    ok, reason = await user_memory.compact_scope(
+        str(principal.user_id), kind, sid, invalidate_snapshots=True,
+    )
+    if not ok:
+        if reason == "too_few":
+            return {**await user_memory.list_memories(conn, str(principal.user_id)), "compacted": False, "reason": "too_few"}
+        if reason == "local_only":
+            raise refusal(409, "local_only", "This memory includes notes from a local model chat and cannot be compacted with a cloud helper model.")
+        if reason == "helper_off":
+            raise refusal(409, "helper_off", "No helper model is configured for memory compaction.")
+        if reason == "disabled":
+            raise refusal(409, "disabled", "Personalization memory is turned off.")
+        if reason == "over_budget":
+            raise refusal(429, "over_budget", "Daily token budget reached; try compacting again tomorrow.")
+        raise refusal(502, reason, "Could not compact memory notes right now.")
+
+    return {**await user_memory.list_memories(conn, str(principal.user_id)), "compacted": True}
 
 
 @router.delete("/v1/me/memory")

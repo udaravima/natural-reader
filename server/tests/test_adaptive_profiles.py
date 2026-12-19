@@ -421,6 +421,20 @@ async def test_user_memory_tool_snapshot_stability_routes_and_cloud_privacy_guar
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
         got = (await client.get("/v1/me/memory")).json()
         assert got["enabled"] is True and "Prefers Mermaid diagrams and Python examples." in got["global"]
+        assert got["globalLocalOnly"] is True
+        # Pin & archive round-trip via PUT /v1/me/memory/notes (migration 045).
+        edited = (await client.put("/v1/me/memory/notes", json={
+            "scopeKind": "global",
+            "scopeId": "",
+            "notes": ["Prefers plain English", "Note A", "Note B"],
+            "pinned": ["Prefers plain English"],
+            "archived": ["Older inactive note"],
+        })).json()
+        assert edited["globalPinned"] == ["Prefers plain English"]
+        assert edited["globalArchived"] == ["Older inactive note"]
+        # Local-only scope refuses cloud helper compaction.
+        blocked = await client.post("/v1/me/memory/compact", json={"scopeKind": "global", "scopeId": ""})
+        assert blocked.status_code == 409
         toggled = (await client.put("/v1/me/memory/settings", json={"enabled": False})).json()
         assert toggled["enabled"] is False
         # When disabled, compose_user_context returns empty string immediately.

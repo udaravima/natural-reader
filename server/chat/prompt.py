@@ -174,7 +174,8 @@ CLOCK = "current_time"
 CLOCK_LINE = "   - The time now, or how long until or since a time: call current_time."
 REMEMBER = "remember_about_user"
 REMEMBER_LINE = ("   - Durable facts or preferences the person shares about themselves (level, goals, how they like "
-                 "things explained): call remember_about_user so future chats adapt too.")
+                 "things explained): call remember_about_user if not already in <user_context> (pass replaces to "
+                 "update an existing note in place).")
 
 
 def _live_line(offered: set[str], noun: str | None, names_sites: bool = False) -> str:
