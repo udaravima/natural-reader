@@ -39,23 +39,41 @@ describe('useBulkUpload', () => {
     expect(result.current.phase).toBe('planned');
     const sent = api.uploadPlan.mock.calls[0][1];
     expect(sent.map((f) => f.name)).toEqual(['a.md', 'old.pdf', 'setup.pdf']); // path order
-    expect(sent[0]).toEqual({ name: 'a.md', size: 4, sha256: expect.stringMatching(/^[0-9a-f]{64}$/), head: 'YS5tZA==' });
-    expect(result.current.rows.map((r) => r.choice)).toEqual([null, 'version', 'leave']);
+    expect(sent[0]).toEqual({ relative_path: 'h/a.md', name: 'a.md', size: 4, sha256: expect.stringMatching(/^[0-9a-f]{64}$/), head: 'YS5tZA==' });
+    expect(result.current.rows.map((r) => r.choice)).toEqual(['add', 'version', 'leave']);
     expect(result.current.hashed).toBe(true);
   });
 
   it('counts left-out files without sending them to the plan', async () => {
     const { api } = fakeApi();
-    const { result } = await planned(api, [item('a.md'), item('b.png'), item('.git/x')]);
+    const { result } = await planned(api, [item('a.md'), item('b.docx'), item('.git/x')]);
     expect(result.current.leftOut).toBe(1);
     expect(api.uploadPlan.mock.calls[0][1]).toHaveLength(1);
   });
 
-  it('skips the later repeated name by default', async () => {
+  it('keeps the same filename under different folders', async () => {
     const { api } = fakeApi([planRow('README.md'), planRow('README.md')]);
     const { result } = await planned(api, [item('a/README.md'), item('b/README.md')]);
     expect(result.current.rows.map((r) => [r.path, !!r.repeat, r.choice])).toEqual([
-      ['a/README.md', false, null], ['b/README.md', true, 'skip']]);
+      ['a/README.md', false, 'add'], ['b/README.md', false, 'add']]);
+  });
+
+  it('moves a unique matching upload only when explicitly chosen, keeping its history', async () => {
+    const { api } = fakeApi();
+    api.renameDocument = vi.fn(async () => null);
+    const files = [item('course/unit/lesson.md', 'same')];
+    const { result } = await planned(api, files);
+    const hash = api.uploadPlan.mock.calls[0][1][0].sha256;
+    await act(async () => result.current.pick(files, [
+      { id: 'old', name: 'lesson.md', version: 2, doc_id: hash },
+      { id: 'missing', name: 'course/old.md' },
+    ], true));
+    expect(result.current.missing.map(d => d.id)).toEqual(['missing']);
+    expect(result.current.rows[0].choice).toBe('copy');
+    act(() => result.current.choose(0, 'move'));
+    await act(async () => result.current.start());
+    expect(api.renameDocument).toHaveBeenCalledWith('p1', 'old', 'course/unit/lesson.md', 2, 'lesson.md');
+    expect(api.uploadFile).not.toHaveBeenCalled();
   });
 
   it('sends each per-file choice in the request', async () => {
@@ -238,7 +256,7 @@ describe('useBulkUpload', () => {
 
   it('waits for nothing when no file can be uploaded', async () => {
     const { api } = fakeApi();
-    const { result } = await planned(api, [item('pic.png')]);
+    const { result } = await planned(api, [item('video.mov')]);
     expect(result.current).toMatchObject({ phase: 'planned', rows: [], leftOut: 1 });
     expect(api.uploadPlan).not.toHaveBeenCalled();
     await waitFor(() => expect(result.current.phase).toBe('planned'));

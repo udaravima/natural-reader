@@ -271,3 +271,30 @@ async def test_plan_and_upload_agree(db_conn, monkeypatch, store, roomy):
             sent = await c.post(f"/v1/projects/{pid}/uploads", files={"file": ("a.md", data, "text/markdown")})
         assert plan.json()["files"][0]["action"] == case, case
         assert sent.json()["result"] == result, (case, sent.text)
+
+
+async def test_folder_identity_survives_duplicate_bytes_and_reimport(db_conn, setup):
+    as_user, alice, pid, _ = setup
+    a, b = "course/starter/notes.txt", "course/solution/notes.txt"
+    for path in (a, b):
+        r = await _up(as_user, alice, pid, V1, relative_path=path)
+        assert r.status_code == 201, r.text
+        assert r.json()["document"]["name"] == path
+    assert (await _up(as_user, alice, pid, V1, relative_path=a)).json()["result"] == "unchanged"
+    updated = await _up(as_user, alice, pid, V2, relative_path=a)
+    assert updated.json()["document"]["version"] == 2
+    for path in ("/notes.txt", "../notes.txt", "C:/notes.txt", "a//notes.txt", "a/other.txt"):
+        assert (await _up(as_user, alice, pid, V2, relative_path=path)).status_code == 422
+    rows = await _rows(db_conn, "SELECT relative_path,version FROM project_documents "
+                                "WHERE project_id=%s AND is_current", pid)
+    assert set(rows) == {(None, 1), (a, 2), (b, 1)}
+
+
+async def test_project_support_files(setup, db_conn):
+    as_user, alice, pid, _ = setup
+    for name, data in (("demo.py", b"print('example')"), ("sample.bin", b"\x00\x01fixture")):
+        r = await _up(as_user, alice, pid, data, name, relative_path="labs/" + name)
+        assert r.status_code == 201, r.text
+        if name.endswith(".bin"):
+            assert r.json()["state"] == "attachment" and not r.json()["queued"]
+    assert (await _rows(db_conn, "SELECT file_type FROM documents WHERE doc_id=%s", _sha(b"print('example')"))) == [("text",)]

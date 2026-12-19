@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ..auth import deps
 from ..auth.authz import require_project_role
 from ..http_errors import refusal
-from ..services import bulk_upload, doc_pipeline, doc_storage, doc_versions, people
+from ..services import bulk_upload, doc_pipeline, doc_storage, doc_versions, people, project_paths
 from . import docs as docs_router
 from .project_documents import queue_helper
 
@@ -28,6 +28,7 @@ _reader = deps.require_capability("reader")
 class PlanFileIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(max_length=4096)
+    relative_path: str | None = Field(None, max_length=1024)
     size: int = Field(ge=0)
     sha256: str | None = Field(default=None, pattern="^[0-9a-fA-F]{64}$")
     head: str | None = Field(default=None, max_length=64)  # the first 5 bytes, base64
@@ -74,6 +75,8 @@ async def plan(project_id: uuid.UUID, body: PlanIn, principal: deps.Principal = 
     answers, needed = [], 0
     for f in body.files:
         name = bulk_upload.clean_name(f.name)
+        if f.relative_path is not None:
+            project_paths.validate(f.relative_path, name)
         head = base64.b64decode(f.head) if f.head is not None else None
         refused = bulk_upload.refusal_for(name, f.size, head)
         out: dict = {"name": name, "action": "refused", "document": None, "version": None, "candidates": [],
@@ -81,7 +84,7 @@ async def plan(project_id: uuid.UUID, body: PlanIn, principal: deps.Principal = 
         if refused:
             out.update(refused)
         else:
-            d = await bulk_upload.decide(conn, project_id, name=name,
+            d = await bulk_upload.decide(conn, project_id, name=name, relative_path=f.relative_path,
                                          sha256=f.sha256.lower() if f.sha256 else None, show_email=show_email)
             out.update(action=d.action, document=d.document, version=d.version, candidates=list(d.candidates))
             if d.action != "unchanged":
@@ -100,6 +103,7 @@ async def upload(project_id: uuid.UUID, response: Response, file: UploadFile = F
                  on_match: Literal["version", "separate", "skip"] = Form("version"),
                  on_older: Literal["leave", "restore"] = Form("leave"),
                  document_id: uuid.UUID | None = Form(None), note: str | None = Form(None),
+                 relative_path: str | None = Form(None),
                  describe: bool = Form(True),
                  principal: deps.Principal = Depends(_reader)):
     """Store one file and file it here, in one step: the steps of Upload new version, deciding after the bytes are
@@ -112,19 +116,21 @@ async def upload(project_id: uuid.UUID, response: Response, file: UploadFile = F
         await require_project_role(conn, principal, project_id, "contributor", admin_ok=False)
     note = doc_versions.clean_note(note)
     name = bulk_upload.clean_name(file.filename)
-    staged = await doc_storage.stage_upload(file, name)
+    if relative_path is not None:
+        project_paths.validate(relative_path, name)
+    staged = await doc_storage.stage_upload(file, name, project=True)
     decided: dict = {}
 
     async def decide_and_lock(conn):
         decided["outcome"] = o = await bulk_upload.decide_and_lock(
             conn, principal.user_id, project_id, name=name, sha256=staged.sha256, document_id=document_id,
-            on_match=on_match, on_older=on_older, show_email=_show_email())
+            relative_path=relative_path, on_match=on_match, on_older=on_older, show_email=_show_email())
         return None if o.stores else docs_router.STORE_NOTHING
 
     async def hold(conn, _created):
         document = await bulk_upload.file_it(conn, principal.user_id, project_id, decided["outcome"],
-                                             doc_id=staged.sha256, name=name, note=note)
-        if describe:   # the panel's "Write tags and descriptions" tick (helper spec §5.3)
+                                             doc_id=staged.sha256, name=name, note=note, relative_path=relative_path)
+        if describe and staged.file_type != "attachment":   # the panel's "Write tags and descriptions" tick (helper spec §5.3)
             decided["helper"] = await queue_helper(conn, document["id"], principal.user_id)
         return document
 

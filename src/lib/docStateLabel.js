@@ -3,6 +3,7 @@
 // ahead of it. A 'stored' document with no job is one nothing will index until someone presses Retry index.
 
 const WORDS = {
+  attachment: 'Download only',
   extracting: 'Reading',
   extracted: 'Indexing',
   indexing: 'Indexing',

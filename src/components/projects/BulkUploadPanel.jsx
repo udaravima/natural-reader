@@ -24,6 +24,8 @@ function willDo(row) {
   if (row.action === 'refused') return row.message;
   if (row.action === 'unchanged') return 'Unchanged: not sent';
   switch (row.choice) {
+    case 'copy': return `Same bytes as ${row.moveFrom.name}. Keep both paths.`;
+    case 'move': return `Move from ${row.moveFrom.name} with history`;
     case 'skip':
       if (row.repeat) return `Another file here is named ${row.name}: skipped`;
       if (row.action === 'ambiguous') return `${row.candidates.length} documents here are named ${row.name}: skipped`;
@@ -47,6 +49,7 @@ function willDo(row) {
 /** What the server did with a sent row. */
 function didDo(answer) {
   switch (answer?.result) {
+    case 'moved': return 'Moved with history';
     case 'created': return 'New document';
     case 'version': return `New version (v${answer.document?.version})`;
     case 'restored': return `Restored as v${answer.document?.version}`;
@@ -59,7 +62,7 @@ function didDo(answer) {
 
 function countsLine(s) {
   return [
-    s.new && `${s.new} new`, s.versions && plural(s.versions, 'new version', 'new versions'),
+    s.moves && plural(s.moves, 'move', 'moves'), s.new && `${s.new} new`, s.versions && plural(s.versions, 'new version', 'new versions'),
     s.restored && `${s.restored} restored`, s.unchanged && `${s.unchanged} unchanged`,
     s.leftAlone && `${s.leftAlone} left alone`, s.skipped && `${s.skipped} skipped`,
     s.refused && `${s.refused} can't be sent`,
@@ -68,7 +71,7 @@ function countsLine(s) {
 
 function summaryLine(s) {
   const parts = [
-    s.created && `${s.created} new`, s.versions && plural(s.versions, 'new version', 'new versions'),
+    s.moved && `${s.moved} moved`, s.created && `${s.created} new`, s.versions && plural(s.versions, 'new version', 'new versions'),
     s.restored && `${s.restored} restored`, s.unchanged && `${s.unchanged} unchanged`,
     s.notFiled && `${s.notFiled} not filed`,
   ].filter(Boolean);
@@ -82,7 +85,7 @@ function Line({ theme, mark, name, children, aside }) {
     <li className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
       <span className="flex min-w-0 items-center gap-1 sm:w-48 sm:shrink-0">
         <span aria-hidden="true" className="w-3 shrink-0">{mark}</span>
-        <span className="truncate" title={name}>{name}</span>
+        <span className="wrap-anywhere" title={name}>{name}</span>
       </span>
       <span className={`min-w-0 flex-1 ${theme.textSecondary}`}>{children}</span>
       {aside}
@@ -96,11 +99,11 @@ function SentRows({ theme, rows, retry }) {
     <ul className="flex flex-col gap-1">
       {rows.map((r, i) => {
         if (!SENT_STATES.has(r.status) || r.status === 'waiting') return null;
-        if (r.status === 'done') return <Line key={r.path} theme={theme} mark="✓" name={r.name}>{didDo(r.answer)}</Line>;
-        if (r.status === 'sending') return <Line key={r.path} theme={theme} mark="…" name={r.name}>Sending ({r.percent ?? 0}%)</Line>;
-        if (r.status === 'stopped') return <Line key={r.path} theme={theme} mark="" name={r.name}>Not sent</Line>;
+        if (r.status === 'done') return <Line key={r.path} theme={theme} mark="✓" name={r.path}>{didDo(r.answer)}</Line>;
+        if (r.status === 'sending') return <Line key={r.path} theme={theme} mark="…" name={r.path}>Sending ({r.percent ?? 0}%)</Line>;
+        if (r.status === 'stopped') return <Line key={r.path} theme={theme} mark="" name={r.path}>Not sent</Line>;
         return (
-          <Line key={r.path} theme={theme} mark="!" name={r.name}
+          <Line key={r.path} theme={theme} mark="!" name={r.path}
             aside={<button onClick={() => retry(i)} aria-label={`Try ${r.name} again`} className="self-start underline">Try again</button>}>
             <span className="text-red-500">{r.error}</span>
           </Line>
@@ -132,8 +135,13 @@ export default function BulkUploadPanel({ theme, project, batch, helperOn = fals
             {plural(rows.length, 'file', 'files')} · {counts.toSend ? `${size(counts.bytesToSend)} to send` : 'nothing to send'}
           </span>
         </div>
+        {batch.missing?.length > 0 && <details>
+          <summary className="cursor-pointer py-2">{batch.missing.length} existing paths absent from this selection. Nothing will be deleted.</summary>
+          <ul className="max-h-40 overflow-auto">{batch.missing.map(d => <li key={d.id}>{d.name}</li>)}</ul>
+        </details>}
+        {rows.some(r => r.relativePath) && <p>Review the paths before uploading. Skip private configuration files, credentials and solutions that project members should not see.</p>}
         {!batch.hashed && <p className={theme.textMuted}>Unchanged files can&apos;t be detected before sending on this connection.</p>}
-        <ul className="flex flex-col gap-1">
+        <ul className="max-h-[50dvh] overflow-y-auto flex flex-col gap-1">
           {rows.map((r, i) => {
             const choices = choicesFor(r);
             return (
@@ -151,7 +159,7 @@ export default function BulkUploadPanel({ theme, project, batch, helperOn = fals
           })}
         </ul>
         {batch.leftOut > 0 && (
-          <p className={theme.textMuted}>{plural(batch.leftOut, "file isn't", "files aren't")} PDF, Markdown or text: left out</p>
+          <p className={theme.textMuted}>{plural(batch.leftOut, "file isn't", "files aren't")} supported: left out</p>
         )}
         {rows.some((r) => r.choice === 'separate') && (
           <p className={theme.textMuted}>

@@ -96,6 +96,23 @@ async def list_documents(project_id: uuid.UUID, principal: deps.Principal = Depe
     return await _mark_describing(conn, await index_queue.mark_queued(conn, rows))
 
 
+class SearchText(BaseModel):
+    query: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/find-text")
+async def find_text(project_id: uuid.UUID, body: SearchText, principal: deps.Principal = Depends(_reader),
+                    conn=Depends(deps.get_conn, scope="function")):
+    """Search only indexed current content, without invoking an embedding model."""
+    await require_project_role(conn, principal, project_id, None, admin_ok=False)
+    rows = await conn.execute(
+        "SELECT v.project_doc_id FROM project_documents v JOIN documents d ON d.doc_id=v.doc_id "
+        "WHERE v.project_id=%s AND v.is_current AND v.verified AND d.state='indexed' "
+        "AND EXISTS (SELECT 1 FROM doc_chunks c WHERE c.doc_id=v.doc_id "
+        "AND c.text_search @@ plainto_tsquery('simple', %s))", (project_id, body.query))
+    return [r[0] for r in await rows.fetchall()]
+
+
 @router.post("/describe-missing", status_code=202)
 async def describe_missing(project_id: uuid.UUID, principal: deps.Principal = Depends(_reader),
                            conn=Depends(deps.get_conn, scope="function")):
@@ -187,7 +204,7 @@ async def upload_version(project_id: uuid.UUID, document_id: uuid.UUID,
         await require_project_role(conn, principal, project_id, "contributor", admin_ok=False)
     note = doc_versions.clean_note(note)
     name = (file_name or file.filename or "").strip()[:255] or "document"
-    staged = await doc_storage.stage_upload(file, name)
+    staged = await doc_storage.stage_upload(file, name, project=True)
 
     async def prelock(conn):
         await doc_versions.lock_document(conn, project_id, document_id)
@@ -197,7 +214,8 @@ async def upload_version(project_id: uuid.UUID, document_id: uuid.UUID,
     async def hold(conn, _created):
         out = await doc_versions.add_version(conn, principal.user_id, project_id, document_id,
                                              doc_id=staged.sha256, file_name=name, note=note)
-        queued["helper"] = await queue_helper(conn, document_id, principal.user_id)
+        if staged.file_type != "attachment":
+            queued["helper"] = await queue_helper(conn, document_id, principal.user_id)
         return out
 
     try:

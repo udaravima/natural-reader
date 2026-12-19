@@ -104,6 +104,7 @@ class ContextIn(BaseModel):
     # left out, the chat keeps the scope it has.
     project_id: UUID | None = None
     # Explicit on every turn. Never widen a stored session's scope implicitly.
+    project_files: dict[UUID, list[UUID]] | None = None
     project_ids: list[UUID] | None = Field(default=None, min_length=1)
     library: bool = Field(default=False, strict=True)
     timezone: str | None = Field(default=None, max_length=64)
@@ -448,6 +449,9 @@ async def post_turn(session_id: SessionId, request: Request,
         raise refusal(422, "invalid_request", "The request is malformed.",
                       errors=e.errors(include_url=False, include_input=False, include_context=False))
     selected = tuple(dict.fromkeys(body.context.project_ids or ()))
+    filters = body.context.project_files or {}
+    if not set(filters).issubset(selected) or any(not ids for ids in filters.values()):
+        raise refusal(422, "invalid_request", "Select files only within selected projects.")
     if selected:
         check_capability(principal, "reader")
         if body.context.library or body.context.project_id or body.context.doc_id:
@@ -531,6 +535,7 @@ async def post_turn(session_id: SessionId, request: Request,
         settings=settings,
         doc_id=body.context.doc_id, timezone=body.context.timezone, project_id=project_id,
         library=body.context.library, project_ids=tuple(map(str, selected)),
+        project_files={str(k): frozenset(map(str, v)) for k, v in filters.items()},
         interactive=body.background,
         web_query=body.context.web.query if body.context.web else None, spoken=body.context.spoken,
         diagram_fix=(body.context.diagram_fix.source, body.context.diagram_fix.error)

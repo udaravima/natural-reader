@@ -1047,10 +1047,38 @@ and surrounding spaces), choose **Add as new version**, **Keep both** or
 **Restore vN as current**. Filing an exact copy of the current file leaves
 it unchanged.
 
-**Uploading many files.** On the **Documents** tab, Contributors and above have
-**Upload files** and **Upload folder**, or can drop files or a whole folder
-anywhere on the tab. Before anything is sent you see what each file will
-become, and pressing **Upload** without touching anything does the usual thing:
+**Organizing a course.** Put one project per course in a personal project
+group. In each project's **Documents** tab, start at **Project root** and
+choose **Upload folder**. Pick the individual course directory. The selected
+folder name is included, so `course/labs/starter/README.md` and
+`course/labs/solution/README.md` keep their own histories even if their
+contents match. Paths are case-sensitive.
+
+- Check the upload destination and the paths before pressing **Upload**.
+  Skip private files, keys and answer sheets that members should not see.
+  Everyone with project read access can read the files in all its folders.
+- Browse with the folder tree and breadcrumbs, or choose **List all files**.
+  The filter matches paths. **Include indexed text** also searches document
+  contents. Open a nested Markdown file from the project to follow relative
+  links to other text files and view supported local images.
+- **New folder** sets the destination for uploads. Empty folders disappear.
+  Maintainers and owners can use **Rename** and enter a full project path
+  to move a document with its history. Keep the extension unchanged.
+- To update, pick the same directory from the same destination. Review new,
+  changed and absent paths. Missing files are never deleted automatically.
+  For a unique match with identical bytes and the same extension, maintainers
+  and owners can choose **Move existing document and history**. This also
+  works for earlier flat uploads. The default is **Keep both paths**.
+  If the file changed as well as moving, use **Rename** before re-importing.
+- In Chat, open **Select projects or groups** and **Choose folders or files**
+  for a course. Select just the starter files for hints. Folder selections
+  capture the current file list. Reselect after adding files or reopening
+  a chat. Start a fresh chat if earlier messages already contain solutions.
+
+**Uploading many files.** Contributors and above can use **Upload files**,
+**Upload folder**, or drop files or folders on **Documents**. The preview
+shows what will happen. For individual files at the project root, the
+following filename rules apply.
 
 | The file | Becomes | Its other choices |
 |---|---|---|
@@ -1062,11 +1090,14 @@ become, and pressing **Upload** without touching anything does the usual thing:
 | A second file with the same name in what you picked | skipped | Separate document |
 | Empty, too large (by default 50 MB for a PDF, 10 MB for text and Markdown), or not really a PDF | "can't be sent", with the reason | |
 
-Only PDF, Markdown (`.md`, `.markdown`) and text (`.txt`) files take part;
-anything else is counted in one line ("3 files aren't PDF, Markdown or text:
-left out"). Files inside hidden folders such as `.git`, and `node_modules`, are
-skipped silently. Folders only help you pick: a project stays one flat list,
-named by file name.
+Project uploads accept PDFs, Markdown, plain text and supported UTF-8
+source and configuration files, including Python, C/C++, JavaScript,
+shell scripts, JSON, YAML and Makefiles. Source previews display code
+without running it. PNG, JPEG, WebP, `.raw` and `.bin` files are downloadable
+attachments excluded from indexing and chat. Raster images also have a
+preview. The default non-PDF limit is 10 MB per file. Unsupported files
+are counted separately. Hidden files, hidden directories and `node_modules`
+are skipped silently.
 
 Files are sent two at a time, each with its progress. **Stop** finishes the two
 in flight and sends no more; a file that fails keeps the server's reason and a

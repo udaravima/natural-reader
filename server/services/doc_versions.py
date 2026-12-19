@@ -129,7 +129,7 @@ def project_description_params(user_id: str) -> list[str]:
     return visible_projects_params(user_id)
 
 _DOCUMENT_SELECT = (
-    "SELECT v.project_doc_id, v.file_name, v.version, v.doc_id, d.state, v.added_at, "
+    "SELECT v.project_doc_id, COALESCE(v.relative_path,v.file_name), v.version, v.doc_id, d.state, v.added_at, "
     f"{people.person_cols('u')}, "
     "(SELECT count(*) FROM project_documents _c "  # HISTORY: how many versions it has
     "WHERE _c.project_doc_id = v.project_doc_id AND _c.verified), d.error_message, "
@@ -155,7 +155,7 @@ async def list_project_documents(conn, project_id, *, show_email: bool) -> list[
     """A project's documents (spec §5.1): one row per document — its verified
     current version — sorted by name. CURRENT. C2.1's project scope reuses
     this, so "project chat sees only current versions" has one definition."""
-    cur = await conn.execute(_DOCUMENT_SELECT + "ORDER BY lower(v.file_name), v.project_doc_id",
+    cur = await conn.execute(_DOCUMENT_SELECT + "ORDER BY lower(COALESCE(v.relative_path,v.file_name)), v.project_doc_id",
                              (project_id,))
     return [_document(r, show_email) for r in await cur.fetchall()]
 
@@ -191,7 +191,7 @@ async def document_ref(conn, document_id) -> dict[str, Any] | None:
     """`{id, name, version}` of the document's verified current version: how
     a 409 names the document involved (spec §5.3). CURRENT."""
     cur = await conn.execute(
-        "SELECT file_name, version FROM project_documents "  # CURRENT
+        "SELECT COALESCE(relative_path,file_name), version FROM project_documents "  # CURRENT
         "WHERE project_doc_id = %s AND is_current AND verified", (document_id,))
     row = await cur.fetchone()
     return {"id": str(document_id), "name": row[0], "version": row[1]} if row else None
@@ -291,7 +291,12 @@ async def _same_bytes(conn, project_id, document_id, doc_id: str) -> tuple[str |
         return "already_current", None
     other = next((p for p, _v, current in rows if p != did and current), None)
     if other:
-        return "current_elsewhere", other
+        cur = await conn.execute(
+            "SELECT relative_path FROM project_documents WHERE project_doc_id=%s AND is_current",
+            (document_id,))
+        current = await cur.fetchone()
+        if current and current[0] is None:
+            return "current_elsewhere", other
     older = [v for p, v, _c in rows if p == did]
     return ("older", max(older)) if older else (None, None)
 
@@ -337,14 +342,18 @@ async def _append(conn, project_id, document_id, *, doc_id, file_name, note, ori
                 "UPDATE project_docs SET last_version = last_version + 1 WHERE id = %s "
                 "RETURNING last_version", (document_id,))
             n = (await cur.fetchone())[0]
-            await conn.execute("UPDATE project_documents SET is_current = false "
-                               "WHERE project_doc_id = %s AND is_current", (document_id,))
+            previous = await conn.execute("UPDATE project_documents SET is_current = false "
+                                          "WHERE project_doc_id = %s AND is_current RETURNING relative_path",
+                                          (document_id,))
+            path = (await previous.fetchone())[0]
+            if path:
+                file_name = path.split("/")[-1]
             await conn.execute(
                 "INSERT INTO project_documents (project_id, project_doc_id, version, doc_id, "
-                "file_name, note, origin, origin_version, is_current, added_by, verified) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,true,%s,true)",
+                "file_name, note, origin, origin_version, is_current, added_by, verified, relative_path) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,true,%s,true,%s)",
                 (project_id, document_id, n, doc_id, file_name, note, origin, origin_version,
-                 added_by))
+                 added_by, path))
             if expire is not None:
                 # The startup orphan sweep handles bytes only after commit. A later
                 # rollback (e.g. another file in a snapshot) must leave them intact.
@@ -358,7 +367,7 @@ async def _append(conn, project_id, document_id, *, doc_id, file_name, note, ori
     return n
 
 
-async def create_document(conn, user_id: str, project_id, doc_id: str, *, file_name: str) -> str:
+async def create_document(conn, user_id: str, project_id, doc_id: str, *, file_name: str, relative_path=None) -> str:
     """A new project document with `doc_id` as its v1 (spec §4.2 step 4).
     Returns its id. Content already current here (a concurrent filing) → 409
     current_elsewhere."""
@@ -371,9 +380,9 @@ async def create_document(conn, user_id: str, project_id, doc_id: str, *, file_n
             pdoc = str((await cur.fetchone())[0])
             await conn.execute(
                 "INSERT INTO project_documents (project_id, project_doc_id, version, doc_id, "
-                "file_name, origin, is_current, added_by, verified) "
-                "VALUES (%s,%s,1,%s,%s,'upload',true,%s,true)",
-                (project_id, pdoc, doc_id, file_name, user_id))
+                "file_name, origin, is_current, added_by, verified, relative_path) "
+                "VALUES (%s,%s,1,%s,%s,'upload',true,%s,true,%s)",
+                (project_id, pdoc, doc_id, file_name, user_id, relative_path))
     except pg_errors.UniqueViolation:
         raise await _lost_race(conn, project_id, doc_id)
     audit("placement.added", project=project_id, doc=doc_id, document=pdoc, by=user_id)
@@ -549,7 +558,7 @@ async def _older_version_of(conn, project_id, doc_id: str):
 async def _same_name(conn, project_id, file_name: str) -> str | None:
     cur = await conn.execute(  # CURRENT
         "SELECT project_doc_id FROM project_documents WHERE project_id = %s AND is_current "
-        "AND verified AND lower(btrim(file_name)) = lower(btrim(%s)) "
+        "AND verified AND relative_path IS NULL AND lower(btrim(file_name)) = lower(btrim(%s)) "
         "ORDER BY added_at, project_doc_id LIMIT 1", (project_id, file_name))
     row = await cur.fetchone()
     return str(row[0]) if row else None

@@ -82,7 +82,7 @@ describe('BulkUploadPanel', () => {
 
   it('gathers left-out files into one line', () => {
     render(<BulkUploadPanel theme={theme} project={project} batch={batch({ rows: [row('a.md', 'new')], leftOut: 23 })} />);
-    expect(screen.getByText("23 files aren't PDF, Markdown or text: left out")).toBeTruthy();
+    expect(screen.getByText("23 files aren't supported: left out")).toBeTruthy();
   });
 
   it('says when unchanged files cannot be detected', () => {

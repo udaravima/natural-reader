@@ -17,7 +17,7 @@ export default function LibraryPicker({ theme, apiHost, apiPort, onOpen }) {
     async function open(doc) {
         setOpening(doc.doc_id);
         try {
-            await onOpen({ ...doc, file_name: folder.id ? doc.name : doc.file_name });
+            await onOpen({ ...doc, ...(folder.id && doc.name.includes('/') && { projectId: folder.id }), file_name: folder.id ? doc.name : doc.file_name });
         } finally {
             setOpening(null);
         }
@@ -52,7 +52,7 @@ function PickerList({ theme, apiHost, apiPort, path, folder, group, setGroup, op
                 const rows = await response.json();
                 if (signal.aborted) return;
                 if (!folder) setItems(rows.filter(project => project.my_role));
-                else setItems(folder.id ? rows : rows.filter(doc => doc.in_library));
+                else setItems(folder.id ? rows.filter(doc => doc.state !== 'attachment') : rows.filter(doc => doc.in_library));
             } catch {
                 if (!signal.aborted) setItems(false);
             }

@@ -293,3 +293,45 @@ test('admin reviews access, cancels promotion and checks activity on mobile', as
     await page.getByLabel('Admin section', { exact: true }).selectOption('activity');
     await expect(page.getByText('status · pending → active')).toBeVisible();
 });
+
+test('chat limits a course to a folder and leaves solutions out', async ({ page }) => {
+    await start(page);
+    await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: [
+        { id: 'one', name: 'course/starter/lesson.md' },
+        { id: 'two', name: 'course/solution/lesson.md' },
+    ] }));
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await page.locator('select:visible').selectOption('ollama:test');
+    await page.getByRole('button', { name: 'No document' }).click();
+    await page.getByText('Select projects or groups…').click();
+    await page.getByText('Choose folders or files in Hill').click();
+    await page.getByRole('menuitemcheckbox', { name: 'course/starter/', exact: true }).click();
+    await page.getByText('Use selected projects (1)').click();
+    await page.locator('textarea:visible').fill('Explain the starter');
+    const sent = page.waitForRequest(request => request.url().endsWith('/turns'));
+    await page.getByTitle('Send (Enter)').click();
+    const { context } = (await sent).postDataJSON();
+    expect(context.project_ids).toEqual(['hill']);
+    expect(context.project_files).toEqual({ hill: ['one'] });
+});
+
+test('course folders and relative links on a phone', async ({ page }) => {
+    await start(page);
+    const course = { id: 'hill', name: 'Hill', my_role: 'reader', can: {} };
+    await page.route('**/v1/projects/hill', route => route.fulfill({ json: course }));
+    await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: [
+        { id: 'one', name: 'course/README.md', doc_id: projects[0].doc_id, version: 1, state: 'indexed' },
+        { id: 'two', name: 'course/modules/README.md', doc_id: projects[1].doc_id, version: 1, state: 'indexed' },
+    ] }));
+    await page.route('**/v1/docs/*/file', route => route.fulfill({ contentType: 'text/markdown',
+        body: route.request().url().includes(projects[0].doc_id) ? '[First lesson](modules/README.md)' : '# Lesson overview' }));
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: 'Open project Hill' }).click();
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.getByRole('button', { name: /^course\s*2$/ }).click();
+    await expect(page.getByRole('button', { name: /^modules\s*1$/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Open course/README.md' }).click();
+    await page.getByRole('link', { name: 'First lesson' }).click();
+    await expect(page.getByRole('heading', { name: 'Lesson overview' }).first()).toBeVisible();
+});

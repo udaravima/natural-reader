@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..auth import deps
 from ..auth.authz import assert_holds_upload, project_role, require_project_role, role_at_least
 from ..http_errors import refusal
-from ..services import doc_pipeline, doc_versions, project_events, project_history
+from ..services import doc_pipeline, doc_versions, project_events, project_history, project_paths
 from .project_documents import FromLibraryIn, queue_helper
 
 router = APIRouter(prefix="/v1/projects/{project_id}/history", tags=["projects"])
@@ -32,6 +32,8 @@ class Name(BaseModel):
 
 
 class Rename(Name):
+    previous_name: str | None = Field(None, max_length=1024)
+    name: str = Field(min_length=1, max_length=1024)
     version: int = Field(ge=1)
 
 
@@ -122,8 +124,7 @@ async def restore_snapshot(project_id: UUID, snapshot_id: UUID, principal: Reade
                 await doc_versions.restore_version(conn, principal.user_id, project_id, key, source["version"])
                 wake |= await queue_helper(conn, key, principal.user_id)
             if content_changed or now["name"] != item["name"]:
-                await conn.execute("UPDATE project_documents SET file_name=%s WHERE project_doc_id=%s AND is_current",
-                                   (item["name"], key))  # CURRENT
+                await project_paths.relocate(conn, project_id, key, item["name"])
                 changed += 1
         if changed:
             await project_events.record(conn, project_id, principal.user_id, "project.snapshot_restored",
@@ -150,12 +151,11 @@ async def rename(project_id: UUID, document_id: UUID, body: Rename, principal: R
     await require_project_role(conn, principal, project_id, "maintainer", lock=True, admin_ok=False)
     await doc_versions.lock_document(conn, project_id, document_id)
     current = await doc_versions.document_ref(conn, document_id)
-    if current["version"] != body.version:
+    if current["version"] != body.version or (body.previous_name and current["name"] != body.previous_name):
         raise refusal(409, "stale_version", "The current version changed. Refresh and try again.")
     if PurePath(current["name"]).suffix.lower() != PurePath(body.name).suffix.lower():
         raise refusal(422, "extension", "Keep the original file extension.")
-    await conn.execute("UPDATE project_documents SET file_name=%s WHERE project_doc_id=%s AND is_current",
-                       (body.name, document_id))  # CURRENT
+    await project_paths.relocate(conn, project_id, document_id, project_paths.validate(body.name))
     await project_events.record(conn, project_id, principal.user_id, "document.renamed",
                                 details={"old_name": current["name"], "name": body.name})
     return Response(status_code=204)

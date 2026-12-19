@@ -6,7 +6,9 @@
  * A plan row is the server's answer for one file ({ name, action, document, version, candidates, code, message })
  * plus { path, size, file, repeat }. `action`: new | version | ambiguous | unchanged | older_version | refused.
  */
-export const ACCEPTED_EXT = ['.pdf', '.md', '.markdown', '.txt'];
+export const ACCEPTED_EXT = ['.pdf', '.md', '.markdown', '.txt', '.py', '.c', '.h', '.cpp', '.hpp', '.sh',
+  '.json', '.yaml', '.yml', '.template', '.js', '.jsx', '.ts', '.tsx', '.css', '.sql', '.rs', '.go',
+  '.java', '.toml', '.bin', '.raw', '.jpg', '.jpeg', '.png', '.webp'];
 const PDF_MAGIC = [37, 80, 68, 70, 45]; // %PDF-
 
 export function isHiddenPart(part) {
@@ -49,7 +51,7 @@ export async function collect(items, { readHead }) {
     if (isHiddenPath(path)) continue;
     const name = baseName(file.name);
     const ext = extension(name);
-    if (ACCEPTED_EXT.includes(ext) || (!ext && !name.includes('.') && isPdfHead(await readHead(file)))) {
+    if (ACCEPTED_EXT.includes(ext) || ['makefile', 'pre-commit'].includes(name.toLowerCase()) || (!ext && !name.includes('.') && isPdfHead(await readHead(file)))) {
       files.push({ file, path, name });
     } else {
       leftOut += 1;
@@ -63,7 +65,7 @@ export async function collect(items, { readHead }) {
 export function markRepeats(rows) {
   const seen = new Set();
   return rows.map((row) => {
-    const key = nameKey(row.name);
+    const key = row.relativePath || nameKey(row.name);
     const repeat = seen.has(key);
     seen.add(key);
     return repeat ? { ...row, repeat: true } : row;
@@ -81,7 +83,13 @@ const SKIP = { id: 'skip', label: 'Skip' };
 /** A row's menu, its default first where the spec puts it; [] for a row with no real choice. */
 export function choicesFor(row) {
   if (row.action === 'refused' || row.action === 'unchanged') return [];
-  if (row.repeat) return [SKIP, SEPARATE];
+  if (row.repeat) return row.relativePath ? [SKIP] : [SKIP, SEPARATE];
+  if (row.moveFrom) return [
+    { id: 'copy', label: 'Keep both paths' },
+    { id: 'move', label: 'Move existing document and history' }, SKIP,
+  ];
+  if (row.relativePath && row.action === 'new') return [{ id: 'add', label: 'New document' }, SKIP];
+  if (row.relativePath && row.action === 'version') return [{ id: 'version', label: 'New version' }, SKIP];
   if (row.action === 'version') {
     return [{ id: 'version', label: `New version of ${row.document?.name ?? row.name}` }, SEPARATE, SKIP];
   }
@@ -105,6 +113,11 @@ export function defaultChoice(row) {
 /** The upload's fields for a row and its choice, or null when the row sends nothing. */
 export function requestFor(row, choice) {
   if (row.action === 'refused' || row.action === 'unchanged' || choice === 'skip' || choice === 'leave') return null;
+  if (row.relativePath) return {
+    relative_path: row.relativePath, on_match: row.action === 'new' ? 'separate' : 'version',
+    on_older: choice === 'restore' ? 'restore' : 'leave',
+    ...(row.document && { document_id: row.document.id }),
+  };
   if (choice?.startsWith('doc:')) return { on_match: 'version', on_older: 'leave', document_id: choice.slice(4) };
   return {
     on_match: choice === 'separate' ? 'separate' : 'version',
@@ -122,12 +135,13 @@ export function summarize(rows, choices) {
     else if (row.action === 'unchanged') out.unchanged += 1;
     else if (choice === 'skip') out.skipped += 1;
     else if (choice === 'leave') out.leftAlone += 1;
+    else if (choice === 'move') out.moves = (out.moves || 0) + 1;
     else if (choice === 'restore') out.restored += 1;
     else if (choice === 'separate' || row.action === 'new') out.new += 1;
     else out.versions += 1;
     if (requestFor(row, choice)) {
       out.toSend += 1;
-      out.bytesToSend += row.size || 0;
+      if (choice !== 'move') out.bytesToSend += row.size || 0;
     }
   });
   return out;

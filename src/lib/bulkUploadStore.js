@@ -17,7 +17,7 @@ export const ACCESS_LOST = 'You can no longer add documents to this project.';
 
 // `describe`: the panel's "Write tags and descriptions" tick (helper spec §5.3), on for every new batch.
 const IDLE = Object.freeze({ phase: 'idle', rows: [], leftOut: 0, hashed: true, progress: null, summary: null,
-  error: null, describe: true });
+  error: null, missing: [], describe: true });
 
 // The person can no longer upload here: signed out, their role lowered, removed from the project (a 404 on a row
 // that named no document; one that named a document may just have lost that document), or the capability revoked.
@@ -31,7 +31,7 @@ function summarize(rows) {
   const results = rows.filter((r) => r.status === 'done').map((r) => r.answer?.result);
   const count = (...names) => results.filter((x) => names.includes(x)).length;
   return {
-    sent: results.length, created: count('created'), versions: count('version'), restored: count('restored'),
+    sent: results.length - count('moved'), ...(count('moved') && { moved: count('moved') }), created: count('created'), versions: count('version'), restored: count('restored'),
     unchanged: count('unchanged'), notFiled: count('skipped', 'left_older', 'ambiguous'),
     failed: rows.filter((r) => r.status === 'failed').length, stopped: rows.filter((r) => r.status === 'stopped').length,
   };
@@ -91,6 +91,13 @@ function createBatch(projectId) {
     setRow(i, { status: 'sending', percent: 0, error: null });
     try {
       // A cleared tick goes with every file; a ticked one adds nothing (the server's default is on).
+      if (row.choice === 'move') {
+        const doc = row.moveFrom;
+        await api.renameDocument(projectId, doc.id, row.path, doc.version, doc.name);
+        setRow(i, { status: 'done', percent: 100, answer: { result: 'moved' } });
+        landed();
+        return;
+      }
       const answer = await api.uploadFile(projectId, row.file, state.describe ? fields : { ...fields, describe: false }, {
         onProgress: (percent) => { if (state.rows[i].percent !== percent) setRow(i, { percent }); },
       });
@@ -126,7 +133,7 @@ function createBatch(projectId) {
     },
 
     /** @param {Array<{file: File, path: string}>} items from folderDrop */
-    async pick(items) {
+    async pick(items, documents = [], canMove = false) {
       if (state.phase === 'sending' || state.phase === 'reading') return;
       const mine = ++generation;
       const { files, leftOut } = await collect(items, { readHead });
@@ -145,15 +152,28 @@ function createBatch(projectId) {
       let plan;
       try {
         plan = await api.uploadPlan(projectId, files.map((f, i) => ({
+          ...(f.path.includes('/') && { relative_path: f.path }),
           name: f.name, size: f.file.size, sha256: digests[i].sha256, head: digests[i].head })));
       } catch (err) {
         if (mine === generation) set({ ...IDLE, error: err.message });
         return;
       }
       if (mine !== generation) return;
-      const rows = markRepeats(plan.files.map((answer, i) => ({
-        ...answer, path: files[i].path, size: files[i].file.size, file: files[i].file, status: null })));
-      set({ phase: 'planned', progress: null, rows: rows.map((r) => ({ ...r, choice: defaultChoice(r) })) });
+      const picked = new Set(files.map(f => f.path));
+      const roots = new Set(files.filter(f => f.path.includes('/')).map(f => f.path.split('/')[0]));
+      const missing = documents.filter(d => d.name.includes('/') && roots.has(d.name.split('/')[0]) && !picked.has(d.name));
+      const rows = markRepeats(plan.files.map((answer, i) => {
+        const { file, path } = files[i];
+        const relativePath = path.includes('/') ? path : null;
+        const hash = digests[i].sha256;
+        const candidates = canMove && relativePath && hash && answer.action === 'new'
+          ? documents.filter(d => d.doc_id === hash && !picked.has(d.name)
+            && d.name.split('.').pop().toLowerCase() === path.split('.').pop().toLowerCase()) : [];
+        const moveFrom = candidates.length === 1 && digests.filter(d => d.sha256 === hash).length === 1
+          ? candidates[0] : null;
+        return { ...answer, path, relativePath, moveFrom, size: file.size, file, status: null };
+      }));
+      set({ phase: 'planned', progress: null, missing, rows: rows.map((r) => ({ ...r, choice: defaultChoice(r) })) });
     },
 
     choose(i, choice) {

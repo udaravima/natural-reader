@@ -34,7 +34,7 @@ export function WorkspaceLink({ href, children, ...props }) {
             return;
         }
         // r.kind === 'path'
-        if (ws.workspace.hasFile(r.path) && isNavigable(r.path)) {
+        if (ws.workspace.hasFile(r.path) && (ws.workspace.readable?.(r.path) ?? isNavigable(r.path))) {
             e.preventDefault();
             ws.navigate(r.path, r.anchor);
         } else {
@@ -73,7 +73,8 @@ export function WorkspaceImage({ src, alt, ...props }) {
         let objectUrl = null;
         if (ws?.workspace && relative) {
             const r = resolvePath(dirname(ws.currentPath || ''), src);
-            if (r.kind === 'path' && ws.workspace.hasFile(r.path)) {
+            if (r.kind === 'path' && ws.workspace.hasFile(r.path)
+                && (ws.workspace.kind !== 'project' || /\.(png|jpe?g|webp)$/i.test(r.path))) {
                 ws.workspace.readBlob(r.path).then((blob) => {
                     if (cancelled) return;
                     objectUrl = URL.createObjectURL(blob);
@@ -88,5 +89,5 @@ export function WorkspaceImage({ src, alt, ...props }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [src, ws?.currentPath, ws?.workspace]);
 
-    return <img {...props} alt={alt} src={url || src} className="max-w-full rounded-md my-3" />;
+    return <img {...props} alt={alt} src={url || (ws?.workspace?.kind === 'project' && relative ? undefined : src)} className="max-w-full rounded-md my-3" />;
 }

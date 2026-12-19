@@ -144,6 +144,7 @@ class TurnRequest:
     profile_id: str | None = None
     library: bool = False
     project_ids: tuple[str, ...] = ()
+    project_files: dict[str, frozenset[str]] | None = None
     interactive: bool = False
 
 
@@ -1177,7 +1178,7 @@ async def _project_scope(req: TurnRequest) -> ProjectScope:
     answer as if the project were empty."""
     async with get_pool().connection() as conn:
         if req.project_ids:
-            return await load_selected_scope(conn, req.user_id, req.project_ids)
+            return await load_selected_scope(conn, req.user_id, req.project_ids, req.project_files)
         if req.library:
             return await load_library_scope(conn, req.user_id, open_doc_id=req.doc_id)
         return await load_project_scope(conn, req.user_id, req.project_id, open_doc_id=req.doc_id)

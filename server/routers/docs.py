@@ -121,7 +121,8 @@ def _doc_projects_sql(alias: str) -> str:
         "COALESCE((SELECT json_agg(json_build_object('id', _vp.id, 'name', _vp.name, "
         "'document_id', _vpd.project_doc_id, 'version', _vpd.version, "
         "'versions_count', (SELECT count(*) FROM project_documents _vc "  # HISTORY
-        "WHERE _vc.project_doc_id = _vpd.project_doc_id AND _vc.verified)) "
+        "WHERE _vc.project_doc_id = _vpd.project_doc_id AND _vc.verified))::jsonb "
+        "|| CASE WHEN _vpd.relative_path IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('path',_vpd.relative_path) END "
         "ORDER BY _vp.name, _vp.id) "
         "FROM project_documents _vpd JOIN projects _vp ON _vp.id = _vpd.project_id "  # CURRENT
         f"WHERE _vpd.doc_id = {alias}.doc_id AND _vpd.is_current "
@@ -412,9 +413,10 @@ async def _store_and_hold(staged, name: str, hold, *, prelock=None):
                     # 'stored' until a runner takes its job: a second upload of the same bytes meanwhile
                     # queues nothing more, because a document has one job at most (doc_index_jobs).
                     "INSERT INTO documents (doc_id, file_name, file_type, size_bytes, state, "
-                    "extracted_by) VALUES (%s,%s,%s,%s,'stored','server') "
+                    "extracted_by) VALUES (%s,%s,%s,%s,%s,'server') "
                     "ON CONFLICT (doc_id) DO NOTHING RETURNING doc_id",
-                    (staged.sha256, name, staged.file_type, staged.size))
+                    (staged.sha256, name, staged.file_type, staged.size,
+                     "attachment" if staged.file_type == "attachment" else "stored"))
                 created = await cur.fetchone() is not None
                 existing = None
                 if not created:
@@ -425,6 +427,8 @@ async def _store_and_hold(staged, name: str, hold, *, prelock=None):
                                            staged.sha256)
                             continue
                         raise refusal(503, "busy", BUSY_MESSAGE)
+                if existing and (existing[0] == "attachment") != (staged.file_type == "attachment"):
+                    raise refusal(409, "type_conflict", "These bytes are already stored in a different format.")
                 outcome = await hold(conn, created)
         return created, existing, outcome
     raise AssertionError("unreachable")
@@ -479,13 +483,13 @@ async def _after_upload(doc_id: str, staged, created: bool, existing) -> str | N
             try:
                 async with get_pool().connection() as conn:
                     await conn.execute(
-                        "UPDATE documents SET state = 'failed', error_message = %s, "
+                        "UPDATE documents SET state = CASE WHEN file_type = 'attachment' THEN 'attachment' ELSE 'failed' END, error_message = %s, "
                         "updated_at = now() WHERE doc_id = %s",
                         ("Could not store the uploaded file — upload it again.", doc_id))
             except Exception:
                 logger.exception("Could not record failure state for %s", doc_id)
             raise
-        return "pipeline"
+        return None if staged.file_type == "attachment" else "pipeline"
     state, extracted_by, bytes_path, conversion_state = existing
     bytes_path = doc_storage.resolve_stored(bytes_path)
     old_file_ok = bool(bytes_path) and (
@@ -535,7 +539,7 @@ async def _discard_conversion(doc_id: str) -> None:
 async def _set_bytes_path(doc_id: str, path: Path) -> None:
     async with get_pool().connection() as conn:
         await conn.execute(
-            "UPDATE documents SET bytes_path = %s, updated_at = now() WHERE doc_id = %s",
+            "UPDATE documents SET bytes_path = %s, error_message = CASE WHEN file_type = 'attachment' THEN NULL ELSE error_message END, updated_at = now() WHERE doc_id = %s",
             (str(path), doc_id))
 
 
@@ -594,7 +598,7 @@ async def get_document_file(
         raise refusal(409, "bytes_missing", "Upload the file again first.")
     return FileResponse(
         bytes_path, media_type=_FILE_MEDIA_TYPES.get(file_type, "application/octet-stream"),
-        filename=file_name, content_disposition_type="inline",
+        filename=file_name, content_disposition_type="attachment" if file_type == "attachment" else "inline",
         # A browser's cache is keyed by URL, not by who is signed in: kept
         # there, the bytes would reach the next user of a shared browser (or
         # a recipient after a revoke) without passing the read gate.
@@ -779,6 +783,8 @@ async def start_index_job(doc_id: DocId,
         if row is None:
             raise refusal(404, "not_found", "Document not found")
         state, bytes_path, conversion_state = row
+        if state == "attachment":
+            raise refusal(409, "attachment", "Download-only files cannot be indexed.")
         bytes_path = doc_storage.resolve_stored(bytes_path)
         if state == "indexed":
             reason = await doc_content.content_ops_refusal(
@@ -904,7 +910,7 @@ async def start_convert_job(
     pool = get_pool()
     async with pool.connection() as conn, conn.cursor() as cur:
         await cur.execute(
-            "SELECT bytes_path, page_count FROM documents WHERE doc_id = %s",
+            "SELECT bytes_path, page_count FROM documents WHERE doc_id = %s AND file_type <> 'attachment'",
             (doc_id,),
         )
         row = await cur.fetchone()
@@ -1010,7 +1016,7 @@ async def delete_document_markdown(
     _ensure_ready()
     pool = get_pool()
     async with pool.connection() as conn, conn.cursor() as cur:
-        await cur.execute("SELECT 1 FROM documents WHERE doc_id = %s", (doc_id,))
+        await cur.execute("SELECT 1 FROM documents WHERE doc_id = %s AND file_type <> 'attachment'", (doc_id,))
         if not await cur.fetchone():
             raise HTTPException(status_code=404, detail="Document not found")
         if await index_queue.live_claim(conn, doc_id):   # a conversion or indexing would write its passages back

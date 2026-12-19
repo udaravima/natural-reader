@@ -23,7 +23,7 @@ from fastapi import UploadFile
 from ..http_errors import refusal
 
 MIB = 1024 * 1024
-_EXT = {"pdf": "pdf", "text": "txt", "markdown": "md"}
+_EXT = {"attachment": "bin", "pdf": "pdf", "text": "txt", "markdown": "md"}
 
 
 def storage_dir() -> Path:
@@ -62,7 +62,7 @@ def replace_figures(doc_id: str, pictures: list[bytes]) -> None:
         raise
 
 
-_STORED_NAME = re.compile(r"[0-9a-f]{64}\.(?:pdf|txt|md)")
+_STORED_NAME = re.compile(r"[0-9a-f]{64}\.(?:pdf|txt|md|bin)")
 
 
 def resolve_stored(raw: str | os.PathLike | None) -> Path | None:
@@ -100,6 +100,20 @@ def type_from_name(name: str) -> str:
     return "pdf"
 
 
+SOURCE_EXTENSIONS = (".py", ".c", ".h", ".cpp", ".hpp", ".sh", ".json", ".yaml", ".yml", ".template",
+                     ".js", ".jsx", ".ts", ".tsx", ".css", ".sql", ".rs", ".go", ".java", ".toml")
+ATTACHMENTS = (".bin", ".raw", ".jpg", ".jpeg", ".png", ".webp")
+
+
+def project_type(name: str) -> str:
+    lower = name.lower()
+    if lower.endswith(SOURCE_EXTENSIONS) or lower in {"makefile", "pre-commit"}:
+        return "text"
+    if lower.endswith(ATTACHMENTS):
+        return "attachment"
+    return type_from_name(name)
+
+
 @dataclass
 class Staged:
     path: Path
@@ -113,6 +127,8 @@ def _unsupported():
 
 
 def _check_type(path: Path, file_type: str, head: bytes) -> None:
+    if file_type == "attachment":
+        return
     if file_type == "pdf":
         if not head.startswith(b"%PDF-"):
             raise _unsupported()
@@ -125,8 +141,8 @@ def _check_type(path: Path, file_type: str, head: bytes) -> None:
         raise _unsupported()
 
 
-async def stage_upload(upload: UploadFile, file_name: str) -> Staged:
-    file_type = type_from_name(file_name)
+async def stage_upload(upload: UploadFile, file_name: str, *, project=False) -> Staged:
+    file_type = project_type(file_name) if project else type_from_name(file_name)
     cap = cap_mb(file_type)
     staging = storage_dir() / ".staging"
     staging.mkdir(parents=True, exist_ok=True)

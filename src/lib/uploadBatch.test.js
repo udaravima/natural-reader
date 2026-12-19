@@ -28,7 +28,7 @@ describe('collect', () => {
 
   it('gathers never-accepted types into a count and keeps an extensionless PDF', async () => {
     const out = await collect([
-      item('a/pic.png'), item('a/notes.docx'), item('a/scan', PDF_HEAD), item('a/README', 'just text'),
+      item('a/video.mov'), item('a/notes.docx'), item('a/scan', PDF_HEAD), item('a/README', 'just text'),
       item('a/x.PDF'), item('a/y.markdown'), item('a/z.txt'), item('a/w.md'),
     ], { readHead });
     expect(out.files.map((f) => f.name)).toEqual(['scan', 'w.md', 'x.PDF', 'y.markdown', 'z.txt']);
