@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Projects and chat scope
+
+- Upload a folder into a project and keep its paths. Files at different paths keep separate histories even when their contents match. Upload the same folder again to update it by path, and move a document with its history by renaming it to a full path. Migration 044 adds `project_documents.relative_path`.
+- Choose folders or files within selected projects in Chat. The selection is sent with each turn and isn't saved with the chat.
+- Accept supported source and configuration files as text in projects. Keep PNG, JPEG, WebP, `.raw` and `.bin` files as download-only attachments that are never indexed or sent to chat.
+- Show each project once in **Library → Projects** and file it into groups with **Groups** and **Confirm groups**.
+
+### Admin console
+
+- Review **Operations → Activity log** for account, permission, budget, project access and settings changes. Migration 043 stores IDs and changed values, not names or document content.
+- Confirm permission changes in **People** before they apply. Only changed permissions are written. **Manage** shows a person's memberships, recent changes, sole-owner projects and a deletion preview.
+- See previous and proposed values above **Save** in settings sections.
+
+### Learning memory
+
+- Pin notes so a full card keeps them. Notes pushed out move to **Inactive notes**, which are never sent to a model, where you can restore, swap or delete them.
+- Compact repeated notes with the helper model. Notes from chats on a self-hosted model are never sent to a cloud helper.
+- Six `USER_MEMORY_*` settings bound notes per card. Migration 045 adds pinned and inactive notes. See [Learning memory](docs/DEPLOYMENT.md#learning-memory) and [the user guide](docs/USER_GUIDE.md#what-the-assistant-remembers-about-you).
+
+### Upgrading
+
+- Migrations 043 and 044 have no Down block. Once a file is current at two paths, 044's older unique key can't be rebuilt without dropping rows. Take a backup first and restore it to downgrade. See [Maintenance](docs/MAINTENANCE.md#backup-and-restore).
+
 ## [2.23.0] - 2026-12-19
 
 - File a project in multiple personal groups and select projects or groups together in chat.

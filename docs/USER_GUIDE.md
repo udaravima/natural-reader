@@ -15,6 +15,7 @@ the [README](../README.md).)
 - [Library: documents on the server](#library-documents-on-the-server)
 - [Projects and people](#projects-and-people)
 - [Chat: models and streaming](#chat-models-and-streaming)
+- [What the assistant remembers about you](#what-the-assistant-remembers-about-you)
 - [Attaching a text file](#attaching-a-text-file)
 - [Speaking a message](#speaking-a-message)
 - [Asking a whole project](#asking-a-whole-project)
@@ -461,7 +462,8 @@ Notes:
 2. Write language preferences explicitly. For example, “Use the language of the latest question unless the person asks for another.” Keep the phone introduction and verification out of the profile.
 3. Check the selected model supports tools. Review web access, tool restrictions and round limits. A deployment with web search off disables it for every profile. Otherwise the profile can override the server default. Sending real values in a text file changes automatic search to approval first.
 4. In **Admin → Chat options → Media generation**, choose the providers and allowed profiles. **Allow all profiles** includes future profiles. When restricting access, select each intended profile. Saved pictures and media search have separate switches.
-5. Use **Try it** for tone. Then try a real chat with a fictional document, a question the document cannot answer and a follow-up in another language. Check the cited page, search consent and media buttons. Test Talk separately with the intended microphone and voice.
+5. Tick **Learn and adapt to each person** only for profiles that should keep notes about each person between chats. It is off by default and unavailable for The Librarian. People can still turn learning off for themselves. See [What the assistant remembers about you](#what-the-assistant-remembers-about-you).
+6. Use **Try it** for tone. Then try a real chat with a fictional document, a question the document cannot answer and a follow-up in another language. Check the cited page, search consent and media buttons. Test Talk separately with the intended microphone and voice.
 
 ### Settings that share one look
 
@@ -1344,6 +1346,77 @@ app.** There's no provider-management screen yet — an administrator adds,
 removes, or reconfigures providers in the server's `.env` file and
 [applies the new environment](MAINTENANCE.md#after-changing-env). If you want a model that isn't in the picker, ask whoever runs your
 deployment to add it.
+
+## What the assistant remembers about you
+
+Some assistant profiles keep short notes about you between chats, such as
+"Prefers plain English and step-by-step examples" or "Working through the
+lab 3 exercises". New chats start with those notes, so you don't have to
+repeat yourself.
+
+**Two switches must both be on.**
+
+| Switch | Who sets it | Where | Default |
+|---|---|---|---|
+| **Learn and adapt to each person** | An admin, per assistant profile | **Admin → Chat → Assistant**, in the profile editor | Off |
+| **Learn from my conversations** | You | **Settings → Chat → Personalization & learning memory** | On |
+
+The built-in **The Librarian** profile can't be made adaptive. On a new
+installation nothing is remembered until an admin creates another profile
+with **Learn and adapt to each person** ticked and you chat with it. Notes you
+type yourself follow the same rule: they reach only chats that use an adaptive
+profile. Phone calls and chats where you sent a text file's
+[real values](#attaching-a-text-file) never read or write notes.
+
+Turning **Learn from my conversations** off stops new notes and stops sending
+saved ones. It doesn't delete them. **Clear all saved memory** deletes every
+card, including pinned and inactive notes.
+
+**How notes get written.** In a chat with an adaptive profile, the assistant
+can save a note itself. Every few messages (four by default), a background
+step also reviews the recent conversation and updates the notes. In a chat on
+a cloud model this happens only if your administrator set up a helper model.
+Messages
+shorter than 40 characters are skipped. Messages with a text file's real
+values, and replies the assistant held back, are never reviewed. For a chat on
+a model that runs on your own server, the review runs only on a model on your
+own server. If none is available, it's skipped.
+
+**Where the notes go.** Notes travel with your messages to the model the chat
+uses. That includes a cloud model, even for notes first learned in a chat on a
+model on your own server. Read your cards before switching a chat to a cloud
+model if that matters to you.
+
+**Cards.** Notes are grouped on cards. A chat receives at most two of them:
+
+- **Global preferences**: in every chat with an adaptive profile.
+- **Project progress**: only in chats about that one project.
+- **Profile progress**: only in chats with that profile and no single project.
+  A chat about one project uses the project card instead. A chat over several
+  projects, groups or **All library documents** uses the profile card.
+
+Project and profile cards show the first eight characters of the project's or
+profile's id, not its name. The counter beside each title, such as (3/8),
+shows active notes against the limit. By default a card holds 8 notes of up to
+150 characters each. Your administrator can change both.
+
+| Control | What it does |
+|---|---|
+| **Add** | Saves the typed note on **Global preferences**. |
+| **Pin** / **Unpin** | A pinned note stays when the card is full, and the assistant can't overwrite it. |
+| **Edit**, **Save**, **Cancel** | Changes the wording of a note. |
+| **Remove** | Deletes an active note. |
+| **Compact** | Shown when a card has two or more unpinned notes. Merges repeated notes into fewer, using the server's helper model. Pinned notes are never merged. |
+| **Inactive notes (N) — not sent to AI** | Notes pushed out when a card was full, or dropped by **Compact**. They are never sent to a model. **Restore** returns one when the card has room. **Replace…** then **Swap with:** trades it for an active note. **Delete** removes one. **Clear inactive** removes them all. |
+
+**Compact** is missing when the server has no helper model.
+**Local-only (cloud compact off)** means the card holds notes from a chat on a
+model on your own server. Only a helper model on your own server may compact
+it, and the server has none, so the notes are never sent out to be compacted.
+
+**When a change takes effect.** Edits you make in Settings reach every chat
+from its next message. A note the assistant saves during a chat is used from
+your next chat, or by an open chat after it has been idle for 30 minutes.
 
 ## Attaching a text file
 

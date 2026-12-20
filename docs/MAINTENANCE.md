@@ -313,7 +313,7 @@ npm ci && npm run build
   just restored). It matters when the release changed Keycloak's version: a
   newer Keycloak would upgrade the restored realm, and that can't be undone.
 - Anything written since the backup is lost.
-- Check each migration before considering a downgrade. Migration 040 has no Down block. Restore the coordinated pre-upgrade backup on a separate system and verify it before switching traffic. A restored queue can still contain approved jobs. Isolate renderers during a recovery drill to prevent duplicate charges.
+- Check each migration before considering a downgrade. Migrations 040–044 have no Down block. For 042 and 044 the older unique keys can't be rebuilt without choosing which rows to drop: after 042 a person can file one project in several groups, and after 044 the same file can be current at two folder paths. Migration 045's manual Down fails if any memory card is longer than 1,200 characters, which happens only after raising `USER_MEMORY_SCOPE_MAX_CHARS`. Restore the coordinated pre-upgrade backup on a separate system and verify it before switching traffic. A restored queue can still contain approved jobs. Isolate renderers during a recovery drill to prevent duplicate charges.
 - **Not checked:** a rollback end to end on a real deployment.
 
 ## Rotating the Keycloak secrets

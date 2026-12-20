@@ -430,7 +430,21 @@ What follows from them:
 
 **All library documents** in the scope menu opts a chat into search across visible indexed uploads, shares and current project documents. Each turn sends `context.library=true` with `project_id=null` and requires Reader and Chat access. The server rechecks visibility every turn. Reopening a chat requires choosing this scope again.
 
-Project chat searches indexed current versions in one project. To ask about
+**Several projects, groups and files.** **Select projects or groups** sends
+`context.project_ids` (one or more project ids; a personal group expands to
+its projects in the browser). The turn also needs Reader access, and
+`project_ids` can't be combined with `doc_id`, `project_id` or `library`
+(`422`). If the caller isn't a member of every listed project, the turn is
+refused (`404`, "A selected project is unavailable. Choose projects again.").
+**Choose folders or files** adds `context.project_files`, a map from a listed
+project id to the project document ids to keep. A key outside `project_ids`,
+or an empty list, is `422`. A folder choice is expanded to its files when
+chosen, so files added later aren't included. Neither field is stored with the
+chat: the browser sends them on every turn, and the stored single project is
+cleared. With several projects, a file under a folder is cited as
+`project name/path`. Identical bytes at two paths are searched once.
+
+Project chat searches indexed current versions only. To ask about
 an older version, open it from history and use single-document chat.
 Searching the Library filters document metadata. It does not set chat scope.
 Choosing the Librarian profile does not grant access to additional documents.

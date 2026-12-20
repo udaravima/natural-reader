@@ -10,7 +10,8 @@ the Library). How people use it: [USER_GUIDE.md](USER_GUIDE.md#projects-and-peop
 This document is the developer's view.
 
 Migrations **009**, **010**, **011** and **012**, **017** for project roles,
-**018** for document versions, **038** for project history and **039** for optional retention.
+**018** for document versions, **038** for project history, **039** for optional retention,
+**041** and **042** for personal project groups and **044** for [folder paths](#folder-paths-migration-044).
 
 ### Document pictures and chat files
 
@@ -28,7 +29,7 @@ What belongs to someone is a **library entry** ("I have this") or a
 |---|---|---|---|
 | **Content** | `documents` | nobody | bytes on disk, canonical `file_name`, type, size, page count, chunks + embeddings, extraction/indexing state, `extracted_by` |
 | **Library entry** | `library_entries` | one user | "I have this": optional personal `file_name`/`tags`, `added_at`, `added_via` (`upload` \| `shared`), `shared_by` |
-| **Project placement** | `project_documents` | a project | "this project has this content", `added_by`, `added_at`. Since migration 018 each row is one **version** of a project document; see "Versions (V1)" |
+| **Project placement** | `project_documents` | a project | "this project has this content", `added_by`, `added_at`. Since migration 018 each row is one **version** of a project document; see "Versions (V1)". Since migration 044 a row from a folder upload also has a `relative_path`; see "Folder paths" |
 
 The content's id (`doc_id`) is the **SHA-256 of the bytes, computed by the
 server** on upload — never trusted from the client. Uploading a file whose
@@ -426,6 +427,42 @@ characters); the `doc_describe_jobs` queue; and `helper` to
 a Contributor presses **Write tags for N documents**. The Down steps are in the
 migration's header.
 
+### Folder paths (migration 044)
+
+A project used to be one flat list named by file name. Migration 044 adds
+`project_documents.relative_path`, the path a folder upload gave the file,
+such as `course/labs/starter/README.md`. Flat uploads leave it `NULL`.
+
+- **Uniqueness.** A current placement without a path is unique by content
+  within the project, as before. A current placement with a path is unique
+  by path. So the same bytes can be current at `labs/starter/README.md` and
+  `labs/solution/README.md`, each with its own history. Project chat searches
+  identical bytes once.
+- **Matching.** A folder upload matches by path only: an existing path gets a
+  new version, an unknown path is `new`. A flat upload's name match
+  ignores placements that have a path, so it never versions a folder file by
+  its file name. Paths are case-sensitive.
+- **Validation** (`server/services/project_paths.py`). At most 1,024 bytes
+  and 64 parts, each part at most 255 characters with no leading dot and no
+  leading or trailing spaces. No `node_modules` part, no `\` or `:`, no
+  control characters. The last part must equal the file name. Otherwise
+  `422 bad_path`. A path is a display name only, never a host filename or
+  storage key.
+- **Moving.** Renaming a current document to a full project path moves it
+  with its history (`PATCH /v1/projects/{id}/history/{document_id}/name`,
+  Maintainer+). The extension must stay the same (`422 extension`). A path
+  already in use is `409 path_taken`. The body's `version` must be the
+  current version, and an optional `previous_name`, when sent, must be the
+  current name. Otherwise the move is `409 stale_version`.
+- **Download-only files.** Project uploads also accept supported UTF-8 source
+  and configuration files, filed as text. PNG, JPEG, WebP, `.raw` and `.bin`
+  files are stored as `attachment`: downloadable, never extracted, indexed,
+  described by the helper or searched by chat. Bytes already stored in the
+  other format are `409 type_conflict`.
+
+Downgrading past 044 needs the pre-upgrade backup. See
+[MAINTENANCE.md](MAINTENANCE.md#backup-and-restore).
+
 ## API surface
 
 ### Documents (`server/routers/docs.py`)
@@ -478,6 +515,13 @@ route's role gets `403 insufficient_role`.
 | `POST /v1/projects/{id}/documents/{document_id}/merge` | Maintainer+ | JSON `{"from": <document id>}`: that document is absorbed into `{document_id}`, which stays. One-way. → `200` with the surviving row. Merging a document into itself is `409 merge_self`. |
 | `DELETE /v1/projects/{id}/documents/{document_id}` | Maintainer+ | `204`. Removes the document and its whole history. |
 
+| `POST /v1/projects/{id}/documents/find-text` | Reader+ | JSON `{query}` (1–200 characters) → the ids of current, indexed documents whose passages contain the words. Full-text match only: no embedding model is called. The Documents tab uses it for **Include indexed text**. |
+
+For a folder file, `name` here is its full project path
+(`COALESCE(relative_path, file_name)`), and the list sorts by it. In
+`GET /v1/docs`, each project chip of such a file also carries `path`.
+Download-only files list with state `attachment`.
+
 `409` bodies name the document involved as `{document: {id, name, version}}`.
 The codes: `already_current`, `current_elsewhere`, `older_version`,
 `name_exists`, `is_current`, `merge_self`. Changes are recorded in the
@@ -525,6 +569,12 @@ What the plan's `action` means, and what the upload does with it:
 - **No library entry** is added: the file is held by the project, as with
   **Upload new version**. The uploader is recorded on the indexing job and hears
   how it ended. Each filing writes the project's Activity entry.
+- **Folder paths.** Each plan file and each upload may carry `relative_path`
+  (the folder name included, last part equal to `name`). With a path, the
+  match is by [path](#folder-paths-migration-044), not by name. An upload
+  whose `document_id` no longer sits at that path is `409 path_changed`, and
+  `on_match=separate` on a path in use is `409 path_taken`. Re-plan the
+  folder after either.
 - **A repeated name inside one batch** is the caller's to handle: each request
   is judged against the project only. The screen skips the later files by
   default; a script asks for the plan first, or passes `document_id`.
@@ -662,6 +712,7 @@ re-extraction from the file until the document is indexed again.
 | `indexing` | embedding in progress |
 | `indexed` | searchable |
 | `failed` | extraction or embedding failed (error recorded) |
+| `attachment` | a download-only project file (image, `.raw`, `.bin`); never extracted or indexed; `POST /v1/docs/{doc_id}/index` (**Retry index**) refuses it with `409 attachment` |
 
 A document whose file has no extractable text (a scanned PDF with no text
 layer) ends `failed` with "No text found — try Convert (OCR).", not
@@ -691,6 +742,11 @@ emails, names, file names or search text). It goes to the normal server log
 and to its own rotating file, `LOG_AUDIT_FILE` (default
 `<LOG_DIR>/audit.log`).
 
+This log is separate from the admin console's **Activity log** (migration 043,
+table `admin_activity`), which keeps admins' account, project-access and
+settings changes in the database. See
+[USER_GUIDE.md](USER_GUIDE.md#activity-log).
+
 ## Capability coordination with the auth track
 
 The read routes here are guarded by **both** `require_capability("reader")`
@@ -710,7 +766,9 @@ always gets type-ahead over everyone.
 ## Current capabilities and limits
 
 - [Project chat](CHAT_WITH_PDF.md#66-asking-a-whole-project-c21) searches the
-  indexed current versions in one project. Library search filters metadata.
+  indexed current versions in one project, or in several projects and
+  personal groups chosen together, optionally narrowed to chosen folders or
+  files. Library search filters metadata.
   The Librarian profile does not extend chat to every accessible project.
 - History supports opening, restoring and deleting old versions. Merging
   preserves the versions and has no undo action. **Keep both** during filing

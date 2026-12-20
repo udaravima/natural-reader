@@ -1159,6 +1159,66 @@ its result.
   (`{id, name}` or `null`); `name` is `null` when the caller can no longer see
   the project.
 
+### Learning memory
+
+Adaptive profiles can keep short notes about each person
+([what people see and control](USER_GUIDE.md#what-the-assistant-remembers-about-you)).
+Nothing is learned or sent to a model until an admin ticks **Learn and adapt
+to each person** on a profile other than The Librarian, which can't be
+adaptive. Notes people type in Settings are stored either way. Each person's own
+**Learn from my conversations** switch is on by default (migration 037).
+
+Six settings bound the notes. Each limit applies **per card**: one global card
+per person, plus one per project and one per profile. A chat receives at most
+two cards: the global card and the project card, or the profile card when the
+chat has no single project. Chats over several projects, groups or the whole
+Library count as having no single project. A value that isn't a whole number, or is outside its range,
+logs a warning and the default applies. It is not clamped to the nearest end.
+
+| Variable | Default | Range | Meaning and unit |
+|---|---|---|---|
+| `USER_MEMORY_MAX_NOTES` | `8` | 1–40 | Active notes per card. |
+| `USER_MEMORY_NOTE_MAX_CHARS` | `150` | 40–500 | Characters per note. A longer note is cut at a word boundary and ends with "…". |
+| `USER_MEMORY_SCOPE_MAX_CHARS` | `1200` | 200–16000 | Characters in one card's bullet list as sent to the model, about 300 tokens at the default. Characters, not tokens. |
+| `USER_MEMORY_ARCHIVED_MAX_NOTES` | `24` | 0–100 | Inactive notes kept per card. They are never sent to a model. `0` keeps none: a note pushed out of a full card is discarded. |
+| `USER_MEMORY_SESSION_TTL_S` | `1800` | 0–86400 | Seconds a chat must sit idle before it reloads the notes. `0` reloads them on every message. |
+| `USER_MEMORY_CONSOLIDATE_TURNS` | `4` | 1–50 | Completed user turns between background reviews of a conversation. Messages under 40 characters are skipped. |
+
+**Which limit wins.** A card drops its oldest unpinned notes to Inactive until
+both the note count and the character total fit. At the maximums, 40 notes of
+500 characters would be 20,000 characters, so `USER_MEMORY_SCOPE_MAX_CHARS`
+cuts first. The prompt cost per chat is two cards: at the defaults at most
+2,400 characters (about 600 tokens), at the maximums 32,000.
+
+**Lowering a limit.** Startup doesn't trim existing cards. A card is trimmed
+the next time it changes, and until then it is sent at its old length. If a
+person pinned more than the new limit allows, their oldest pinned notes move
+to Inactive too and lose the pin.
+
+**Why the idle reload exists.** A chat stores a snapshot of the notes so the
+start of its prompt stays identical from message to message, which keeps a
+provider's prompt cache useful. A person's edits in Settings clear every
+snapshot they own, so edits apply from the next message. A lower
+`USER_MEMORY_SESSION_TTL_S` brings the assistant's own notes in sooner at the
+cost of more cache misses.
+
+**Which model reads the notes.** The background review and **Compact** use the
+[helper model](#embeddings-provider-model-and-re-embedding). With no helper,
+**Compact** is unavailable, and chats on a cloud model get no background
+review (the model's own `remember_about_user` calls still save notes). For a
+chat on a model that runs on your own server, the review uses the helper only
+if it runs on your own server too, otherwise the chat's own model, and the
+card is marked `local_only`. **Compact** then refuses a cloud helper for that
+card. Saved notes are still sent with later chats to whatever model
+those chats use, including a cloud model. Phone calls and turns that carry a
+text file's real values never read or write notes.
+
+**Migration 045** adds `pinned_notes`, `archived_notes` and `local_only` to
+`user_memories` and raises the stored-length check from 1,200 to 16,000
+characters. Its Down steps are in the file header and are run by hand. They
+fail if any card is longer than 1,200 characters, which can happen only after
+raising `USER_MEMORY_SCOPE_MAX_CHARS`.
+
 ## Voice input
 
 The microphone button in the chat message box. A person speaks, the server turns

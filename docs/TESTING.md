@@ -46,6 +46,8 @@ Run the full suites on the candidate commit. The dated counts below are historic
 |---|---|---|
 | Background replies | `server/tests/test_chat_turns.py`, `src/hooks/useChatEngine.test.js` | Start a long reply, close the tab and reopen it. Stop that reply, continue it and retry an eligible failure with an attachment. |
 | Profiles and search | `test_adaptive_profiles.py`, `test_chat_pending_web.py`, `test_chat_web_consent.py` | Try all four modes with Ask, Auto and Off. Delay a lookup, check independent work, check the final cited result and cancel another lookup. |
+| Learning memory | `test_user_memory_lifecycle.py`, `test_adaptive_profiles.py`, `PersonalizationSection.test.jsx` | With an adaptive profile, pin a note and fill the card. Check the pinned note stays and the oldest unpinned note moves to Inactive. Restore and swap it. After a chat on a self-hosted model, check **Compact** refuses a cloud helper. Turn learning off and check the next chat gets no notes. |
+| Project folders and file scope | `test_project_upload.py`, `test_project_documents_routes.py`, `test_chat_project_scope.py`, `useBulkUpload.test.js`, `uploadBatch.test.js` | Upload a fictional course folder whose starter and solution files match. Re-upload after one change and one move. Choose only the starter files in Chat and check every citation stays inside them. |
 | Steering and clarification | `useChatFollowUp.test.js`, `test_chat_orchestrator.py` | Queue one message, change chats, return and verify only one send. Steer a second reply. Answer a clarification after a reload. |
 | Inline calls and media | `ChatView.citations.test.jsx`, `ChatView.images.test.jsx`, `MediaSettings.test.jsx`, `test_chat_media.py` | Check call order with emoji. Inspect network traffic before loading a link. Confirm, cancel, retry and download a render. Verify a second account cannot access its job or file. |
 | Talk and phone | `test_chat_orchestrator.py`, `test_phone_verified_calls.py`, `test_phone_keypad.py` | Ask ordinary Sinhala and Tamil questions without a language request. Compare transcript, reply language and pronunciation separately. Check named and fallback greetings after verification. |
@@ -293,6 +295,7 @@ scripted dance (see ledger below) and the rig in `deploy/README.md`.
 | | patch_sets_and_clears_budget | set / explicit-null-clears distinction |
 | | patch_budget_round_trip | set → read-back |
 | | patch_rejects_negative_budget | validation → 422 |
+| | activity_history_and_member_privacy | the activity log (migration 043) pages back with `before`, records each change's old and new value, keeps a deleted account by ID without its email, and refuses the log and a person's details to non-admins (403) |
 
 ### Model listing (`GET /v1/inference/models`)
 
