@@ -1378,14 +1378,36 @@ step also reviews the recent conversation and updates the notes. In a chat on
 a cloud model this happens only if your administrator set up a helper model.
 Messages
 shorter than 40 characters are skipped. Messages with a text file's real
-values, and replies the assistant held back, are never reviewed. For a chat on
-a model that runs on your own server, the review runs only on a model on your
-own server. If none is available, it's skipped.
+values, and replies the assistant held back, are never reviewed. A chat on a
+model that runs on your own server is reviewed only by a model on your own
+server, and so is a chat you switched to a cloud model while its last eight
+messages still include one from your own server. If no such model is
+available, the review is skipped. Other chats on a cloud model are reviewed
+without their **Local** notes: the review never sees them and leaves them as
+they are.
 
-**Where the notes go.** Notes travel with your messages to the model the chat
-uses. That includes a cloud model, even for notes first learned in a chat on a
-model on your own server. Read your cards before switching a chat to a cloud
-model if that matters to you.
+**Where the notes go.** A note learned in a chat on a model that runs on your
+own server is marked **Local**. Chats on a cloud model never receive Local
+notes, whether in the prompt, in the assistant's report of what it saved, or
+in a background review or **Compact**. Notes you type in Settings, and notes
+learned in chats on cloud models, go to whatever model the chat uses. To let
+cloud models use a Local note, choose **Allow in cloud chats** on it. Editing
+a Local note keeps the mark. When the assistant in a chat on your own server,
+or that chat's background review, rewords a note cloud models can already
+see, the note stays visible to them only if the new wording differs in case,
+punctuation or spacing alone. "Prefers metric units."
+stays. "Prefers metric units except in exams", "Is vegetarian" written over
+"Is not vegetarian", and the same words in another order all become Local.
+Symbols count like words, so "Budget is €500" written over "Budget is $500"
+becomes Local too. A card's title shows how many of its active notes are
+Local, for example **Global preferences (5/8) · 2 Local**.
+
+One thing the mark can't cover: switching a chat from a model on your own
+server to a cloud model sends the chat's earlier messages to the cloud model,
+as any model switch does, and with them the notes the assistant saved or
+changed earlier in that chat. An earlier reply that mentioned a Local note, or
+a Local note the assistant saved or changed there, goes with them. Start a new
+chat for the cloud model if that matters to you.
 
 **Cards.** Notes are grouped on cards. A chat receives at most two of them:
 
@@ -1395,8 +1417,12 @@ model if that matters to you.
   A chat about one project uses the project card instead. A chat over several
   projects, groups or **All library documents** uses the profile card.
 
-Project and profile cards show the first eight characters of the project's or
-profile's id, not its name. The counter beside each title, such as (3/8),
+Project and profile cards are titled with the project's or profile's name,
+for example **Project: Thesis**. A card for a project you're no longer in is
+titled **A project you're no longer in**, without the project's current name.
+A card for a deleted profile is titled **A deleted profile**, and one for a
+profile that was turned off shows **(turned off)** after its name. The counter
+beside each title, such as (3/8),
 shows active notes against the limit. By default a card holds 8 notes of up to
 150 characters each. Your administrator can change both.
 
@@ -1406,13 +1432,29 @@ shows active notes against the limit. By default a card holds 8 notes of up to
 | **Pin** / **Unpin** | A pinned note stays when the card is full, and the assistant can't overwrite it. |
 | **Edit**, **Save**, **Cancel** | Changes the wording of a note. |
 | **Remove** | Deletes an active note. |
-| **Compact** | Shown when a card has two or more unpinned notes. Merges repeated notes into fewer, using the server's helper model. Pinned notes are never merged. |
+| **Local** badge, **Allow in cloud chats** | **Local** marks a note learned in a chat on a model on your own server; cloud models never see it. **Allow in cloud chats** removes the mark from that one note. |
+| **Compact** | Shown when a card has notes it can merge. Merges repeated notes into fewer, using the server's helper model. Pinned notes are never merged. Local notes and other notes are compacted separately, never into one note, and Local notes only by a helper on your own server. |
 | **Inactive notes (N) — not sent to AI** | Notes pushed out when a card was full, or dropped by **Compact**. They are never sent to a model. **Restore** returns one when the card has room. **Replace…** then **Swap with:** trades it for an active note. **Delete** removes one. **Clear inactive** removes them all. |
 
 **Compact** is missing when the server has no helper model.
-**Local-only (cloud compact off)** means the card holds notes from a chat on a
-model on your own server. Only a helper model on your own server may compact
-it, and the server has none, so the notes are never sent out to be compacted.
+**Local-only (cloud compact off)** means every note Compact could merge on the
+card is Local, and the server has no helper model of its own, so the notes are
+never sent out to be compacted. When a cloud helper compacts a card's other
+notes but there is no helper on your own server for its Local notes, Settings
+says **Local notes were left as they are: no local helper model is set up.**
+If your notes change while Compact is working, it stops without saving and
+asks you to try again.
+
+**A full card of Local notes.** A full card usually pushes out its oldest
+unpinned note. A review that can't see the Local notes (a cloud chat's
+review) is the exception: it keeps them and puts them after its own notes, so
+its own notes are pushed out first. On a full card whose active notes are all
+Local, every note that review writes goes straight to **Inactive**.
+
+**No assistant learns yet.** At the top of the panel, Settings names the
+assistants that use your notes ("Used in chats with: …"). If none does, it
+says so: notes you add are kept, but no chat uses them until an administrator
+turns on **Learn and adapt to each person** for a profile.
 
 **When a change takes effect.** Edits you make in Settings reach every chat
 from its next message. A note the assistant saves during a chat is used from

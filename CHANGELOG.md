@@ -19,12 +19,17 @@ All notable changes to this project will be documented in this file.
 
 ### Learning memory
 
+- **Privacy fix:** notes learned in a chat on a self-hosted model are no longer sent to cloud models in later chats. Each such note is marked **Local** and left out of cloud turns, the remember tool's replies, cloud reviews and cloud Compact. A chat switched from a local to a cloud model rebuilds its memory snapshot, and is reviewed only by a self-hosted model while its last eight messages include one from a self-hosted model. Migration 046 adds per-note marks. Existing cards flagged local get every note marked, and people can release a note with **Allow in cloud chats**.
+- Memory cards show the project's or profile's name instead of an 8-character id, and never the current name of a project you've left. Settings says which assistants use your notes, or that none does yet.
 - Pin notes so a full card keeps them. Notes pushed out move to **Inactive notes**, which are never sent to a model, where you can restore, swap or delete them.
-- Compact repeated notes with the helper model. Notes from chats on a self-hosted model are never sent to a cloud helper.
+- Compact repeated notes with the helper model. Local notes and other notes are compacted separately, and Local notes only by a self-hosted helper. Compact and the background review save nothing if the card changed while the helper worked.
 - Six `USER_MEMORY_*` settings bound notes per card. Migration 045 adds pinned and inactive notes. See [Learning memory](docs/DEPLOYMENT.md#learning-memory) and [the user guide](docs/USER_GUIDE.md#what-the-assistant-remembers-about-you).
 
 ### Upgrading
 
+- Migration 046 marks every note on cards already flagged `local_only` as Local, because 045 didn't record which notes came from a self-hosted model. Its manual Down drops the per-note marks.
+- Don't run a build from before 046 against an upgraded database where people use cloud models: it sends every note, Local ones included, to cloud models. Restore the pre-upgrade backup to downgrade. See [Maintenance](docs/MAINTENANCE.md#backup-and-restore).
+- Reload Settings tabs left open across the upgrade: an old tab saves without the Local marks, so a note edited there loses its mark.
 - Migrations 043 and 044 have no Down block. Once a file is current at two paths, 044's older unique key can't be rebuilt without dropping rows. Take a backup first and restore it to downgrade. See [Maintenance](docs/MAINTENANCE.md#backup-and-restore).
 
 ## [2.23.0] - 2026-12-19

@@ -1185,7 +1185,11 @@ logs a warning and the default applies. It is not clamped to the nearest end.
 | `USER_MEMORY_CONSOLIDATE_TURNS` | `4` | 1–50 | Completed user turns between background reviews of a conversation. Messages under 40 characters are skipped. |
 
 **Which limit wins.** A card drops its oldest unpinned notes to Inactive until
-both the note count and the character total fit. At the maximums, 40 notes of
+both the note count and the character total fit. A review that can't see the
+local notes (a cloud chat's review) is the exception: it keeps them and adds
+them after its own notes, so its own notes are dropped first, and on a full
+card whose active notes are all local, every note it writes goes straight to
+Inactive. At the maximums, 40 notes of
 500 characters would be 20,000 characters, so `USER_MEMORY_SCOPE_MAX_CHARS`
 cuts first. The prompt cost per chat is two cards: at the defaults at most
 2,400 characters (about 600 tokens), at the maximums 32,000.
@@ -1205,19 +1209,70 @@ cost of more cache misses.
 **Which model reads the notes.** The background review and **Compact** use the
 [helper model](#embeddings-provider-model-and-re-embedding). With no helper,
 **Compact** is unavailable, and chats on a cloud model get no background
-review (the model's own `remember_about_user` calls still save notes). For a
-chat on a model that runs on your own server, the review uses the helper only
-if it runs on your own server too, otherwise the chat's own model, and the
-card is marked `local_only`. **Compact** then refuses a cloud helper for that
-card. Saved notes are still sent with later chats to whatever model
-those chats use, including a cloud model. Phone calls and turns that carry a
-text file's real values never read or write notes.
+review (the model's own `remember_about_user` calls still save notes).
+
+Each note learned in a chat on a model that runs on your own server is marked
+local (`user_memories.local_notes`, matched by note text). A model counts as
+local by the same rule as the Models view's **Local** tag, and when the app
+can't tell, the note is marked local. When `remember_about_user` or the
+background review in such a chat rewords a note that is not local, the result
+stays unmarked only if it differs from that note in case, punctuation or
+spacing alone. Any other change, even dropping or reordering words, makes it
+local. Symbols count like words: changing `<` to `>`, `$` to `€`, `C++` to
+`C` or one emoji to another makes the note local. Punctuation, as Unicode
+defines it, doesn't count, and that includes `#`, `%`, `&`, `*` and `-`. Local
+notes never reach a cloud model, except through a switched chat's own history
+(below):
+
+- **The prompt.** A turn on a cloud model gets the card without its local
+  notes. A chat's memory snapshot records which kind of turn it was built for,
+  so switching a chat from a local model to a cloud one rebuilds it rather
+  than reusing the local version.
+- **The tool result.** `remember_about_user` never echoes a local note it
+  pushed out or replaced, in any turn; it reports only a count
+  (`hiddenLocalNotes`). The result is replayed to the chat's next turns,
+  whichever model they use. In a cloud turn the tool also never overwrites a
+  local note: it adds the new note instead.
+- **The background review.** The review is local if the chat's current model
+  is local, or if any of the messages it reads (the last eight) was written
+  on a local model or has no model recorded. That includes a chat switched
+  from a local model to a cloud one. A local review uses the helper only if it
+  runs on your own server too, otherwise the chat's current model if that is
+  local; with neither, it is skipped. It reads every note and marks its new
+  notes local. Any other review gets the cards without their local notes and
+  carries those notes through unchanged, so any helper may run it and its
+  notes aren't marked.
+- **Compact.** Local notes and other notes are compacted in separate helper
+  calls, never merged with each other. Local notes need a helper on your own
+  server; the others may use a cloud helper.
+- **Races.** The review and **Compact** write nothing if the card changed
+  while the helper was working. The next run tries again, and Settings asks
+  the person to retry **Compact**.
+
+A person can remove the mark from one note with **Allow in cloud chats** in
+Settings. `user_memories.local_only` is kept and means "this card has at least
+one local note". Phone calls and turns that carry a text file's real values
+never read or write notes. Switching a chat between models still sends its
+earlier messages to the new model, as it always has, and with them the notes
+the assistant saved or changed in that chat (the remember tool's calls, old
+wording included). A local note can reach a cloud model that way.
 
 **Migration 045** adds `pinned_notes`, `archived_notes` and `local_only` to
 `user_memories` and raises the stored-length check from 1,200 to 16,000
 characters. Its Down steps are in the file header and are run by hand. They
 fail if any card is longer than 1,200 characters, which can happen only after
 raising `USER_MEMORY_SCOPE_MAX_CHARS`.
+
+**Migration 046** adds `user_memories.local_notes` and
+`chat_sessions.user_context_local`. Cards already flagged `local_only` get
+every note, active and inactive, marked local, because 045 didn't record which
+note came from the local chat. The app reads any card flagged `local_only`
+with no marks the same way, since only a build from before 046 can write one,
+and stores the marks on the card's next write. People can release notes one
+by one with **Allow in cloud chats**. Its Down steps are in the file header
+and are run by hand. A build from before 046 sends every note, local ones
+included, to cloud models: see [Maintenance](MAINTENANCE.md#backup-and-restore)
+before downgrading.
 
 ## Voice input
 
