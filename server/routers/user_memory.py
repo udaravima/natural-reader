@@ -19,6 +19,9 @@ from ..services import user_memory
 
 router = APIRouter(tags=["memory"])
 
+# Who has a Compact running in this process: one per person, so nobody can fill the helper's queue alone.
+_COMPACTING: set[str] = set()
+
 
 class MemoryToggleIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -86,8 +89,10 @@ async def put_my_memory_notes(
 async def compact_my_memory(
     body: MemoryCompactIn,
     principal: deps.Principal = Depends(deps.require_capability("chat")),
-    conn=Depends(deps.get_conn, scope="function"),
+    open_conn=Depends(deps.auth_conn),
 ):
+    """Runs while the person waits. No pooled connection is held meanwhile: the helper takes one memory call at a
+    time for the whole server, so a request can wait in that queue for minutes (tests/test_memory_compact_route.py)."""
     kind = body.scopeKind.strip().lower()
     if kind not in user_memory.SCOPES:
         raise refusal(422, "invalid", f"scopeKind must be one of {', '.join(user_memory.SCOPES)}.")
@@ -95,12 +100,15 @@ async def compact_my_memory(
     if kind != "global" and not sid:
         raise refusal(422, "invalid", "scopeId is required for non-global memory.")
 
-    ok, reason = await user_memory.compact_scope(
-        str(principal.user_id), kind, sid, invalidate_snapshots=True,
-    )
-    if not ok:
-        if reason == "too_few":
-            return {**await user_memory.list_memories(conn, str(principal.user_id)), "compacted": False, "reason": "too_few"}
+    uid = str(principal.user_id)
+    if uid in _COMPACTING:
+        raise refusal(409, "compacting", "Your notes are already being compacted. Wait for that to finish.")
+    _COMPACTING.add(uid)
+    try:
+        ok, reason = await user_memory.compact_scope(uid, kind, sid, invalidate_snapshots=True)
+    finally:
+        _COMPACTING.discard(uid)
+    if not ok and reason != "too_few":
         if reason == "local_only":
             raise refusal(409, "local_only", "The notes left to compact come from a local model chat and cannot be compacted with a cloud helper model.")
         if reason == "changed":
@@ -113,7 +121,11 @@ async def compact_my_memory(
             raise refusal(429, "over_budget", "Daily token budget reached; try compacting again tomorrow.")
         raise refusal(502, reason, "Could not compact memory notes right now.")
 
-    return {**await user_memory.list_memories(conn, str(principal.user_id)), "compacted": True, "localSkipped": reason == "local_skipped"}
+    async with open_conn() as conn:
+        listed = await user_memory.list_memories(conn, uid)
+    if not ok:
+        return {**listed, "compacted": False, "reason": "too_few"}
+    return {**listed, "compacted": True, "localSkipped": reason == "local_skipped"}
 
 
 @router.delete("/v1/me/memory")
