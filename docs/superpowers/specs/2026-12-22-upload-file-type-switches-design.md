@@ -1,6 +1,6 @@
 # File-type switches for project uploads
 
-Status: proposed 2026-12-22, waiting for the owner's approval. Nothing is built.
+Status: approved by the owner and built, 2026-12-22.
 
 ## Why
 
@@ -16,8 +16,8 @@ On a project's **Documents** tab, after **Upload files**, **Upload folder** or a
 ```
 Upload to "Thesis"
 Which file types should go up?
-  [on ]  Markdown  .md     40
   [on ]  PDF       .pdf    12
+  [on ]  Markdown  .md     40
   [off]  Python    .py    230
 All on · All off
 3 files aren't supported: left out

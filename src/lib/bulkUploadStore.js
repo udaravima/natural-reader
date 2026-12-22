@@ -4,10 +4,11 @@
  * its progress the moment someone looked elsewhere, while its requests went on unseen. Here the batch carries on,
  * and the tab shows it again when it comes back.
  *
- * Phases: idle → reading (hashing, one file at a time) → planned (the server's answer, one choice per row) →
- * sending (two files at a time) → done. A row's status while sending: waiting | sending | done | failed | stopped.
+ * Phases: idle → types (one switch per file type, when the pick has more than one) → reading (hashing, one file at a
+ * time) → planned (the server's answer, one choice per row) → sending (two files at a time) → done. A row's status
+ * while sending: waiting | sending | done | failed | stopped.
  */
-import { collect, defaultChoice, markRepeats, requestFor } from './uploadBatch';
+import { collect, defaultChoice, markRepeats, requestFor, startingTypes, typeGroups, typeOf } from './uploadBatch';
 import { canHash, digestFile, readHead } from './fileDigest';
 
 const IN_FLIGHT = 2;
@@ -16,8 +17,25 @@ export const SIGNED_OUT = 'You were signed out. Sign in, then drop the files aga
 export const ACCESS_LOST = 'You can no longer add documents to this project.';
 
 // `describe`: the panel's "Write tags and descriptions" tick (helper spec §5.3), on for every new batch.
-const IDLE = Object.freeze({ phase: 'idle', rows: [], leftOut: 0, hashed: true, progress: null, summary: null,
-  error: null, missing: [], describe: true });
+const IDLE = Object.freeze({ phase: 'idle', types: [], offTypes: [], rows: [], leftOut: 0, hashed: true, progress: null,
+  summary: null, error: null, missing: [], describe: true });
+
+// The file types switched off last time, for every project in this browser. Storage can be blocked or hold anything.
+const OFF_KEY = 'neural-pdf-uploadTypesOff';
+function rememberedOff() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(OFF_KEY));
+    return Array.isArray(ids) ? ids : [];
+  } catch {
+    return [];
+  }
+}
+function rememberOff(types) {
+  const elsewhere = rememberedOff().filter((id) => !types.some((t) => t.id === id)); // not in this pick: left as it was
+  try {
+    localStorage.setItem(OFF_KEY, JSON.stringify([...elsewhere, ...types.filter((t) => !t.on).map((t) => t.id)]));
+  } catch { /* a blocked store: the switches still work for this pick */ }
+}
 
 // The person can no longer upload here: signed out, their role lowered, removed from the project (a 404 on a row
 // that named no document; one that named a document may just have lost that document), or the capability revoked.
@@ -44,6 +62,7 @@ function createBatch(projectId) {
   let api = null;
   let onLanded = null;
   let generation = 0; // a newer pick or a reset makes an older pick's late answers stale
+  let pickedNow = null; // { files, documents, canMove }: the whole pick, off types included, for going back to them
   let queue = [];
   let inFlight = 0;
   let halted = false;
@@ -113,6 +132,53 @@ function createBatch(projectId) {
     }
   }
 
+  // Hash the files whose type is on, one at a time, and ask the server what each would become.
+  async function planPick(mine) {
+    const { files: all, documents, canMove } = pickedNow;
+    const { types } = state;
+    const files = all.filter((f) => types.find((t) => t.id === typeOf(f.name))?.on);
+    set({ phase: 'reading', error: null, rows: [], missing: [], hashed: canHash(), progress: { done: 0, total: files.length },
+      offTypes: types.filter((t) => !t.on).map(({ label, count }) => ({ label, count })) });
+    const digests = [];
+    for (const f of files) { // one at a time: memory holds one file
+      digests.push(await digestFile(f.file));
+      if (mine !== generation) return;
+      set({ progress: { done: digests.length, total: files.length } });
+    }
+    if (!files.length) {
+      set({ phase: 'planned', progress: null });
+      return;
+    }
+    let plan;
+    try {
+      plan = await api.uploadPlan(projectId, files.map((f, i) => ({
+        ...(f.path.includes('/') && { relative_path: f.path }),
+        name: f.name, size: f.file.size, sha256: digests[i].sha256, head: digests[i].head })));
+    } catch (err) {
+      if (mine !== generation) return;
+      // Too many files, for one: with types to choose from, the person can switch some off and go on.
+      set(types.length > 1 ? { phase: 'types', progress: null, error: err.message } : { ...IDLE, error: err.message });
+      return;
+    }
+    if (mine !== generation) return;
+    // Against the whole pick: a file of an off type is in the folder, so it isn't missing from it.
+    const picked = new Set(all.map(f => f.path));
+    const roots = new Set(all.filter(f => f.path.includes('/')).map(f => f.path.split('/')[0]));
+    const missing = documents.filter(d => d.name.includes('/') && roots.has(d.name.split('/')[0]) && !picked.has(d.name));
+    const rows = markRepeats(plan.files.map((answer, i) => {
+      const { file, path } = files[i];
+      const relativePath = path.includes('/') ? path : null;
+      const hash = digests[i].sha256;
+      const candidates = canMove && relativePath && hash && answer.action === 'new'
+        ? documents.filter(d => d.doc_id === hash && !picked.has(d.name)
+          && d.name.split('.').pop().toLowerCase() === path.split('.').pop().toLowerCase()) : [];
+      const moveFrom = candidates.length === 1 && digests.filter(d => d.sha256 === hash).length === 1
+        ? candidates[0] : null;
+      return { ...answer, path, relativePath, moveFrom, size: file.size, file, status: null };
+    }));
+    set({ phase: 'planned', progress: null, missing, rows: rows.map((r) => ({ ...r, choice: defaultChoice(r) })) });
+  }
+
   function pump() {
     while (inFlight < IN_FLIGHT && queue.length && !halted) {
       const i = queue.shift();
@@ -138,42 +204,34 @@ function createBatch(projectId) {
       const mine = ++generation;
       const { files, leftOut } = await collect(items, { readHead });
       if (mine !== generation) return;
-      set({ ...IDLE, phase: 'reading', leftOut, hashed: canHash(), progress: { done: 0, total: files.length } });
-      const digests = [];
-      for (const f of files) { // one at a time: memory holds one file
-        digests.push(await digestFile(f.file));
-        if (mine !== generation) return;
-        set({ progress: { done: digests.length, total: files.length } });
-      }
-      if (!files.length) {
-        set({ phase: 'planned', progress: null });
+      pickedNow = { files, documents, canMove };
+      const types = startingTypes(typeGroups(files), rememberedOff());
+      if (types.length > 1) {
+        set({ ...IDLE, phase: 'types', leftOut, types });
         return;
       }
-      let plan;
-      try {
-        plan = await api.uploadPlan(projectId, files.map((f, i) => ({
-          ...(f.path.includes('/') && { relative_path: f.path }),
-          name: f.name, size: f.file.size, sha256: digests[i].sha256, head: digests[i].head })));
-      } catch (err) {
-        if (mine === generation) set({ ...IDLE, error: err.message });
-        return;
-      }
-      if (mine !== generation) return;
-      const picked = new Set(files.map(f => f.path));
-      const roots = new Set(files.filter(f => f.path.includes('/')).map(f => f.path.split('/')[0]));
-      const missing = documents.filter(d => d.name.includes('/') && roots.has(d.name.split('/')[0]) && !picked.has(d.name));
-      const rows = markRepeats(plan.files.map((answer, i) => {
-        const { file, path } = files[i];
-        const relativePath = path.includes('/') ? path : null;
-        const hash = digests[i].sha256;
-        const candidates = canMove && relativePath && hash && answer.action === 'new'
-          ? documents.filter(d => d.doc_id === hash && !picked.has(d.name)
-            && d.name.split('.').pop().toLowerCase() === path.split('.').pop().toLowerCase()) : [];
-        const moveFrom = candidates.length === 1 && digests.filter(d => d.sha256 === hash).length === 1
-          ? candidates[0] : null;
-        return { ...answer, path, relativePath, moveFrom, size: file.size, file, status: null };
-      }));
-      set({ phase: 'planned', progress: null, missing, rows: rows.map((r) => ({ ...r, choice: defaultChoice(r) })) });
+      set({ ...IDLE, leftOut, types });
+      await planPick(mine);
+    },
+
+    setType(id, on) {
+      if (state.phase === 'types') set({ error: null, types: state.types.map((t) => (t.id === id ? { ...t, on: !!on } : t)) });
+    },
+
+    setAllTypes(on) {
+      if (state.phase === 'types') set({ error: null, types: state.types.map((t) => ({ ...t, on: !!on })) });
+    },
+
+    /** Go on with the types that are on, and start with the same ones off next time. */
+    async continueTypes() {
+      if (state.phase !== 'types' || !state.types.some((t) => t.on)) return;
+      rememberOff(state.types);
+      await planPick(++generation);
+    },
+
+    /** From the list back to the switches, with the same pick. */
+    changeTypes() {
+      if (state.phase === 'planned' && state.types.length > 1) set({ phase: 'types', rows: [], missing: [], offTypes: [] });
     },
 
     choose(i, choice) {
@@ -220,6 +278,7 @@ function createBatch(projectId) {
     reset() {
       if (state.phase === 'sending') return;
       generation += 1;
+      pickedNow = null;
       set(IDLE);
     },
   };

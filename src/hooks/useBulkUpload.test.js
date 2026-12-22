@@ -20,16 +20,24 @@ function fakeApi(planFiles) {
   return { api, pending };
 }
 
+async function picked(api, items, ...rest) {
+  const hook = renderHook(() => useBulkUpload({ api, projectId: 'p1', onLanded: vi.fn() }));
+  await act(async () => { await hook.result.current.pick(items, ...rest); });
+  return hook;
+}
+
+// Picks, and goes past the file-type switches when the pick has more than one type.
 async function planned(api, items, onLanded = vi.fn()) {
   const hook = renderHook(() => useBulkUpload({ api, projectId: 'p1', onLanded }));
   await act(async () => { await hook.result.current.pick(items); });
+  if (hook.result.current.phase === 'types') await act(async () => { await hook.result.current.continueTypes(); });
   return hook;
 }
 
 const flush = () => act(async () => { await Promise.resolve(); });
 
 describe('useBulkUpload', () => {
-  beforeEach(() => forgetBatches());
+  beforeEach(() => { forgetBatches(); localStorage.clear(); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it('reads, plans and gives every row its default with nothing touched', async () => {
@@ -260,5 +268,110 @@ describe('useBulkUpload', () => {
     expect(result.current).toMatchObject({ phase: 'planned', rows: [], leftOut: 1 });
     expect(api.uploadPlan).not.toHaveBeenCalled();
     await waitFor(() => expect(result.current.phase).toBe('planned'));
+  });
+
+  describe('file-type switches', () => {
+    const mixed = () => [item('c/a.md'), item('c/b.py'), item('c/d.py'), item('c/e.pdf', '%PDF-1')];
+    const state = (r) => r.current.types.map((t) => [t.label, t.count, t.on]);
+
+    it('asks which types before anything is hashed or named to the server', async () => {
+      const { api } = fakeApi();
+      const { result } = await picked(api, mixed());
+      expect(result.current.phase).toBe('types');
+      expect(state(result)).toEqual([['PDF', 1, true], ['Markdown', 1, true], ['Python', 2, true]]);
+      expect(api.uploadPlan).not.toHaveBeenCalled();
+    });
+
+    it('skips the step when the pick has one type', async () => {
+      const { api } = fakeApi();
+      const { result } = await picked(api, [item('a.md'), item('b.markdown')]);
+      expect(result.current.phase).toBe('planned');
+      expect(result.current.offTypes).toEqual([]);
+    });
+
+    it('sends only the types left on, and says what was left out', async () => {
+      const { api } = fakeApi();
+      const { result } = await picked(api, mixed());
+      act(() => result.current.setType('python', false));
+      await act(async () => { await result.current.continueTypes(); });
+      expect(result.current.phase).toBe('planned');
+      expect(api.uploadPlan.mock.calls[0][1].map((f) => f.name)).toEqual(['a.md', 'e.pdf']);
+      expect(result.current.rows.map((r) => r.path)).toEqual(['c/a.md', 'c/e.pdf']);
+      expect(result.current.offTypes).toEqual([{ label: 'Python', count: 2 }]);
+    });
+
+    it('goes back to the switches with the same pick, and plans again', async () => {
+      const { api } = fakeApi();
+      const { result } = await picked(api, mixed());
+      act(() => result.current.setType('python', false));
+      await act(async () => { await result.current.continueTypes(); });
+      act(() => result.current.changeTypes());
+      expect(result.current.phase).toBe('types');
+      expect(state(result)[2]).toEqual(['Python', 2, false]);
+      act(() => result.current.setAllTypes(true));
+      await act(async () => { await result.current.continueTypes(); });
+      expect(result.current.rows).toHaveLength(4);
+      expect(result.current.offTypes).toEqual([]);
+    });
+
+    it('does nothing with every type off', async () => {
+      const { api } = fakeApi();
+      const { result } = await picked(api, mixed());
+      act(() => result.current.setAllTypes(false));
+      await act(async () => { await result.current.continueTypes(); });
+      expect(result.current.phase).toBe('types');
+      expect(api.uploadPlan).not.toHaveBeenCalled();
+    });
+
+    it('remembers off types for the next pick, in any project', async () => {
+      const { api } = fakeApi();
+      const { result } = await picked(api, mixed());
+      act(() => result.current.setType('python', false));
+      await act(async () => { await result.current.continueTypes(); });
+      const other = renderHook(() => useBulkUpload({ api, projectId: 'p2', onLanded: vi.fn() }));
+      await act(async () => { await other.result.current.pick([item('x.md'), item('y.py'), item('z.sql')]); });
+      expect(state(other.result)).toEqual([['Markdown', 1, true], ['Python', 1, false], ['SQL', 1, true]]);
+      act(() => other.result.current.setType('python', true));
+      await act(async () => { await other.result.current.continueTypes(); });
+      await act(async () => { await other.result.current.pick([item('x.md'), item('y.py')]); });
+      expect(state(other.result)[1]).toEqual(['Python', 1, true]);
+    });
+
+    it('works with broken or blocked browser storage', async () => {
+      localStorage.setItem('neural-pdf-uploadTypesOff', '{"not":"a list"}');
+      const { api } = fakeApi();
+      const { result } = await picked(api, mixed());
+      expect(state(result).every(([, , on]) => on)).toBe(true);
+    });
+
+    it('returns to the switches with the message when the server refuses the plan', async () => {
+      const { api } = fakeApi();
+      api.uploadPlan.mockRejectedValueOnce(new Error('At most 200 files can be uploaded at once.'));
+      const { result } = await picked(api, mixed());
+      await act(async () => { await result.current.continueTypes(); });
+      expect(result.current.phase).toBe('types');
+      expect(result.current.error).toBe('At most 200 files can be uploaded at once.');
+      act(() => result.current.setType('python', false));
+      expect(result.current.error).toBeNull();
+      await act(async () => { await result.current.continueTypes(); });
+      expect(result.current.rows).toHaveLength(2);
+    });
+
+    it('does not report a file of an off type as missing from the folder', async () => {
+      const { api } = fakeApi();
+      const { result } = await picked(api, mixed(), [
+        { id: '1', name: 'c/b.py' }, { id: '2', name: 'c/gone.md' }]);
+      act(() => result.current.setType('python', false));
+      await act(async () => { await result.current.continueTypes(); });
+      expect(result.current.missing.map((d) => d.name)).toEqual(['c/gone.md']);
+    });
+
+    it('a new pick replaces the one waiting at the switches', async () => {
+      const { api } = fakeApi();
+      const { result } = await picked(api, mixed());
+      await act(async () => { await result.current.pick([item('only.md')]); });
+      expect(result.current.phase).toBe('planned');
+      expect(result.current.rows.map((r) => r.name)).toEqual(['only.md']);
+    });
   });
 });

@@ -21,11 +21,11 @@ call, and **Compact** no longer holds a database connection while the model writ
 ignores the marks and would send Local notes to cloud models. Downgrading past 044
 needs the pre-upgrade backup.
 
-**Open:** switches for which file types to upload (design in
-`docs/superpowers/specs/2026-12-22-upload-file-type-switches-design.md`, not
-built). The same bytes under a document's name and a download-only name are
-refused with `409 type_conflict`, across projects too
-([LIBRARY.md](docs/LIBRARY.md#folder-paths-migration-044)).
+**Also on that branch:** a switch per file type before an upload's list
+([design](docs/superpowers/specs/2026-12-22-upload-file-type-switches-design.md)),
+one type for identical bytes with the document's winning
+([LIBRARY.md](docs/LIBRARY.md#folder-paths-migration-044)), and media settings
+changes in the Activity log. No migration.
 
 ## 2026-12-19 — v2.23.0
 

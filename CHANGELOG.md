@@ -9,6 +9,8 @@ All notable changes to this project will be documented in this file.
 - Upload a folder into a project and keep its paths. Files at different paths keep separate histories even when their contents match. Upload the same folder again to update it by path, and move a document with its history by renaming it to a full path. Migration 044 adds `project_documents.relative_path`.
 - Choose folders or files within selected projects in Chat. The selection is sent with each turn and isn't saved with the chat.
 - Accept supported source and configuration files as text in projects. Keep PNG, JPEG, WebP, `.raw` and `.bin` files as download-only attachments that are never indexed or sent to chat.
+- Choose which file types to upload. When a pick mixes types, a switch for each one, with its count, comes before the list, so a folder with too many files can be narrowed without picking it again. Files of a type you turn off never leave the browser, not even their names. The choice is remembered in this browser.
+- Upload a file even when the same bytes are already stored as a download-only file, in any project. The document type wins: the other copy keeps its name and becomes readable and searchable.
 - Browse a project's **Documents** by folder, start a **New folder**, list all files at once, or search inside the indexed text.
 - Open a project's Markdown file with its relative links and pictures working.
 - Show each project once in **Library → Projects** and file it into groups with **Groups** and **Confirm groups**.
@@ -18,6 +20,7 @@ All notable changes to this project will be documented in this file.
 - Review **Operations → Activity log** for account, permission, budget and settings changes, and project access changes made by an admin. Migration 043 stores IDs and changed values, not names or document content.
 - Confirm permission changes in **People** before they apply. Only changed permissions are written. **Manage** shows a person's memberships, recent changes, sole-owner projects and a deletion preview.
 - See previous and proposed values above **Save** in settings sections.
+- Changes to the media generation settings appear in the Activity log and the audit log.
 - See totals on **Overview**, search **Projects**, and confirm before giving yourself Owner of a project.
 
 ### Learning memory

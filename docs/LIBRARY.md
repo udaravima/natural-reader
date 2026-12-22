@@ -469,11 +469,13 @@ such as `course/labs/starter/README.md`. Flat uploads leave it `NULL`.
   `.bin .raw .jpg .jpeg .png .webp`. Any other name is treated as a PDF and must
   be one. Your own library takes only PDF, Markdown and `.txt`. A PDF may be
   `PDF_UPLOAD_MAX_MB` (50 MB) and everything else `TEXT_UPLOAD_MAX_MB` (10 MB).
-- **One known limit.** The server keeps one copy of identical bytes, with one
-  format. If the same bytes were first stored as a download-only file, uploading
-  them under a document's name is `409 type_conflict`, and the other way round,
-  even when the first copy is in somebody else's project. The plan can't warn
-  about it. It needs the same bytes under two kinds of name, so it is rare.
+- **The same bytes under two kinds of name.** The server keeps one copy of
+  identical bytes, with one type, and **the document type wins**, whoever stored
+  the bytes first. Say one project holds `data.bin` and someone uploads the same
+  bytes as `notes.md` to another: the content becomes Markdown and is indexed.
+  `data.bin` keeps its name, place and history, but now it opens in the reader
+  and its project's chat can search it. The other way round, a download-only
+  upload of a known document takes the document as it is.
 
 Downgrading past 044 needs the pre-upgrade backup. See
 [MAINTENANCE.md](MAINTENANCE.md#backup-and-restore).
@@ -484,7 +486,7 @@ Downgrading past 044 needs the pre-upgrade backup. See
 
 | Route | Guard | Notes |
 |-------|-------|-------|
-| `POST /v1/docs` | any signed-in user (`reader`) | Multipart: `file` + optional `file_name`, `tags`, `client_doc_id` (hint only — the server's own SHA-256 always wins, with a logged WARNING on mismatch). Answers `{doc_id, dedup, state, queued}`: `202` when an indexing job was queued, else `200`. `dedup` is true when the server already had the bytes; a new file starts as `stored`. `413`/`415`/`422` for oversized, unsupported, or empty files, `409 type_conflict` (above), `503 busy` (try again). |
+| `POST /v1/docs` | any signed-in user (`reader`) | Multipart: `file` + optional `file_name`, `tags`, `client_doc_id` (hint only — the server's own SHA-256 always wins, with a logged WARNING on mismatch). Answers `{doc_id, dedup, state, queued}`: `202` when an indexing job was queued, else `200`. `dedup` is true when the server already had the bytes; a new file starts as `stored`. `413`/`415`/`422` for oversized, unsupported, or empty files, `503 busy` (try again). |
 | `GET /v1/docs?q=&project_id=&tag=` | any signed-in user | Lists documents you hold an entry for, plus documents whose **current** version is in a project you can see (old versions are readable but never listed). Returns `{doc_id, file_name, state, tags, projects: [{id, name, document_id, version, versions_count}], newer_in: [{project: {id, name}, document_id, version, current_version, current_doc_id, current_name, is_current}], in_library, added_via, shared_by: {id, name} \| null}`. The `projects` chips name only projects where this content is current; `newer_in` names visible project documents where it is an older version. `?project_id=` keeps content that is current in that project. `file_name`/`tags` come from **your** entry when you have one; a row you see only through a project shows the file name of a visible version (the current one first) and no tags. |
 | `GET /v1/docs/{id}` | reader (`can_read`) | The document's status (type, size, pages, state, conversion, chunk counts), your name and tags for it, `projects`, and `versions_in: [{project: {id, name}, document_id, version, current_version, current_doc_id, current_name, is_current}]`: every project you belong to whose history holds this content (`version` is its highest number there). The reader's old-version banner is built from it. Only your own projects are ever named. |
 | `POST /v1/docs/{id}/search` · `GET /v1/docs/{id}/markdown` | reader (`can_read`) | Unchanged read gate, resolved by the entries-or-placement predicate above. |
@@ -546,7 +548,7 @@ A version conflict is a `409` that names the document involved as
 `{document: {id, name, version}}`: `already_current`, `current_elsewhere`,
 `older_version`, `name_exists`, `is_current`, `merge_self`. Other `409` codes name
 no document: `review_required`, `version_limit`, `storage_limit`,
-`type_conflict`, `path_taken`, `path_changed`, `stale_version`. Changes are recorded in the
+`path_taken`, `path_changed`, `stale_version`. Changes are recorded in the
 project's Activity feed.
 
 The list includes `queue_ahead` only for queued rows. `describing` covers
@@ -581,11 +583,16 @@ use two routes. Both need a Contributor role in the project (admins only
 through a member role) and accept a session or a personal access token with
 the `documents` scope. Both decide through one function
 (`server/services/bulk_upload.decide`), so the plan never promises what the
-upload won't do, with one exception: it can't see a `409 type_conflict` coming
-(above). Names are matched **only inside this project**. The server does keep one
-copy of identical bytes, so someone who already has a file can tell from an
-upload's answer (`state`, or `type_conflict`) that the server had it too. It never
-says who has it or where.
+upload won't do. Names are matched **only inside this project**. The server does
+keep one copy of identical bytes, so someone who already has a file can tell from
+an upload's answer (`state`) that the server had it too. It never says who has it
+or where.
+
+**What the browser does first** (`src/lib/bulkUploadStore.js`), before a file is
+sent: it leaves out hidden files, `node_modules` and unsupported types; asks which
+file types to upload when the pick has more than one; hashes the files of those
+types; and sends their names, sizes, hashes and first 5 bytes to the plan route.
+Files the plan calls unchanged are never sent. The server checks everything again.
 
 | Route | Notes |
 |-------|-------|

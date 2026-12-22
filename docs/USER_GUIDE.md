@@ -499,8 +499,7 @@ a box with a mistake in it stays visible.
   only the Fast and Standard presets, ticking Accurate here changes nothing,
   and the section says the server setting turned it off.
 - Every saved change writes a line to the audit log: who, which setting, the
-  value before and after. The one exception is the media generation settings
-  under **Chat**, which write no line there or in the Activity log.
+  value before and after. Media providers are shown as on or off, never by name.
 
 ### Activity log
 
@@ -508,7 +507,8 @@ a box with a mistake in it stays visible.
 Select **Older changes** to look back. Timestamps use the deployment timezone.
 The log records account enrollment, status, permissions, budgets, project limits,
 deletion, project membership changes made by administrators, shared model,
-document and deployment settings, chat and speech choices, and user defaults.
+document and deployment settings, chat, speech and media generation choices, and
+user defaults.
 It does not cover every administrative operation. For example, phone line
 edits and assistant profile text are outside this history.
 
@@ -1083,8 +1083,23 @@ contents match. Paths are case-sensitive.
   a chat. Start a fresh chat if earlier messages already contain solutions.
 
 **Uploading many files.** Contributors and above can use **Upload files**,
-**Upload folder**, or drop files or folders on **Documents**. The preview
-shows what will happen. For individual files at the project root, the
+**Upload folder**, or drop files or folders on **Documents**.
+
+**Choose the file types.** When you pick more than one type of file, the app
+first asks **Which file types should go up?** Each type has a switch and a
+count, for example Markdown 40, PDF 12, Python 230. Turn off what you don't
+want and press **Continue with 52 files**.
+
+- Files of a type you turn off stay on your computer. Not even their names are
+  sent.
+- The types you turned off start off next time, in this browser.
+- One upload takes at most 200 files unless your admin changed it. If the app
+  says there are too many, turn off a type and continue. You don't have to pick
+  the folder again.
+- The next list says what was left out by type. **Change** takes you back.
+- Hidden files, `node_modules` and unsupported types are always left out.
+
+The list then shows what will happen. For individual files at the project root, the
 following filename rules apply.
 
 | The file | Becomes | Its other choices |

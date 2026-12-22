@@ -268,7 +268,7 @@ Three layers, and only the top two belong to a project or a person:
 
 So two projects can hold the same file under different names, with separate histories, and it is indexed once. Content with no holding left is garbage-collected.
 
-**A known limit of sharing the content row:** its `file_type` is set by whoever stores the bytes first. Projects accept `.bin`, `.raw` and pictures as download-only attachments. If the same bytes were stored that way first, uploading them as a PDF, Markdown or text file is refused with 409 `type_conflict`, in any project and in any library, even though the upload plan said "new". The reverse is refused too (`_store_and_hold` in `server/routers/docs.py`).
+**One content row has one type, and the document type wins.** Projects accept `.bin`, `.raw` and pictures as download-only attachments. A document upload of bytes stored that way turns the row into a document, renames the stored file and queues indexing; a download-only upload of a known document changes nothing (`_store_and_hold` and `_place` in `server/routers/docs.py`). The change is written before the row's shared lock is taken, so two uploads at once can't deadlock.
 
 ### What may reach a cloud model
 
@@ -323,7 +323,7 @@ A call goes: `service.py` decides whether the line may answer → `keypad.py` an
   give access. The routes are in [LIBRARY.md](LIBRARY.md#api-surface).
 - Admin changes to accounts, project access and most settings are written to `admin_activity`
   in the same transaction (`services/admin_activity.py`, 043) and read through
-  `GET /v1/admin/activity`. `PUT /v1/admin/media` writes no line there.
+  `GET /v1/admin/activity`.
 
 ### Notifications
 
