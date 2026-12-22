@@ -870,6 +870,7 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
         user_ctx_text = await _load_user_context(
             session_id=session_id, user_id=req.user_id,
             project_id=req.project_id, profile_id=profile.id if profile else None,
+            chat_is_local=privacy.chat_is_local,
         )
     media = chat_media.Settings()
     profile_id = profile.id if profile else None
@@ -1112,11 +1113,12 @@ def _record_initial_exchanges(state: _State, messages: list[Message], turn_budge
 
 
 async def _load_user_context(*, session_id: str, user_id: str, project_id: str | None,
-                             profile_id: str | None) -> str:
+                             profile_id: str | None, chat_is_local: bool) -> str:
     try:
         async with get_pool().connection() as conn:
             return await user_memory.load_session_user_context(
                 conn, session_id=session_id, user_id=user_id, project_id=project_id, profile_id=profile_id,
+                chat_is_local=chat_is_local,
             )
     except Exception:  # noqa: BLE001 — fail-open with empty context
         logger.warning("User memory lookup failed for session=%s", session_id, exc_info=True)

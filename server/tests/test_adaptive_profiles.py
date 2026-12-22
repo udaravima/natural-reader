@@ -336,7 +336,12 @@ async def test_user_memory_tool_snapshot_stability_routes_and_cloud_privacy_guar
     assert exc.value.code == "builtin"
 
     # Explicit remember_about_user tool writes immediately.
-    ctx = ToolContext(alice.user_id, None, mode="guide", personalize=True, profile_id=tutor.id)
+    async def _cloud_chat(conn, model_id):
+        return False
+
+    monkeypatch.setattr(helper, "chat_model_is_local", _cloud_chat)   # these notes come from a cloud-model chat
+    ctx = ToolContext(alice.user_id, None, mode="guide", personalize=True, profile_id=tutor.id,
+                      model="openrouter:cloud-chat")
     offered = available_tools(ctx)
     assert any(t.name == "remember_about_user" for t in offered)
     r_glob = await run_tool(
@@ -388,7 +393,8 @@ async def test_user_memory_tool_snapshot_stability_routes_and_cloud_privacy_guar
 
     async def fake_ask(cfg, system, user_prompt, **kw):
         asked_models.append(cfg.model)
-        return '{"global": ["Prefers Mermaid diagrams and Python examples."], "scoped": ["Covered momentum conservation."]}'
+        return ('{"global": ["Prefers Mermaid diagrams and Python examples.", "Learns best from short worked examples."], '
+                '"scoped": ["Covered momentum conservation."]}')
 
     monkeypatch.setattr(helper, "load_config", fake_load_config)
     monkeypatch.setattr(helper, "chat_model_is_local", fake_chat_is_local)
@@ -422,17 +428,22 @@ async def test_user_memory_tool_snapshot_stability_routes_and_cloud_privacy_guar
         got = (await client.get("/v1/me/memory")).json()
         assert got["enabled"] is True and "Prefers Mermaid diagrams and Python examples." in got["global"]
         assert got["globalLocalOnly"] is True
-        # Pin & archive round-trip via PUT /v1/me/memory/notes (migration 045).
+        local_notes = ["Prefers Mermaid diagrams and Python examples.", "Learns best from short worked examples."]
+        assert got["globalLocal"] == local_notes
+        # Pin & archive round-trip via PUT /v1/me/memory/notes (migration 045). The save keeps the locally
+        # learned notes, so their marks stay (migration 046: marks are per note, kept for texts still present).
         edited = (await client.put("/v1/me/memory/notes", json={
             "scopeKind": "global",
             "scopeId": "",
-            "notes": ["Prefers plain English", "Note A", "Note B"],
+            "notes": ["Prefers plain English", *local_notes, "Note A"],
             "pinned": ["Prefers plain English"],
             "archived": ["Older inactive note"],
         })).json()
         assert edited["globalPinned"] == ["Prefers plain English"]
         assert edited["globalArchived"] == ["Older inactive note"]
-        # Local-only scope refuses cloud helper compaction.
+        assert edited["globalLocal"] == local_notes
+        # Compact runs per partition: the two local notes need a local helper, and the cloud-OK part (a pinned
+        # note and one other) has too few to compact, so a cloud helper is refused.
         blocked = await client.post("/v1/me/memory/compact", json={"scopeKind": "global", "scopeId": ""})
         assert blocked.status_code == 409
         toggled = (await client.put("/v1/me/memory/settings", json={"enabled": False})).json()
@@ -445,3 +456,38 @@ async def test_user_memory_tool_snapshot_stability_routes_and_cloud_privacy_guar
 
 async def _false_coro():
     return False
+
+
+@pytest.mark.parametrize("kind,name,url,expect_local", [
+    ("ollama", "ollama", "http://localhost:11434", True),
+    ("openai", "openrouter", "https://openrouter.ai/api/v1", False),
+])
+async def test_orchestrator_passes_turn_locality_to_user_context(db_conn, monkeypatch, kind, name, url, expect_local):
+    for mod in (store, orchestrator, ctx_mod, user_memory):
+        shim_pool(monkeypatch, db_conn, mod)
+    alice = await member(db_conn, "alice")
+    tutor = await profile_library.create_profile(
+        db_conn, name="Tutor", description="d", text="- Teach.", backstory="You are a tutor.",
+        mode="guide", web_mode="auto", personalize=True, updated_by=alice.user_id,
+    )
+    seen: list[dict] = []
+
+    async def fake_load(conn, **kw):
+        seen.append(kw)
+        return ""
+
+    monkeypatch.setattr(user_memory, "load_session_user_context", fake_load)
+    model_id = f"{name}:m"
+    claim = await store.begin_turn(
+        session_id="s-loc", user_id=alice.user_id, model_id=model_id,
+        text="Hi", attachments=[], new_session_pins=None,
+    )
+    req = orchestrator.TurnRequest(
+        user_id=alice.user_id, session_id="s-loc", model_id=model_id, text="Hi", attachments=(),
+        settings=CallSettings(), doc_id=None, timezone="UTC", profile_id=tutor.id,
+    )
+    router = FakeRouter(steps=[[TextDelta("ok"), Usage(1, 1), Finish("stop")]],
+                        kind=kind, provider_name=name, url=url)
+    [e async for e in orchestrator.run_turn(req, claim, router=router, cfg=ChatConfig(prefetch="off"),
+                                            deployment_budget=None)]
+    assert [k["chat_is_local"] for k in seen] == [expect_local]

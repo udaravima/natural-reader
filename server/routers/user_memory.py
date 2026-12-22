@@ -32,6 +32,7 @@ class MemoryNotesIn(BaseModel):
     notes: list[str] = Field(default_factory=list, max_length=80)
     pinned: list[str] | None = Field(default=None, max_length=80)
     archived: list[str] | None = Field(default=None, max_length=120)
+    local: list[str] | None = Field(default=None, max_length=200)
 
 
 class MemoryCompactIn(BaseModel):
@@ -73,6 +74,7 @@ async def put_my_memory_notes(
             notes=body.notes,
             pinned=body.pinned,
             archived=body.archived,
+            local=body.local,
             invalidate_snapshots=True,
         )
     except ValueError as e:
@@ -100,7 +102,9 @@ async def compact_my_memory(
         if reason == "too_few":
             return {**await user_memory.list_memories(conn, str(principal.user_id)), "compacted": False, "reason": "too_few"}
         if reason == "local_only":
-            raise refusal(409, "local_only", "This memory includes notes from a local model chat and cannot be compacted with a cloud helper model.")
+            raise refusal(409, "local_only", "The notes left to compact come from a local model chat and cannot be compacted with a cloud helper model.")
+        if reason == "changed":
+            raise refusal(409, "changed", "Your notes changed while they were being compacted. Try again.")
         if reason == "helper_off":
             raise refusal(409, "helper_off", "No helper model is configured for memory compaction.")
         if reason == "disabled":
@@ -109,7 +113,7 @@ async def compact_my_memory(
             raise refusal(429, "over_budget", "Daily token budget reached; try compacting again tomorrow.")
         raise refusal(502, reason, "Could not compact memory notes right now.")
 
-    return {**await user_memory.list_memories(conn, str(principal.user_id)), "compacted": True}
+    return {**await user_memory.list_memories(conn, str(principal.user_id)), "compacted": True, "localSkipped": reason == "local_skipped"}
 
 
 @router.delete("/v1/me/memory")
