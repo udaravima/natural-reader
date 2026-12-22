@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -964,3 +965,75 @@ def test_compaction_boundary(window, percent, chars, expected):
     items, dropped, _ = ctx_mod._fit_history(history, 0, 0, window, cfg)
     assert dropped == expected
     assert items[0].stored.role == "user"
+
+
+# ---- A note update made by one model, resent to another ----
+
+OLD_NOTE = "Studies for the bar exam in May"
+NEW_NOTE = "Passed the bar exam"
+
+
+def _note_update(model, *, hot=None):
+    """A stored reply whose model updated a memory note: `replaces` quotes the old note word for word. The result is
+    in the shape builds before the per-note marks stored, which echoed old notes too."""
+    result = {"saved": True, "scope": "global", "note": NEW_NOTE, "active": True, "count": 1,
+              "replaced": OLD_NOTE, "archived": ["Allergic to peanuts"]}
+    call = {"id": "c1", "name": "remember_about_user",
+            "arguments": {"note": NEW_NOTE, "scope": "global", "replaces": OLD_NOTE},
+            "hot_result": json.dumps(result) if hot is None else hot,
+            "cold_digest": json.dumps({"looked_up": f"Updated memory: {NEW_NOTE}"})}
+    return [StoredMessage("u1", "user", "I passed!", [], model),
+            StoredMessage("a1", "assistant", "Congratulations.", [], model, [{"text": "", "calls": [call]}])]
+
+
+def _resent(history, model, **cfg):
+    items, *_ = ctx_mod._fit_history(history, 0, 0, None, ChatConfig(**cfg), model)
+    return [m for i in items for m in ctx_mod._expand_item_messages(i, i.stored.content, ())]
+
+
+def _sent_text(messages):
+    return json.dumps([[m.content, [[c.name, c.arguments] for c in m.tool_calls]] for m in messages])
+
+
+@pytest.mark.parametrize("wrote_it", ["localp:gemma4", None])
+@pytest.mark.parametrize("hot_turns", [0, 4])
+def test_another_model_never_gets_the_old_text_of_an_updated_note(wrote_it, hot_turns):
+    sent = _resent(_note_update(wrote_it), "cloudp:big", history_tool_turns=hot_turns)
+    text = _sent_text(sent)
+    assert OLD_NOTE not in text
+    assert "peanuts" not in text
+    # The call itself stays, paired with its result, and says what is now known.
+    call = next(m for m in sent if m.tool_calls)
+    assert call.tool_calls[0].arguments == {"note": NEW_NOTE, "scope": "global"}
+    assert [m.tool_call_id for m in sent if m.role == "tool"] == ["c1"]
+
+
+def test_a_cut_short_result_with_old_note_text_is_not_resent_to_another_model():
+    cut = '{"saved": true, "note": "x", "replaced": "' + OLD_NOTE + '", "archi …[compacted]'
+    sent = _resent(_note_update("localp:gemma4", hot=cut), "cloudp:big", history_tool_turns=4)
+    assert OLD_NOTE not in _sent_text(sent)
+    assert next(m for m in sent if m.role == "tool").content == '{"saved": true}'
+
+
+def test_the_model_that_updated_the_note_gets_its_own_call_back_unchanged():
+    """Byte for byte, or its prefix cache misses from this call on (the reason calls are resent at all)."""
+    history = _note_update("localp:gemma4")
+    stored = history[1].tool_exchanges[0]["calls"][0]
+    sent = _resent(history, "localp:gemma4", history_tool_turns=4)
+    assert next(m for m in sent if m.tool_calls).tool_calls[0].arguments == stored["arguments"]
+    assert next(m for m in sent if m.role == "tool").content == stored["hot_result"]
+
+
+def test_hiding_old_note_text_changes_only_what_is_sent():
+    history = _note_update("localp:gemma4")
+    _resent(history, "cloudp:big", history_tool_turns=4)
+    assert history[1].tool_exchanges[0]["calls"][0]["arguments"]["replaces"] == OLD_NOTE
+
+
+def test_other_tools_calls_are_resent_to_another_model_as_they_were():
+    call = {"id": "c1", "name": "search_documents", "arguments": {"query": "torque", "replaces": "x"},
+            "hot_result": '{"passages": [], "replaced": "y"}', "cold_digest": "{}"}
+    history = [StoredMessage("a1", "assistant", "Found it.", [], "localp:gemma4", [{"text": "", "calls": [call]}])]
+    sent = _resent(history, "cloudp:big", history_tool_turns=4)
+    assert next(m for m in sent if m.tool_calls).tool_calls[0].arguments == call["arguments"]
+    assert next(m for m in sent if m.role == "tool").content == call["hot_result"]
