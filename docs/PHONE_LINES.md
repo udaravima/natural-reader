@@ -78,7 +78,7 @@ session in the browser to do it. With no PIN set, verified lines don't let them 
 
 **What a caller hears on a verified line**
 
-1. The line plays its introduction. In **Admin → Phone lines**, choose **Use introduction only** and save. Check older custom welcomes for an early help question.
+1. The line plays its introduction. If the welcome still ends with “How can I help?”, open the line in **Admin → Phone lines**, press **Use introduction only** and save. The button shows only then.
 2. The line asks for the six-digit phone ID and then the PIN. Finish each entry with `#`. Press `*` to clear the current entry. Keypad values stay out of speech, transcripts and model input.
 3. After verification, the assistant greets the caller and asks “How can I help?” For example, “Hello, Maya! How can I help?” The line uses the first name or the first word of the display name when suitable. If the name or personalized audio is unavailable, the fallback is “Hello! How can I help?”
 4. The conversation proceeds under the verified member's access and budget. The assistant profile should leave this opening to the line.
@@ -162,8 +162,8 @@ its logs as holding PINs.**
   as key events (`0x03`) on real calls, through both the `AudioSocket()` application
   and `Dial(AudioSocket/...)`. An analog handset's keys reach the app only as tones in
   the audio, and the app's tone detector hasn't heard a real handset yet. No
-  members-only sign-in has been tried on a real line yet; that is to be done before
-  release. Measure the first sound on yours: the transcript shows each turn's timings
+  members-only sign-in has been recorded on a real line yet, so try one on yours
+  before you rely on it. Measure the first sound on yours: the transcript shows each turn's timings
   beside its words.
 
 ## Setting one up
@@ -520,7 +520,7 @@ answer then reads the prompt itself.
 | Longest call | the line, **Longest call (minutes)**, 1 to 60 | 10 minutes | the call ends, recorded as "reached the time limit" |
 | Calls at once on a line | the line, **Calls at once**, 1 to 20 | 2 | the next caller hears "busy" |
 | Calls at once, all lines | `PHONE_MAX_CALLS` | 2 | the next caller hears "busy" |
-| Tokens a day | the line, **Tokens a day**. Empty: the server's default (`INFERENCE_DAILY_TOKEN_BUDGET`). 0: no limit | the server's (none when that is unset or 0) | the line is closed until the next day (recorded "line's token budget was used up") |
+| Tokens a day | the line, **Tokens a day**. Empty: the server's default (`INFERENCE_DAILY_TOKEN_BUDGET`). 0: no limit | the server's (none when that is unset or 0) | on an **Anyone may call** line, the line is closed until the next day (recorded "line's token budget was used up"). On a verified line each caller's own daily budget applies instead |
 
 The keypad's own limits (tries, locks, timers) are in [the keypad section](#who-may-call-and-the-keypad).
 
@@ -707,7 +707,8 @@ causes, in the order the app checks them, with what the console shows for each:
 | The line is **off** (never switched on, or switched off) | **Off** | "line was closed" |
 | It has **no project** (the project was deleted, or removed from the line) | **Closed: no project** (amber) | "line was closed" |
 | It **lost access** to its project: a maintainer removed the line's account from the project's members. **Give it access again** in the editor puts it back (only a maintainer or owner of that project can) | **Closed: no access** (amber), and the editor says "No access to <project>" | "line was closed" |
-| Its **token budget** for the day is spent (**Tokens a day**, or the deployment's budget; it resets with the day) | **Closed: token budget used up** (amber) | "line's token budget was used up" |
+| It is a **verified** line and its **sign-in prompts** aren't all recorded. Save the line again to record them | **Closed: sign-in prompts not recorded** (amber) | "line was closed" |
+| Its **token budget** for the day is spent, on an **Anyone may call** line (**Tokens a day**, or the deployment's budget; it resets with the day) | **Closed: token budget used up** (amber) | "line's token budget was used up" |
 | Its **model was withdrawn**: the environment no longer allows it, or the console's chat list no longer offers it | **Closed: model withdrawn** (amber) | "line was closed" |
 | Its **model's provider no longer has it** | **On** (the list doesn't ask the provider) | "line was closed" |
 

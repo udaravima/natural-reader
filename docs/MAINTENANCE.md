@@ -15,7 +15,7 @@ Run the commands from the checkout. They use `podman`; with Docker, write
 | [Check it's healthy](#is-it-running) | after any change, or when something seems off | `curl -s http://127.0.0.1:8000/v1/health` |
 | [Survive reboots](#surviving-reboots) | once per machine | `./startup.sh enable-autostart` |
 | [Apply a `.env` change](#after-changing-env) | every time you edit `.env` | `./startup.sh rebuild` |
-| [Back up](#backup-and-restore) | before every upgrade, and regularly | five commands, or a nightly job |
+| [Back up](#backup-and-restore) | before every upgrade, and regularly | one script, run by hand or nightly |
 | [Upgrade](#upgrading-to-a-new-release) | a new release | back up, check out, rebuild both halves |
 | [Roll back](#rolling-back) | an upgrade went wrong | restore the backup under the old release |
 | [Rotate secrets](#rotating-the-keycloak-secrets) | a realm created by v2.11.0 or earlier; a secret that may have leaked | Keycloak console, `.env`, `./startup.sh rebuild` |
@@ -110,7 +110,7 @@ recreated.)
 
 Two exceptions:
 
-- **Keycloak's own settings** (`KC_HOSTNAME`, `KC_PROXY_HEADERS`, `KC_DB_*`)
+- **Keycloak's own settings** (`KC_HOSTNAME`, `KC_PROXY_HEADERS`)
   belong to the Keycloak container, so recreate that one:
   `podman rm -f natural-reader-keycloak`, then `./startup.sh start`. Its realm
   and accounts live in Postgres, so nothing is lost.
@@ -326,9 +326,11 @@ create users and reset anyone's password), the password of the seeded
 `admin`/`admin`. They are public. Keycloak's token endpoint has to be reachable
 for sign-in to work, so anyone who can reach it can use them.
 
-The backend tells you: at start it logs an error naming each variable that
-still holds a published value, and **Admin → Deployment** shows "set, but to a
-published default: rotate it".
+The backend tells you about the two client secrets only: at start it logs an
+error naming each one that still holds a published value, and **Admin →
+Deployment** shows "set, but to a published default: rotate it". It can't see
+the `admin-user` password or the master admin's, so a clean log says nothing
+about those two. Check them yourself in steps 2 and 3.
 
 1. **The two client secrets.** In the Keycloak admin console: realm
    `natural-reader` → Clients → `natural-reader` → Credentials → **Regenerate**;
@@ -341,8 +343,9 @@ published default: rotate it".
 3. **The master admin.** Sign in to the admin console as `admin`, then change the
    password (top right → Manage account), or create a new admin in the `master`
    realm and delete `admin`.
-4. **Check:** `./startup.sh logs` shows no error naming a published secret, and
-   **Admin → People** loads (it uses the second secret).
+4. **Check:** `./startup.sh logs` shows no error naming a published client
+   secret, **Admin → People** loads (it uses the second secret), and neither
+   `admin-user` nor the master `admin` signs in with its old password.
 
 A fresh install needs none of this: `./startup.sh` generates all four values into
 `.env`, and the realm file only holds `${PLACEHOLDERS}` that Keycloak fills from

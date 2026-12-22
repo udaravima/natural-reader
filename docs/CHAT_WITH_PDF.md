@@ -19,7 +19,7 @@ You can now:
 3. **Index the whole document** — pgvector embeddings via Ollama's `nomic-embed-text`, then let the chat semantically retrieve passages from anywhere in the doc.
 4. **Let the model decide on its own** — once a doc is indexed, the model gets a `search_documents` tool it can invoke autonomously whenever a question warrants it.
 
-Out of the box everything is local: Ollama for the LLM and embeddings, FastAPI + Postgres for the backend. A deployment can add cloud model providers for chat (the excerpts a chat sends then go to that provider), and the default web policy asks before sending a search query.
+Out of the box everything is local: Ollama for the LLM and embeddings, FastAPI + Postgres for the backend. A deployment can add cloud model providers for chat (the excerpts a chat sends then go to that provider) and for embeddings (that provider then receives the text of every document it indexes), and the default web policy asks before sending a search query.
 
 ---
 
@@ -67,7 +67,7 @@ A few load-bearing decisions worth knowing:
 | Node.js | 22.13+ or 24+ | Frontend dev server (Vite 8). `startup.sh` refuses older versions. |
 | Python | 3.12 or 3.13 | For the bare-metal backend (`BACKEND_RUNTIME=venv`) and the test suite; the backend container needs none. 3.14 is untested. |
 | Docker (or Postgres + pgvector locally) | any recent | The compose file pins `pgvector/pgvector:pg16`. |
-| Ollama | latest | `nomic-embed-text` must be pulled here whatever runs chat (indexing only calls Ollama). The chat model too, unless a provider serves it. |
+| Ollama | latest | `nomic-embed-text` must be pulled here whatever runs chat, unless `EMBEDDING_PROVIDER` names another provider, which then receives the text of every document it indexes. The chat model too, unless a provider serves it. |
 | RAM | ~6 GB free | Postgres + Ollama + a small chat model fit comfortably. Larger chat models scale linearly. |
 
 ---
@@ -114,13 +114,15 @@ You need **two** models pulled:
 # pick one with tools support — qwen2.5, llama3.1, llama3.2, mistral, gemma2.
 ollama pull qwen2.5
 
-# Embeddings — hard-coded as `nomic-embed-text` (768 dim) in v1.6.0.
+# Embeddings: the default model (768 numbers per vector).
 ollama pull nomic-embed-text
 ```
 
-> **Why is the embedding model hard-coded?** pgvector requires a fixed dimension on the column. Swapping models = dropping the `embedding` column and re-indexing every doc. To override anyway, set `EMBEDDING_MODEL` + `EMBEDDING_DIM` env vars before starting the FastAPI server.
+> **Using another embedding model.** Pick it in **Admin → Models → Embeddings** (or set `EMBEDDING_PROVIDER` and `EMBEDDING_MODEL`; a choice saved in the console wins). It must give vectors of 768 numbers, or belong to a family trained to be shortened to 768, and the app checks that first. It then re-embeds every document in the background while search keeps using the old vectors, and switches when it is done. **Never drop the `embedding` column yourself**: that deletes the vectors search runs on.
 
 ### 4.4. Start everything
+
+Sign-in is on by default, so set up the identity provider first ([`../deploy/README.md`](../deploy/README.md)), or let `./startup.sh quickstart` do all of this for you. On a machine only you can reach, `AUTH_ENABLED=false` skips sign-in.
 
 ```bash
 # Terminal 1 — FastAPI (TTS + chat sessions + docs + search)
@@ -142,13 +144,15 @@ You should see:
 ## 5. Indexing a document
 
 1. Drop a PDF (or `.txt` / `.md`) onto the reader.
-2. The toolbar now shows an **Index** button between the zoom controls and the existing "Ask page" button.
+2. The toolbar now shows an **Index** button to the right of **Ask page**.
 3. Click **Index**.
 4. The button cycles through these states:
    - **Uploading** — the file's bytes go to the server (`POST /v1/docs`, multipart). The server hashes them itself; that SHA-256 is the document's id.
    - **Extracting…** — the server extracts the text from the stored file.
    - **Indexing N/M** — the embedding job runs in the background; the count polls every 2 s.
    - **Indexed** — green checkmark; the doc is now searchable.
+
+   Three more can show: **Waiting to index** (another document is ahead of it), **Resume** (indexing was interrupted; click to go on) and **Retry index** (it failed).
 
    If the exact same file is already indexed on the server, it's **Indexed** at once ("Already indexed — added to your library"): nothing is extracted or embedded twice. (If that earlier upload is still being indexed, you just follow its progress.)
 
@@ -173,7 +177,7 @@ Behind the scenes, extraction runs **on the server** (`server/services/extract.p
 - Indexed text is embedded as `search_document: …` and questions as `search_query: …`. Those are the prefixes nomic-embed-text was trained with; other models are configurable, see `.env.example`.
 - Each document records the profile it was indexed under: model, prefixes and chunker.
 - A document indexed under an older profile, including everything indexed before v2.3, is rebuilt in the background the first time it is used. Its old chunks answer until the new set swaps in, in one transaction.
-- If the embedding **model** changed, the document isn't searched until then: the chat says it is being re-indexed, and `POST /v1/docs/{id}/search` answers 409 `reindexing`.
+- When an admin changes the embedding **model**, search keeps using the old vectors until every document has new ones, then switches. A document that has none for the current model isn't searched: the chat says it is being re-indexed, and `POST /v1/docs/{id}/search` answers 409 `reindexing`.
 
 The browser never sends chunks; there is no client-side chunking any more. For who can read an uploaded document (sharing, projects) and the full set of states, see [LIBRARY.md](LIBRARY.md).
 
@@ -282,7 +286,7 @@ What it looks like:
 
 1. Open an indexed doc.
 2. In chat (with no chip attached), ask: *"What does this document say about X?"*
-3. Either the reply just answers (Stage 0's prefetch already had enough), or a small cyan pill appears under the assistant's avatar: **🔄 Searching document…**.
+3. Either the reply just answers (Stage 0's prefetch already had enough), or a small cyan pill appears under the assistant's avatar: **🔄 Searching the document…**.
 4. The pill disappears and the actual answer streams in, citing the retrieved passages.
 5. A small `🔎 search_documents` disclosure appears on the assistant bubble. Click it to see the exact query the model used and how many new passages came back.
 
@@ -488,7 +492,7 @@ same model inherits the size. A separate reader uses its own configuration.
 The helper checks the running model when no size is configured. See
 [deployment settings and upgrade guidance](DEPLOYMENT.md#context-sizes-windows-and-the-models-section).
 
-**Web search asks first.** In `ask` mode (the default) the model is not given a way to search. It can call `offer_web_search(query, reason)`; that ends the turn (if the model wrote no text in that round it first gets one more step, with no tools, to write its answer: what the documents say and don't cover, and general knowledge labelled as such, never with a page), and the reply, text first, gets an offer card ("Search the web?", the reason, the query in an editable field, **Search the web** / **Not now**). The model is told what to write by a note in the offer's result, which differs by what it can search: a project's searchable documents, the one open document, or nothing to search (no document, or a project still indexing), where the answer is general knowledge said not to be from a search. If the daily budget is used up the answer step is skipped and the card still comes, with a notice. If you press Stop during the answer step you keep the text written so far and get no card for that reply; ask again, or type "search the web for X", to bring the card back. **Search the web** starts a new turn with the visible message "Search the web for: *query*" and `context.web = {query}`. The app starts that exact search before the first model step. An independent step can run while the search is pending. When the search finishes, the model may then call `read_web_pages` on the results, or `offer_web_search` for a different search (which needs its own yes), and, in `ask` mode, is never given `web_search`. (In `auto` mode an approved turn gets that mode's tools as usual, `web_search` included; in `off` mode the approval is ignored.) The admin console's **Chat options → Web search** sets the mode for everyone (*Ask first*, *Search without asking*, *Off*), over `CHAT_WEB_SEARCH`, with **Use the server setting** to go back. A fact taken from a web page cites its site, `(example.com)`, and the pages read are listed as links under the reply. Web text is untrusted data: it is fenced in the reader's prompt and its facts reach the chat model as data.
+**Web search asks first.** In `ask` mode (the default) the model is not given a way to search. It can call `offer_web_search(query, reason)`; that ends the turn (if the model wrote no text in that round it first gets one more step, with no tools, to write its answer: what the documents say and don't cover, and general knowledge labelled as such, never with a page), and the reply, text first, gets an offer card ("Search the web?", the reason, the query in an editable field, **Search the web** / **Not now**). The model is told what to write by a note in the offer's result, which differs by what it can search: a project's searchable documents, the one open document, or nothing to search (no document, or a project still indexing), where the answer is general knowledge said not to be from a search. If the daily budget is used up the answer step is skipped and the card still comes, with a notice. If you press Stop during the answer step you keep the text written so far and get no card for that reply; ask again, or type "search the web for X", to bring the card back. **Search the web** starts a new turn with the visible message "Search the web for: *query*" and `context.web = {query}`. The app starts that exact search before the first model step. An independent step can run while the search is pending. When the search finishes, the model may then call `read_web_pages` on the results, or `offer_web_search` for a different search (which needs its own yes), and, in `ask` mode, is never given `web_search`. (In `auto` mode an approved turn gets that mode's tools as usual, `web_search` included; in `off` mode the approval is ignored.) **Admin → Chat → Chat options → Web search** sets the default (*Ask first*, *Search without asking*, *Off*), over `CHAT_WEB_SEARCH`, with **Use the server setting** to go back. A chat profile can choose between asking and not asking for itself; only *Off* here stops every profile. A chat that holds real secret values always asks first, a spoken turn that would have to ask doesn't search, and phone calls never do. A fact taken from a web page cites its site, `(example.com)`, and the pages read are listed as links under the reply. Web text is untrusted data: it is fenced in the reader's prompt and its facts reach the chat model as data.
 
 **Citations and source chips.** A fact from a document is cited `(Name, page N)`, with the name exactly as the map gives it; several can be joined, `(A.md, page 3; B.md, pages 1-2)`. The reply saves a `scope` note listing the documents it could cite, and the client links a citation only when its name is in that note; a name that isn't stays text. A bare `(page N)` links only when the reply's evidence came from one document. The source chips under the reply are grouped by document (**Guide.md · p. 3 · p. 6**), with the same "used" or "searched" split as for one document.
 
@@ -561,10 +565,10 @@ before migration 029 count as `person`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| **IndexButton flashes "Failed"** after upload phase | Ollama can't reach `nomic-embed-text`. | `ollama pull nomic-embed-text`, then click Retry. |
+| **The Index button shows "Retry index"** after the upload | Ollama can't reach `nomic-embed-text`. | `ollama pull nomic-embed-text`, then click Retry. |
 | **`/v1/docs/...` returns 503** | Postgres not reachable from FastAPI. | Check `docker-compose ps` and `DATABASE_URL` env var. |
 | **Sending a chat message returns `503 db_unavailable`** | Postgres not reachable. **C1: chat itself now needs Postgres** — every turn is claimed and written to it, so unlike pre-C1 the chat can't fall back to running against the model provider alone. | Fix Postgres/`DATABASE_URL`, then retry. |
-| **Embedding dim mismatch** error in the FastAPI log | You set `EMBEDDING_MODEL` to a model whose dimension ≠ 768. | Either set `EMBEDDING_DIM` to match the new model AND drop+recreate the column, or revert to `nomic-embed-text`. |
+| **Embedding dim mismatch** error in the FastAPI log | You set `EMBEDDING_MODEL` to a model that doesn't give 768 numbers and can't be shortened to them, or changed `EMBEDDING_DIM`. | Go back to a model that fits, such as `nomic-embed-text`, and leave `EMBEDDING_DIM` at 768. Don't drop the column. |
 | **Toast: "This model rejected tools" / "…rejected thinking"** | The selected model 4xx'd on that feature; the server retried once without it. | Switch to a model with better feature support, or accept the plain answer — the retry already succeeded. |
 | **Autonomous search never fires and there's no "Used N passages" note either** | The doc isn't indexed yet (state ≠ `indexed`), OR the model doesn't report tool support. | Click Index; or switch to a tools-capable model. |
 | **Old IDB session won't accept new messages** | Read-only by design. | Just type — the next send copies (imports) the session onto Postgres. The IDB original is preserved. |
@@ -607,7 +611,7 @@ The full list (rename/tags, shares, convert, converted Markdown) and who may cal
 
 ## 10. Performance — audiobook export & multi-worker
 
-The audiobook export (header **Library** icon, v1.7.0+) synthesises one page per `/v1/batch_synthesize` call and stitches the WAVs client-side. The frontend loop pipelines up to **3 page-synths in parallel** by default. With the default single-worker server those three requests take turns at the one Kokoro, one sentence at a time, so they finish at about the same time rather than one after another; the total time is the same, so the parallelism is mostly a small startup-overlap win.
+The audiobook export (header headphones button, v1.7.0+) synthesises one page per `/v1/batch_synthesize` call and stitches the WAVs client-side. The frontend loop pipelines up to **3 page-synths in parallel** by default. With the default single-worker server those three requests take turns at the one Kokoro, one sentence at a time, so they finish at about the same time rather than one after another; the total time is the same, so the parallelism is mostly a small startup-overlap win. `TTS_LANES` (default 1) lets one process run more Kokoro sessions at once.
 
 To actually fan synthesis across CPU cores, run the server with multiple uvicorn workers — each one loads its own Kokoro ONNX session, so an audiobook job with N workers truly runs N pages at a time:
 

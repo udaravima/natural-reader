@@ -62,14 +62,15 @@ Use a disposable deployment with fictional data. For media, start with a local p
 
 ## How to run
 
-**CI runs all of this** on every pull request and on pushes to `master` and
-`development` (`.github/workflows/ci.yml`): the backend suite on the versions in
-`constraints.txt` with a scratch Postgres in one job, and lint, frontend tests and the
-build in another. It has no Docling or torch, so the few tests that need them skip there.
+**CI runs all of this except the opt-in `-m container` tests** on every pull request
+and on pushes to `master` and `development` (`.github/workflows/ci.yml`): the backend
+suite on the versions in `constraints.txt` with a scratch Postgres in one job, lint,
+frontend tests and the build in another, and the
+[Chromium journeys](#chromium-journeys-and-accessibility) in a third. It has no Docling or torch, so the few tests that need them skip there.
 
 > **The test packages are their own list.** `requirements-dev.txt` holds pytest,
-> pytest-asyncio, respx and python-dotenv; the image installs `requirements.txt`
-> only, and so does `./startup.sh init`. Install both before a first run:
+> pytest-asyncio, respx and python-dotenv. Neither the image nor `./startup.sh init`
+> installs it. Install both before a first run:
 > `.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt`.
 
 > **Waits are allowed 5 seconds, a test 15.** `src/test/setup.js` raises Testing
@@ -157,9 +158,9 @@ Backend test conventions that matter when writing new cases:
   responses hang under it).
 - The `app` fixture overrides `deps.get_conn` with `db_conn`, so every route
   runs inside the caller's rolled-back transaction — no cross-test leakage.
-- Upstream Ollama is mocked with `httpx.MockTransport` via
-  `start_client(transport=...)`. For **streaming** mocks, use the
-  `stream_response()` helper — an eager `httpx.Response(200, content=bytes)`
+- Upstream model providers are mocked with `httpx.MockTransport` via
+  `start_router(transport=...)`. For **streaming** mocks, use `streamed()`,
+  `ndjson()` or `sse()` from `server/tests/llm_fakes.py` — an eager `httpx.Response(200, content=bytes)`
   arrives pre-consumed (`StreamConsumed`).
 - Budget tests need a real `users` row (FK target) — provision with
   `resolve_or_provision_user`.
@@ -210,8 +211,8 @@ These layout checks need a browser because jsdom does not measure positions.
 | File | Case | Asserts |
 |---|---|---|
 | `test_migration_005.py` | seed_admin_exists | fixed UUID row, `admin`/`active` |
-| | ownership_columns_not_null | `documents`/`chat_sessions.user_id` NOT NULL after backfill |
-| | new_doc_carries_owner | inserted docs stamp owner |
+| | ownership_columns_not_null | `library_entries`/`chat_sessions` owner columns NOT NULL |
+| | new_doc_holder_is_recorded_on_its_entry | a new document's holder is on its library entry |
 | `test_migration_006.py` | sessions_table_shape | columns/timestamps present |
 | | pat_table_shape | + `token_hash` unique |
 | `test_migration_007.py` | inference_usage_shape | the table and its counters (its PK was `(user_id, day)` until migration 023, which the next section's `test_migration_023.py` covers) |
@@ -278,10 +279,10 @@ scripted dance (see ledger below) and the rig in `deploy/README.md`.
 
 | File | Case | Asserts |
 |---|---|---|
-| `test_auth_authz.py` | owner_ok / missing_doc_is_404 / non_owner_is_404_not_403 | **404 doctrine**: missing and not-owned are indistinguishable (anti-enumeration) |
+| `test_auth_authz.py` | upload_holder_ok / missing_doc_is_404 / non_holder_is_404_not_403 / shared_entry_is_not_an_upload_entry | **404 doctrine**: missing and not-owned are indistinguishable (anti-enumeration) |
 | | session_ownership | same for chat sessions |
-| `test_docs_authz.py` | get_others_doc_is_404 / owner_can_get / register_stamps_owner / unauthenticated_is_401 | docs surface end-to-end ownership |
-| `test_chat_sessions_authz.py` | list_returns_only_own / get_others_404 / upsert_stamps_owner / unauthenticated_401 | chat sessions surface |
+| `test_docs_authz.py` | get_others_doc_is_404 / upload_holder_can_get / upload_gives_each_caller_an_upload_entry / unauthenticated_is_401 | docs surface end-to-end ownership |
+| `test_chat_sessions_authz.py` | list_returns_only_own / get_others_session_is_404 / unauthenticated_list_is_401 / whole_record_put_is_gone | chat sessions surface |
 | `test_protected_routes.py` | *(matrix)* | TTS/tools routes require a principal |
 
 ### Admin router
@@ -592,13 +593,13 @@ After the final review, again in a real browser: the Dhivehi repo that used to v
 
 ### Frontend: auth UI
 
-| File | Case count | Asserts |
-|---|---|---|
-| `useAuth.test.jsx` | 5 | state machine: probe → active/anonymous; login redirect; logout; 401 global handler |
-| `AuthGate.test.jsx` | 5 | one screen per auth state (sign-in/pending/disabled/error/loading) |
-| `apiFetch.test.js` | 4 | `credentials:'include'` always; relative-URL building; 401 → global handler |
-| `AccountPanel.test.jsx` | 3 | PAT create/copy-once/revoke UI flow |
-| `AdminPanel.test.jsx` | 3 | list render, activate/disable via PATCH, role toggle |
+| File | Asserts |
+|---|---|
+| `useAuth.test.jsx` | state machine: probe → active/anonymous; login redirect; logout; 401 global handler |
+| `AuthGate.test.jsx` | one screen per auth state (sign-in/pending/disabled/error/loading) |
+| `apiFetch.test.js` | `credentials:'include'` always; relative-URL building; 401 → global handler |
+| `AccountPanel.test.jsx` | PAT create/copy-once/revoke UI flow |
+| `AdminPanel.test.jsx` | list render, activate/disable via PATCH, role toggle |
 
 ### Frontend: chat streaming
 
@@ -612,7 +613,7 @@ frontend half is now a thin SSE reader plus a pure event reducer:
 | `chatStream.test.js` | `postTurn` + reading the turn's SSE response: partial lines, `[DONE]`, abort |
 | `chatEvents.test.js` | the pure `applyEvent` reducer: text/reasoning deltas, tool panel entries, `data-context`/`data-notice`, `finish`/`error`/`aborted` outcomes — fed from the same fixture files the backend's orchestrator tests write (`chatFixtures.testutil.js` / `server/tests/fixtures/chat_events/*.jsonl`), so a format change on either side fails a test |
 | `chatTransport.test.js` | now just `GET /v1/inference/models` (`MODELS_PATH`) and `budgetDetail`/`formatResetAt` parsing |
-| `ChatView.status.test.jsx` (10) | "Still generating…" for a reload mid-reply, "Stopped" for an aborted one; the held-back and larger-than-context notes drawn under a reply, and again after a reload |
+| `ChatView.status.test.jsx` | "Still generating…" for a reload mid-reply, "Stopped" for an aborted one; the held-back and larger-than-context notes drawn under a reply, and again after a reload |
 | `useChatEngine.test.js` | Chat and Talk omit legacy model settings. |
 
 ### Frontend: budget UX
@@ -621,7 +622,7 @@ frontend half is now a thin SSE reader plus a pure event reducer:
 |---|---|---|
 | `ChatView.meter.test.jsx` | 9 | context meter accounting; send disabled when `inferenceBudget.remaining_tokens === 0` |
 | `chatTransport.test.js` (budget half) | — | `budgetDetail` + `formatResetAt` |
-| `ChatSidebar.jsx` tests (meter) | — | "N tokens left today" rendering — C1 removed the dedicated `ChatSidebar.inference.test.jsx`/source-toggle file along with the toggle itself |
+| *(no test)* | — | the "N tokens left today" line in `ChatSidebar.jsx` isn't tested |
 
 ### Phone lines (2.15.0)
 
@@ -654,6 +655,11 @@ the call tests use fake media, a fake recognizer and a fake voice unless a row s
 | Chat | `test_chat_*` (context, store, sources, web, consent, project scope, read pages, multiround), `test_llm_openai.py`, `test_project_map.py`, `test_assistant_profile.py` | `ChatView.*` (incl. `textFile`, `voice`), `textAttachment`, `attachment.accept`, `ChatSidebar.*`, `ChatSidePanel`, `ScopeChip*`, `WebOfferCard*`, `*.journey`, `citations`, `pins`, `sessionStore`, `useChatEngine`, `useDocUse` |
 | Reader and voice | `test_tts_stops_on_disconnect.py`, `test_synthesize_gate.py`, `test_speech_*` (voice input, above) | `useVoiceInput`, `usePdfEngine.*`, `useTtsEngine.*`, `useWorkspaceRestore`, `WorkspaceContext`, `WorkspaceLink`, `resolvePath`, `ReadSelectionButton`, `WelcomeScreen`, `useKeyboardShortcuts`, `useMenuDismiss` |
 | Accounts | `test_kc_admin.py`, `test_profile.py`, `test_auth_touch.py`, `test_admin_lifecycle.py` | `ProfileMenu`, `ProfilePanel`, `useViewModeGuard`, `useAuth.*`, `usePersistedState`, `useDeploymentDefaults`, `db.*` |
+| Phone calls and lines (more in [PHONE_LINES.md](PHONE_LINES.md)) | `test_phone_*` (key presses, sign-in, members-only, the audio socket, upgrading to 034), `test_calls_nettrace.py` | `PhoneLinesPage`, `PhoneTab`, `PhonePanel`, `CallsSection`, `CallsSectionList`, `PhoneCallParts` |
+| Rich Markdown | | `Callout`, `CodeBlock`, `DiffView`, `MermaidDiagram`, `codeOverrides`, `highlight`, `MarkdownPageRenderer.stability`, `MarkdownReader.pageSync` |
+| Admin, projects and header, the rest | `test_projects_api.py`, `test_projects_router.py`, `test_tools_router.py`, `test_user_capabilities_migration.py` | `AdminConsole.enroll-busy`, `AdminProjectsSection`, `ProfileEditor.modes`, `HeaderOverflowMenu.audiobook`, `PdfViewer.sideBySide`, `ReadingControls` |
+| Limits, start-up and releases | `test_inference_limits.py`, `test_tts_lanes.py`, `test_docling_check.py`, `test_docling_progress.py`, `test_startup_doctor.py`, `test_backup_checksums.py`, `test_release_assets.py` | |
+| Compacting notes on request | `test_memory_compact_route.py` (no database connection held while the model writes, one at a time per person) | |
 | Platform and evals | `test_conftest_smoke.py`, `test_conn_commits_before_response.py`, `test_db_pool_options.py`, `test_logging_config.py`, `test_platform_compat.py`, `test_container_*`, `test_startup_script.py`, `test_eval_*`, `test_migration_*` | `smoke`, `Header.settings`, `ViewSwitcher`, `Sidebar.sections`, `MenuOpeners.shortcuts`, `userAgent`, `apiErrors` |
 
 ## Integration seams covered by tests
@@ -702,10 +708,10 @@ Actually executed (not just designed), with results:
 - **Usage figures have a UI now** (admin console v2 phase 3); per-user budgets
   are set under People. What no test or walk covers: the **Estimated** column
   with real provider-estimated rows, and more than one person in **By person**.
-- **User deletion doesn't exist** (API or UI) — also admin-console scope;
-  today's remedy for orphans is documented in IDENTITY_AND_ROLES.md.
-- Frontend has **no E2E** (Playwright etc.) — all UI tests are jsdom-level;
-  the manual ledger above is the substitute for now.
+- **No full-stack browser test.** The
+  [Chromium journeys](#chromium-journeys-and-accessibility) run against a
+  stubbed API. Everything else in the UI is tested in jsdom, with the manual
+  ledger above for the rest.
 
 ## Timed Linux first run
 
@@ -749,7 +755,10 @@ projects with identically named files. They check that the reader reaches
 the passage on page two, warns when a page is out of range and leaves the
 answer visible when the source file is unavailable. The Talk check uses the real
 conversation controller with simulated transcription. The toolbar uses stub
-Chrome APIs. Browser autoplay is allowed for these tests. The axe checks
+Chrome APIs. Browser autoplay is allowed for these tests. Four journeys cover
+newer screens: picking a personal group for a chat, an admin's access review and
+activity log on a phone, limiting a chat to one course folder, and course folders
+with relative links on a phone. The axe checks
 cover the home screen and open reader at 360 and 1280 pixels.
 
 Before releasing, check keyboard focus and screen-reader announcements

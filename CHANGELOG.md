@@ -9,18 +9,24 @@ All notable changes to this project will be documented in this file.
 - Upload a folder into a project and keep its paths. Files at different paths keep separate histories even when their contents match. Upload the same folder again to update it by path, and move a document with its history by renaming it to a full path. Migration 044 adds `project_documents.relative_path`.
 - Choose folders or files within selected projects in Chat. The selection is sent with each turn and isn't saved with the chat.
 - Accept supported source and configuration files as text in projects. Keep PNG, JPEG, WebP, `.raw` and `.bin` files as download-only attachments that are never indexed or sent to chat.
+- Browse a project's **Documents** by folder, start a **New folder**, list all files at once, or search inside the indexed text.
+- Open a project's Markdown file with its relative links and pictures working.
 - Show each project once in **Library → Projects** and file it into groups with **Groups** and **Confirm groups**.
 
 ### Admin console
 
-- Review **Operations → Activity log** for account, permission, budget, project access and settings changes. Migration 043 stores IDs and changed values, not names or document content.
+- Review **Operations → Activity log** for account, permission, budget and settings changes, and project access changes made by an admin. Migration 043 stores IDs and changed values, not names or document content.
 - Confirm permission changes in **People** before they apply. Only changed permissions are written. **Manage** shows a person's memberships, recent changes, sole-owner projects and a deletion preview.
 - See previous and proposed values above **Save** in settings sections.
+- See totals on **Overview**, search **Projects**, and confirm before giving yourself Owner of a project.
 
 ### Learning memory
 
 - **Privacy fix:** notes learned in a chat on a self-hosted model are no longer sent to cloud models in later chats. Each such note is marked **Local** and left out of cloud turns, the remember tool's replies, cloud reviews and cloud Compact. A chat switched from a local to a cloud model rebuilds its memory snapshot, and is reviewed only by a self-hosted model while its last eight messages include one from a self-hosted model. Migration 046 adds per-note marks. Existing cards flagged local get every note marked, and people can release a note with **Allow in cloud chats**.
+- When the assistant changes a note, the old wording is no longer sent to a different model that takes over the chat. The model that wrote the reply still gets its own call back unchanged, so its prefix cache is unaffected.
+- **Compact** no longer holds a database connection while it waits for the helper model, which could have stalled the whole server when several ran at once. A person can have one Compact running at a time.
 - Memory cards show the project's or profile's name instead of an 8-character id, and never the current name of a project you've left. Settings says which assistants use your notes, or that none does yet.
+- The assistant can update a note in place instead of adding another.
 - Pin notes so a full card keeps them. Notes pushed out move to **Inactive notes**, which are never sent to a model, where you can restore, swap or delete them.
 - Compact repeated notes with the helper model. Local notes and other notes are compacted separately, and Local notes only by a self-hosted helper. Compact and the background review save nothing if the card changed while the helper worked.
 - Six `USER_MEMORY_*` settings bound notes per card. Migration 045 adds pinned and inactive notes. See [Learning memory](docs/DEPLOYMENT.md#learning-memory) and [the user guide](docs/USER_GUIDE.md#what-the-assistant-remembers-about-you).
@@ -28,9 +34,9 @@ All notable changes to this project will be documented in this file.
 ### Upgrading
 
 - Migration 046 marks every note on cards already flagged `local_only` as Local, because 045 didn't record which notes came from a self-hosted model. Its manual Down drops the per-note marks.
-- Don't run a build from before 046 against an upgraded database where people use cloud models: it sends every note, Local ones included, to cloud models. Restore the pre-upgrade backup to downgrade. See [Maintenance](docs/MAINTENANCE.md#backup-and-restore).
+- Don't run a build from before 046 against an upgraded database where people use cloud models: it sends every note, Local ones included, to cloud models. Restore the pre-upgrade backup to downgrade. See [Maintenance](docs/MAINTENANCE.md#rolling-back).
 - Reload Settings tabs left open across the upgrade: an old tab saves without the Local marks, so a note edited there loses its mark.
-- Migrations 043 and 044 have no Down block. Once a file is current at two paths, 044's older unique key can't be rebuilt without dropping rows. Take a backup first and restore it to downgrade. See [Maintenance](docs/MAINTENANCE.md#backup-and-restore).
+- Migrations 043 and 044 have no Down block. Once a file is current at two paths, 044's older unique key can't be rebuilt without dropping rows. Take a backup first and restore it to downgrade. See [Maintenance](docs/MAINTENANCE.md#rolling-back).
 
 ## [2.23.0] - 2026-12-19
 
