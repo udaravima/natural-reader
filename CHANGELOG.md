@@ -4,11 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.24.0] — Release candidate
+
+[Release notes and upgrade checks](docs/Release_notes/RELEASE_NOTES_v2.24.0.md)
+
 ### Projects and chat scope
+
+- Check the upload limit before hashing and reuse hashes when changing file types. A late storage failure preserves a successful concurrent upload.
 
 - Upload a folder into a project and keep its paths. Files at different paths keep separate histories even when their contents match. Upload the same folder again to update it by path, and move a document with its history by renaming it to a full path. Migration 044 adds `project_documents.relative_path`.
 - Choose folders or files within selected projects in Chat. The selection is sent with each turn and isn't saved with the chat.
-- Accept supported source and configuration files as text in projects. Keep PNG, JPEG, WebP, `.raw` and `.bin` files as download-only attachments that are never indexed or sent to chat.
+- Accept supported source and configuration files as text in projects. Keep PNG, JPEG, WebP, `.raw` and `.bin` files as download-only attachments unless identical content is also uploaded as a readable document.
 - Choose which file types to upload. When a pick mixes types, a switch for each one, with its count, comes before the list, so a folder with too many files can be narrowed without picking it again. Files of a type you turn off never leave the browser, not even their names. The choice is remembered in this browser.
 - Upload a file even when the same bytes are already stored as a download-only file, in any project. The document type wins: the other copy keeps its name and becomes readable and searchable.
 - Browse a project's **Documents** by folder, start a **New folder**, list all files at once, or search inside the indexed text.
@@ -24,6 +30,8 @@ All notable changes to this project will be documented in this file.
 - See totals on **Overview**, search **Projects**, and confirm before giving yourself Owner of a project.
 
 ### Learning memory
+
+- Preserve numeric signs and units when marking Local edits. If only one part of compaction succeeds, keep its result and report the partial outcome.
 
 - **Privacy fix:** notes learned in a chat on a self-hosted model are no longer sent to cloud models in later chats. Each such note is marked **Local** and left out of cloud turns, the remember tool's replies, cloud reviews and cloud Compact. A chat switched from a local to a cloud model rebuilds its memory snapshot, and is reviewed only by a self-hosted model while its last eight messages include one from a self-hosted model. Migration 046 adds per-note marks. Existing cards flagged local get every note marked, and people can release a note with **Allow in cloud chats**.
 - When the assistant changes a note, the old wording is no longer sent to a different model that takes over the chat. The model that wrote the reply still gets its own call back unchanged, so its prefix cache is unaffected.
