@@ -70,12 +70,13 @@ whether the extension may reach that site; allow it, or every read fails with
   - The first chunk is about 100 characters (at most 400), so speech starts within a few seconds. Each later chunk holds up to twice the characters of the one before it (at most 3,000) and renders while that one plays. Kokoro renders about 5× faster than speech plays, at any speed, so there's no gap. The exception is a single sentence much longer than the one before it, which can still leave a short silence.
   - A highlighted code block is announced ("A code block, 12 lines.") and a Mermaid diagram as "A diagram.", instead of being read. A plain `<pre>` with no code markup, such as a man page or an RFC, is read as prose. A data table (one with header cells) is read as its column names, then one row at a time, skipping hidden rows. List items and headings are read separately. Toolbar buttons ("Copy"), hidden text, icons and scripts are skipped. FAQ or accordion buttons in headings are read. A closed `<details>` is read as its summary only.
 - **Playback Controls:** Play/Pause, Stop, and seek bar in the toolbar
-- **Voice & Speed:** Click the extension popup → **Options** or right-click the extension icon → **Options page**
+- **Read:** Click the extension icon, then **Read selection** or **Read whole page**
+- **Voice & Speed:** Change them in the popup. For the backend URL and access token, click **Settings** in the popup, or right-click the extension icon → **Options**
   - Choose a voice, adjust playback speed, change the backend URL, and paste an access token
   - Click **Test connection** to check the server is reachable and accepts the token
 - **Close:** Click the ✕ button on the toolbar to dismiss the audio player
 
-## Limitations (v0.2)
+## Limitations
 
 - **Highlight follow:** no visual highlight of words as they are read
 - **Page extraction:** basic extraction; some complex layouts or dynamic content may not extract correctly
@@ -118,7 +119,7 @@ Starting a new read closes the previous player across tabs. Stop, Close and leav
 - [ ] Revoke the token in the app → popup says "Token rejected", dot amber.
 - [ ] Non-localhost Backend URL → Test connection prompts for site access; after allowing, reads work.
 - [ ] Selection → context menu → toolbar + audio plays.
-- [ ] Whole page → chunked queue; "chunk N / M"; starts after first chunk.
+- [ ] Whole page → chunked queue; "Reading · N/M"; starts after first chunk.
 - [ ] On github.com (strict CSP), both reads play audio, not a silent "reading".
 - [ ] Play/Pause, Stop, seek, drag, close all work.
 - [ ] Voice/speed change mid-read applies to the next part.

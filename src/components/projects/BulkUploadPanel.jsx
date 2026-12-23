@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { choicesFor, summarize } from '../../lib/uploadBatch';
 
 /**
- * A bulk upload on a project's Documents tab (bulk upload spec, phase 2, "What the person does and sees"): the plan
+ * A bulk upload on a project's Documents tab (bulk upload spec, phase 2, "What the person does and sees"): one switch
+ * per file type when the pick has several (docs/superpowers/specs/2026-12-22-upload-file-type-switches-design.md), the plan
  * with one menu per row that has a real choice, then the sending list, then one summary line. `batch` is what
  * useBulkUpload returns; this component only shows it. `helperOn`: a helper model is set up, so the plan offers
  * "Write tags and descriptions" (helper spec §5.3).
@@ -114,6 +115,52 @@ function SentRows({ theme, rows, retry }) {
   );
 }
 
+/** Which file types of a mixed pick go up. Nothing has been hashed or named to the server yet. */
+function TypeSwitches({ theme, project, batch }) {
+  const { types } = batch;
+  const going = types.reduce((n, t) => n + (t.on ? t.count : 0), 0);
+  const all = (on) => (
+    <button onClick={() => batch.setAllTypes(on)} className="underline min-h-10 px-1">{on ? 'All on' : 'All off'}</button>
+  );
+  return (
+    <>
+      <span className="font-medium">Upload to &quot;{project.name}&quot;</span>
+      <fieldset className="min-w-0">
+        <legend>Which file types should go up?</legend>
+        <ul className="max-h-[50dvh] overflow-y-auto">
+          {types.map((t) => (
+            <li key={t.id}>
+              <label className="flex min-h-10 cursor-pointer items-center gap-2">
+                <input type="checkbox" checked={t.on} onChange={(e) => batch.setType(t.id, e.target.checked)}
+                  className="h-4 w-4 shrink-0"
+                  aria-label={[t.label, ...t.exts, plural(t.count, 'file', 'files')].join(' ')} />
+                <span className="min-w-0 flex-1 wrap-anywhere">
+                  {t.label} <span className={theme.textMuted}>{t.exts.join(' ')}</span>
+                </span>
+                <span className="shrink-0 tabular-nums">{t.count}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+      <div className="flex items-center gap-1">{all(true)}<span aria-hidden="true">·</span>{all(false)}</div>
+      <LeftOut theme={theme} count={batch.leftOut} />
+      <div className="flex justify-end gap-2">
+        <button onClick={batch.reset} className="underline min-h-10 px-1">Cancel</button>
+        <button onClick={batch.continueTypes} disabled={going === 0}
+          className="min-h-10 px-2 rounded bg-blue-500 text-white disabled:opacity-50">
+          Continue with {plural(going, 'file', 'files')}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function LeftOut({ theme, count }) {
+  if (!count) return null;
+  return <p className={theme.textMuted}>{plural(count, "file isn't", "files aren't")} supported: left out</p>;
+}
+
 export default function BulkUploadPanel({ theme, project, batch, helperOn = false }) {
   const { phase, rows, error } = batch;
   const [details, setDetails] = useState(null); // null: open when something failed
@@ -121,6 +168,7 @@ export default function BulkUploadPanel({ theme, project, batch, helperOn = fals
   const box = `flex flex-col gap-2 rounded border p-2 text-[11px] ${theme.border}`;
 
   if (phase === 'idle') return alert ? <div className={box}>{alert}</div> : null;
+  if (phase === 'types') return <div className={box}>{alert}<TypeSwitches theme={theme} project={project} batch={batch} /></div>;
   if (phase === 'reading') {
     return <div className={box}><span>Reading files · {batch.progress?.done ?? 0} of {batch.progress?.total ?? 0}</span></div>;
   }
@@ -135,6 +183,12 @@ export default function BulkUploadPanel({ theme, project, batch, helperOn = fals
             {plural(rows.length, 'file', 'files')} · {counts.toSend ? `${size(counts.bytesToSend)} to send` : 'nothing to send'}
           </span>
         </div>
+        {batch.offTypes?.length > 0 && (
+          <p className="flex flex-wrap items-center gap-x-2">
+            <span>{plural(batch.offTypes.reduce((n, t) => n + t.count, 0), 'file', 'files')} left out by type: {batch.offTypes.map((t) => t.label).join(', ')}</span>
+            <button onClick={batch.changeTypes} aria-label="Change file types" className="underline min-h-10">Change</button>
+          </p>
+        )}
         {batch.missing?.length > 0 && <details>
           <summary className="cursor-pointer py-2">{batch.missing.length} existing paths absent from this selection. Nothing will be deleted.</summary>
           <ul className="max-h-40 overflow-auto">{batch.missing.map(d => <li key={d.id}>{d.name}</li>)}</ul>
@@ -158,9 +212,7 @@ export default function BulkUploadPanel({ theme, project, batch, helperOn = fals
             );
           })}
         </ul>
-        {batch.leftOut > 0 && (
-          <p className={theme.textMuted}>{plural(batch.leftOut, "file isn't", "files aren't")} supported: left out</p>
-        )}
+        <LeftOut theme={theme} count={batch.leftOut} />
         {rows.some((r) => r.choice === 'separate') && (
           <p className={theme.textMuted}>
             A separate document shares its name with another here, so next time that file will ask which one it belongs to.

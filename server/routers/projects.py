@@ -27,6 +27,7 @@ from ..auth.authz import (
 )
 from ..http_errors import refusal
 from ..services import (
+    bulk_upload,
     doc_content,
     doc_pipeline,
     doc_versions,
@@ -88,7 +89,7 @@ def _project(r, *, is_admin: bool, show_email: bool) -> dict:
     my_role = r[10]
     return {"id": str(r[0]), "name": r[1], "description": r[2], "created_at": r[3],
             "created_by": people.person_from(r[4:10], show_email),
-            "my_role": my_role, "member_count": r[11], "doc_count": r[12],
+            "upload_max_files": bulk_upload.max_files(), "my_role": my_role, "member_count": r[11], "doc_count": r[12],
             "can": can_for(my_role, is_admin)}
 
 

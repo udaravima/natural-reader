@@ -6,8 +6,8 @@ import { batchFor } from '../lib/bulkUploadStore';
  * change a row, send, stop, try a row again. `onLanded` is called as files land, at most once a second, and once
  * when the batch ends, so the document list can be re-read.
  *
- * @returns {{ phase, rows, leftOut, hashed, progress, summary, error, describe, pick, choose, setDescribe, start, stop,
- *   retry, reset }}
+ * @returns {{ phase, types, offTypes, rows, leftOut, hashed, progress, summary, error, describe, pick, setType,
+ *   setAllTypes, continueTypes, changeTypes, choose, setDescribe, start, stop, retry, reset }}
  */
 export function useBulkUpload({ api, projectId, onLanded }) {
   const batch = batchFor(projectId);
@@ -16,6 +16,7 @@ export function useBulkUpload({ api, projectId, onLanded }) {
     return () => batch.configure({ api, onLanded: null }); // the batch goes on; nobody here to re-read for
   }, [batch, api, onLanded]);
   const state = useSyncExternalStore(batch.subscribe, batch.getState);
-  return { ...state, pick: batch.pick, choose: batch.choose, setDescribe: batch.setDescribe, start: batch.start,
+  return { ...state, pick: batch.pick, setType: batch.setType, setAllTypes: batch.setAllTypes,
+    continueTypes: batch.continueTypes, changeTypes: batch.changeTypes, choose: batch.choose, setDescribe: batch.setDescribe, start: batch.start,
     stop: batch.stop, retry: batch.retry, reset: batch.reset };
 }

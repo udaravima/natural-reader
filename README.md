@@ -59,9 +59,10 @@ Text replies keep running after you close the tab. See the [v2.20.0 release note
 - **Model Picker** — Grouped by provider (native Ollama, plus any OpenAI-compatible server an admin has configured — vLLM, OpenRouter, LiteLLM — and Google Gemini), with capability badges per model. Adding or changing providers is an operator `.env` task (`INFERENCE_PROVIDERS`, see [.env.example](.env.example)); there's no in-app provider screen yet
 - **Image Attachments** — Paperclip button, drag & drop onto the chat view, and `Ctrl + V` paste images from the clipboard. Thumbnails preview above the prompt and persist in user bubbles. Sent to vision-capable models via the per-message `images: [base64]` field. An audio file dropped onto the chat is still refused: speaking a message is the microphone button below.
 - **Text files in a message** — The same paperclip (also drag & drop, and pasting a file) takes small text files: `.env`, `.txt`, `.md`, `.json`, `.yaml`, `.toml`, `.csv`, `.log`, source files and similar, up to 64 KB each and 128 KB per message. The browser masks secret values **before anything is uploaded**: in an env file every value except ones like `true`, a port or a short number; in other files, only what looks like a secret (private keys, well-known tokens, JWTs, `password:` lines, a password in a URL). Click the file's chip to see exactly what will be sent, and **Send real values** to send the original instead (it asks first and names the model, and says when it runs on a cloud service). It is a safety net, not a guarantee: read the chip view. The model gets each file as an `<attached_file>` block in the message, so every model and provider can read it.
-- **Voice input** — A microphone button beside the paperclip records up to 2 minutes, the server turns it into text (faster-whisper on the CPU by default, any OpenAI-compatible transcription server, or Google Cloud), and the text lands in the message box for you to edit and send. Nothing is sent for you, and the app never writes a recording to disk, the database or a log (a reverse proxy may buffer an upload: see DEPLOYMENT). **Off by default**: an admin turns it on under **Admin → Chat options → Voice input** (or `CHAT_VOICE_INPUT=on`), and the first time it downloads a ~464 MB model. Needs https (or localhost) for the microphone. **Settings → Chat → Speech language** picks a language, or **Auto**. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#voice-input) for the setup and its costs. Admins choose the speech model under **Admin → Chat options → Speech model**, and can add Whisper models from Hugging Face there: fine-tunes for Sinhala and Tamil are in the list, converted on first use.
+- **Voice input** — A microphone button beside the paperclip records up to 2 minutes, the server turns it into text (faster-whisper on the CPU by default, any OpenAI-compatible transcription server, or Google Cloud), and the text lands in the message box for you to edit and send. Nothing is sent for you, and the app never writes a recording to disk, the database or a log (a reverse proxy may buffer an upload: see DEPLOYMENT). **Off by default**: an admin turns it on under **Admin → Chat → Chat options → Voice input** (or `CHAT_VOICE_INPUT=on`), and the first time it downloads a ~464 MB model. Needs https (or localhost) for the microphone. **Settings → Chat → Speech language** picks a language, or **Auto**. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#voice-input) for the setup and its costs. Admins choose the speech model under **Admin → Chat options → Speech model**, and can add Whisper models from Hugging Face there: fine-tunes for Sinhala and Tamil are in the list, converted on first use.
 - **Talk** — A spoken conversation in the chat, from a button beside **Send**: speak with no buttons and hear the reply, while the words fill the chat. Listening happens in the browser, so nothing leaves it until you speak. To cut in, just speak or tap the circle: a real interruption stops the reply, a cough lets it carry on from the same word, and the model remembers only what you heard. For admins and anyone given the `talk` role. Talk follows the latest spoken language. For Sinhala and Tamil, choose a suitable recognizer and test the transcript. Local Kokoro uses eSpeak for pronunciation. See [docs/DEPLOYMENT.md § The speech window](docs/DEPLOYMENT.md#the-speech-window).
-- **Google Cloud speech (optional)** — For a deployer who configures it, Google can hear speech in place of Whisper and read the chat and Talk in place of Kokoro (Gemini-TTS, with Sinhala and Tamil voices). An admin switches each under Admin → Chat options; documents keep Kokoro. Off by default. See [docs/DEPLOYMENT.md § Google Cloud speech](docs/DEPLOYMENT.md#google-cloud-speech).
+- **Phone lines (optional)** — A project can answer the phone. Callers ring a number on your PBX and talk to an assistant that knows that one project, either anyone or only people with a phone ID and PIN. English only, off by default. See [docs/PHONE_LINES.md](docs/PHONE_LINES.md).
+- **Google Cloud speech (optional)** — For a deployer who configures it, Google can hear speech in place of Whisper and read the chat and Talk in place of Kokoro (Gemini-TTS, with Sinhala and Tamil voices, or Chirp 3 HD, with Tamil but no Sinhala). An admin switches each under Admin → Chat; documents keep Kokoro. Off by default. See [docs/DEPLOYMENT.md § Google Cloud speech](docs/DEPLOYMENT.md#google-cloud-speech).
 - **Model Response Stats** — Every assistant bubble has a collapsible footer showing token count, total time, and tokens/sec. Expanded view breaks out load / prompt-eval / generation phases for fine-grained latency inspection.
 - **Stick-to-Bottom Scroll** — The chat list auto-tails streaming tokens when you're at the bottom; scrolling up pauses the auto-follow so you can read history during a long response, and resumes when you scroll back down.
 - **Chat TTS** — Replies are read aloud through the same Kokoro pipeline (or Google Gemini-TTS, if an admin chose it), with bounded prefetch to avoid gaps
@@ -71,7 +72,7 @@ Text replies keep running after you close the tab. See the [v2.20.0 release note
 - **Rich Markdown** — The same display in chat replies, the Markdown reader and a PDF's Markdown view: code fences coloured by language (light and dark) with a language label and a **Copy** button, `diff` fences coloured per line, GitHub-style callouts (`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`; read aloud as "Warning: …"), and `inline code` in a pill. ` ```mermaid ` fences draw as diagrams, with **Show source** and **Open full size**; one that fails shows its source and the error, and in chat a **Fix diagram** button asks the model to correct it. Diagrams are drawn in a sandboxed frame and shown only as pictures, so a diagram can't run code or load anything from outside the app. An admin can choose plain or HTML diagram labels under **Admin → Deployment** (`DIAGRAM_HTML_LABELS`; HTML labels may not show on iPhone or in Safari). Try it with [docs/samples/rich-markdown-sample.md](docs/samples/rich-markdown-sample.md) (open it with the upload button in the header); [docs/samples/hostile-mermaid.md](docs/samples/hostile-mermaid.md) is the attack set it was tested against, and [scripts/diagram-check/](scripts/diagram-check/README.md) measures how often a model's diagrams parse.
 - **Markdown-Aware TTS** — Markup is stripped before synthesis so audio reads visible text only (no "star star bold")
 - **Shared model settings** — Since v2.17.1, administrators manage [context sizes](docs/DEPLOYMENT.md#context-sizes-windows-and-the-models-section). Users choose an available chat model. A helper without a configured size can reuse its loaded Ollama context within the server limit.
-- **Reasoning Trace Control** — **Admin → Defaults → Thinking** sends `think` to Ollama and surfaces the reasoning trace (deepseek-r1, qwen3-thinking, gpt-oss, …) in a collapsible disclosure that auto-expands while streaming. Five states: `Off` / `On` (booleans) plus the graduated `Low` / `Medium` / `High` levels — useful on slow hardware, where reasoning tokens are the most expensive output a model can produce. Models that accept the boolean but reject a level are retried automatically.
+- **Reasoning Trace Control** — **Admin → Defaults for users → Thinking** sends `think` to Ollama and surfaces the reasoning trace (deepseek-r1, qwen3-thinking, gpt-oss, …) in a collapsible disclosure that auto-expands while streaming. Five states: `Off` / `On` (booleans) plus the graduated `Low` / `Medium` / `High` levels — useful on slow hardware, where reasoning tokens are the most expensive output a model can produce. Models that accept the boolean but reject a level are retried automatically.
 - **Context Meter & Truncation Warning** — A `~3.3k / 16k ctx` readout above the composer estimates how full the window is (amber past 75%), and if a reply is cut off because the context filled up, a toast names the actual numbers instead of leaving `done_reason: length` buried in the stats disclosure.
 - **Per-Message Copy** — One-click copy of any chat message to clipboard
 
@@ -84,11 +85,11 @@ Text replies keep running after you close the tab. See the [v2.20.0 release note
 
 - **Convert PDF → Markdown with Docling** — Optional backend pipeline (gated by `DOCLING_ENABLED=true`) that turns a PDF into layout-aware Markdown using [Docling](https://github.com/DS4SD/docling). Click **Convert** in the PDF toolbar to pick a quality preset (Fast / Standard / Accurate — the Accurate path uses GraniteDocling VLM), force-enable OCR for scanned PDFs, toggle table extraction, choose what happens to pictures (**Drop**, **Keep** them beside the document, or **Describe** them too), or limit a page range. After conversion the doc is auto re-chunked + re-embedded so RAG picks up tables and headings the native pdf.js extractor missed.
 - **PDF ↔ MD reader toggle** — Once converted, a small `PDF | MD` segmented control in the toolbar swaps the canvas for a wide Markdown reader with anchored per-page separators and the pictures you kept. The Download / Trash icons next to it export the converted MD (`{filename}.md`) or wipe it server-side.
-- **Audiobook export** — Library icon in the header synthesises every page through `/v1/batch_synthesize`, stitches the WAVs client-side, and downloads `{filename}_audiobook.wav`. Progress + cancel UI; up to 3 pages in flight at once. Set `WORKERS=N python run.py` to fan synthesis across CPU cores (one Kokoro model per worker; see [docs/CHAT_WITH_PDF.md §10](docs/CHAT_WITH_PDF.md#10-performance--audiobook-export--multi-worker)).
+- **Audiobook export** — Headphones icon in the header synthesises every page through `/v1/batch_synthesize`, stitches the WAVs client-side, and downloads `{filename}_audiobook.wav`. Progress + cancel UI; up to 3 pages in flight at once. Set `WORKERS=N python run.py` to fan synthesis across CPU cores (one Kokoro model per worker; see [docs/CHAT_WITH_PDF.md §10](docs/CHAT_WITH_PDF.md#10-performance--audiobook-export--multi-worker)).
 - **Per-message chat audio export** — Every assistant chat message has a new **Audio** button that downloads it as `.wav` (filename derived from session title + message index).
 - **Home button** — Header icon (reader mode, doc open) returns to the library; reading progress was already persisted so reopening resumes where you left off.
-- **Distraction-free mode** — Press `F` (or click the `Maximize2` button in the header) to hide Header, sidebar, mobile bottom nav, and the PDF toolbar. Small floating Exit pill in the top-right brings everything back. Persisted across reloads; works in both reader and chat.
-- **Mobile overflow menu** — On phones, secondary header actions (dark mode, TTS backend, page audio, audiobook, shortcuts, home, distraction-free) collapse into a `⋯` dropdown so the top bar stops feeling cramped.
+- **Distraction-free mode** — Press `F` (or click the `Maximize2` button in the header) to hide Header, sidebar, mobile bottom nav, and the PDF toolbar. A small bar at the bottom keeps previous, play, next and **Exit**. Persisted across reloads; works in both reader and chat.
+- **Overflow menu** — On narrower screens, secondary header actions (dark mode, TTS backend, page audio, audiobook, shortcuts, home, distraction-free) collapse into a `⋯` dropdown so the top bar stops feeling cramped.
 
 ### 📑 Document Chat & RAG *(new in `v1.6.0`)*
 
@@ -106,7 +107,7 @@ A full end-to-end walkthrough lives in [docs/CHAT_WITH_PDF.md](docs/CHAT_WITH_PD
 
 Natural Reader is now a **multi-user, authenticated application**. End-user walkthrough: [docs/USER_GUIDE.md](docs/USER_GUIDE.md); operator setup: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/IDENTITY_AND_ROLES.md](docs/IDENTITY_AND_ROLES.md).
 
-- **Sign in (OIDC / Keycloak)** — Every API route requires an authenticated principal. First login becomes admin; others wait for activation. **Personal access tokens** (`nrp_…`) let the Chrome extension and scripts authenticate outside the browser, each limited to what it's for (read aloud, documents, chat, admin) and optionally expiring. Set `AUTH_ENABLED=false` for a loopback-only single-user box.
+- **Sign in (OIDC / Keycloak)** — Every API route requires an authenticated principal, except the health check, the app's name and the sign-in routes. First login becomes admin; others wait for activation. **Personal access tokens** (`nrp_…`) let the Chrome extension and scripts authenticate outside the browser, each limited to what it's for (read aloud, documents, chat, admin) and optionally expiring. Set `AUTH_ENABLED=false` for a loopback-only single-user box.
 - **Capabilities (reader / chat / admin)** — Feature access is governed by Keycloak realm roles enforced on the server and reflected in the UI: you only see the views you're entitled to, and an activated user with no capabilities gets a clear "access not yet granted" screen.
 - **Admin console** — A dedicated Admin view (shield icon in the top switcher, admins only): enroll users (invite or one-time temp password), edit capabilities, disable/delete — propagated to Keycloak, with a last-active-admin guard so you can't lock the org out. **People** has a search and status/capability filters; **Models** sets the reader, the context size of self-hosted Ollama models, declared context windows and which chat models people are offered (see [docs/USER_GUIDE.md](docs/USER_GUIDE.md#models-the-reader-context-sizes-and-which-models-people-get)).
 - **Model providers & daily budgets** — Chat always runs on the server, never in the browser. An admin configures one or more model providers in `.env` (native Ollama by default, plus any OpenAI-compatible server or Google Gemini — see [.env.example](.env.example)); there's a deployment **model allowlist** per provider and an optional **per-user daily token budget** (a "N tokens left today" meter; send disables at zero; a reply you stop or that fails still counts, from the provider's own count or an estimate).
@@ -119,17 +120,17 @@ Natural Reader is now a **multi-user, authenticated application**. End-user walk
 
 - **Ask a whole project** — **Ask about this project** on a project page (or **Choose a project…** on any chat's scope chip) starts a chat about all of the project's current documents. The assistant gets a map of the project (names, pages, headings), searches every document as one ranked list, and cites each fact as **(Guide.md, page 7)**; the link opens that document at that page, and the source chips are grouped by document. Old versions are never searched.
 - **A reader for "every step, in order"** — For questions that need many pages, a separate model call (the *reader*) reads them for one goal and returns only facts whose quotes the server finds on the page. Its calls count toward the daily token budget. By default it is the chat model itself, so a CPU-only box loads one model; name a separate (smaller) one under **Admin → Models → Reader** or in `READER_MODEL`.
-- **Web search asks first** — By default the assistant can only *offer* a search: a **Search the web?** card shows its reason and the query in an editable box, and the search query goes to the search engine only after you press **Search the web**. Facts from the web cite their site. Admins pick *Ask first*, *Search without asking* or *Off* under **Admin → Chat options**; `CHAT_WEB_SEARCH` sets the starting value. In a project chat the card doesn't always appear; typing "search the web for …" brings it up.
+- **Web search asks first** — By default the assistant can only *offer* a search: a **Search the web?** card shows its reason and the query in an editable box, and the search query goes to the search engine only after you press **Search the web**. Facts from the web cite their site. Admins pick *Ask first*, *Search without asking* or *Off* under **Admin → Chat → Chat options**; `CHAT_WEB_SEARCH` sets the starting value. In a project chat the card doesn't always appear; typing "search the web for …" brings it up. A chat profile can set its own choice between asking and searching without asking; only the admin's **Off** stops every profile. Talk in ask mode, and phone calls, never search the web.
 - **Code blocks, outlines and table cells are searchable** — A Markdown code block is its own passage, so an exact command can be found and quoted.
 - **Narration everywhere, chat beside the page** — The narration keeps playing in Chat, Library and Admin, with a small header control. On a wide screen the chat opens in a column next to the page.
-- **Profile** — A profile picture, a **Manage your account** link to the sign-in provider, and your signed-in browsers with **Sign out everywhere else**. Admins set defaults for everyone (voice, speed, auto-read, thinking) under **Admin → Defaults**.
+- **Profile** — A profile picture, a **Manage your account** link to the sign-in provider, and your signed-in browsers with **Sign out everywhere else**. Admins set defaults for everyone (voice, speed, auto-read, thinking) under **Admin → Defaults for users**.
 
 Walkthroughs: [docs/USER_GUIDE.md](docs/USER_GUIDE.md#asking-a-whole-project); operator knobs: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#project-chat-the-reader-and-web-search).
 
 ### 🎙️ Voice Input, Text Files & the Admin Console *(new in `v2.5.0`)*
 
 - **Speak a message** — The microphone beside the paperclip records up to 2 minutes and puts the text in the box to edit and send. Nothing is sent for you. It runs on your own server by default, and it's off until an admin turns it on.
-- **Choose the speech model** — **Admin → Chat options → Voice input → Speech model** switches models with no restart. Stock Whisper stays the default and the right choice for English. Fine-tuned Sinhala and Tamil models are in the list and convert themselves on first use, and an admin can add any Whisper model from Hugging Face. One model runs for the whole server.
+- **Choose the speech model** — **Admin → Chat → Voice input → Speech model** switches models with no restart. Stock Whisper stays the default and the right choice for English. Fine-tuned Sinhala and Tamil models are in the list and convert themselves on first use, and an admin can add any Whisper model from Hugging Face. One model runs for the whole server.
 - **Attach a text file, with its secrets hidden first** — Drop in an `.env` and ask how it should change. The browser masks secret values before anything is uploaded, and clicking the file shows exactly what will be sent.
 - **An admin console that runs the deployment** — An **Overview** that checks whether everything works, then **Models**, **Documents**, usage by model and person, a timezone and defaults. Long lists scroll and search, and Save stays on screen.
 - **Keep a PDF's pictures** — **Convert → Images → Keep** keeps them, shown in **MD** view.
@@ -139,7 +140,7 @@ Walkthroughs: [docs/USER_GUIDE.md](docs/USER_GUIDE.md); speech models: [docs/DEP
 ### 🗣️ Talk and Google Speech *(new in `v2.6.0` and `v2.7.0`)*
 
 - **Talk with the assistant** (`v2.6.0`) — **Talk** beside **Send** turns the chat into a spoken conversation: speak with no buttons, hear the answer, cut in by speaking or tapping the circle. The words fill the same chat. About 2.1 s from the end of your question to the first sound, with `base.en` and a cloud model on a CPU. For admins and the new `talk` role.
-- **Google hears and speaks, if you want it** (`v2.7.0`) — A deployer can add Google Speech-to-Text (through their own recognizer) and Gemini-TTS. An admin then switches, under **Admin → Chat options**, who hears speech and who reads the chat and Talk, with no restart. Gemini-TTS offers a cloud voice option for Sinhala and Tamil. Recordings and spoken sentences then go to Google, billed per use, and the first sound takes longer (about 7 s with Gemini-TTS in English, 3 s with Google hearing and Kokoro speaking). Documents, audiobooks and the extension keep Kokoro.
+- **Google hears and speaks, if you want it** (`v2.7.0`) — A deployer can add Google Speech-to-Text (through their own recognizer) and Gemini-TTS. An admin then switches, under **Admin → Chat → Chat options**, who hears speech and who reads the chat and Talk, with no restart. Gemini-TTS offers a cloud voice option for Sinhala and Tamil. Recordings and spoken sentences then go to Google, billed per use, and the first sound takes longer (about 7 s with Gemini-TTS in English, 3 s with Google hearing and Kokoro speaking). Documents, audiobooks and the extension keep Kokoro.
 
 Walkthroughs: [docs/USER_GUIDE.md § Talking with the assistant](docs/USER_GUIDE.md#talking-with-the-assistant); setup and measurements: [docs/DEPLOYMENT.md § Google Cloud speech](docs/DEPLOYMENT.md#google-cloud-speech).
 
@@ -150,7 +151,7 @@ Walkthroughs: [docs/USER_GUIDE.md § Talking with the assistant](docs/USER_GUIDE
 - **Reading Progress** — Visual progress bar showing page completion percentage
 - **Estimated Time** — Shows remaining reading time for the current page
 - **Responsive Layout** — Full mobile support with dedicated bottom navigation
-- **Collapsible Sidebar Sections** — Settings, Sessions, Conversation, and Session log are independently collapsible with their own scroll containers
+- **Collapsible Sidebar Sections** — Model, Sessions, Conversation, and Session log are independently collapsible with their own scroll containers
 - **Toast Notifications** — Informative feedback for user actions
 
 ### 💾 Memory & Persistence
@@ -184,7 +185,7 @@ Walkthroughs: [docs/USER_GUIDE.md § Talking with the assistant](docs/USER_GUIDE
 | Layer | Technology |
 |-------|------------|
 | **Frontend** | React 19, Vite (Rolldown) |
-| **PDF Parsing** | PDF.js 5.x (bundled locally) |
+| **PDF Parsing** | PDF.js 6.x (bundled locally) |
 | **Markdown** | `react-markdown` + `remark-gfm` (chat replies) |
 | **Styling** | Tailwind CSS 4.x |
 | **Icons** | Lucide React |
@@ -193,7 +194,7 @@ Walkthroughs: [docs/USER_GUIDE.md § Talking with the assistant](docs/USER_GUIDE
 | **TTS Inference** | ONNX Runtime (CPU by default; CUDA / OpenVINO builds opt-in on bare metal) |
 | **Chat Backend (optional)** | [Ollama](https://ollama.com/) — local LLM server (default `:11434`) |
 | **Doc Chat Backend (optional, new in 1.6)** | FastAPI routers: `/v1/chat/sessions/*` and `/v1/docs/*` |
-| **Doc Storage / RAG** | Postgres 16 + [pgvector](https://github.com/pgvector/pgvector) (HNSW, cosine), embedded via Ollama `nomic-embed-text` |
+| **Doc Storage / RAG** | Postgres 16 + [pgvector](https://github.com/pgvector/pgvector) (HNSW, cosine), embedded via Ollama `nomic-embed-text` by default |
 | **DB driver** | `psycopg[binary,pool]` (async) with `pgvector` codec registered per-connection |
 | **Speech** | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the server, Silero VAD in the browser (`@ricky0123/vad-web`); optional Google Speech-to-Text v2 and Gemini-TTS (`google-auth` + `httpx`) |
 | **PDF → Markdown (optional, new in 1.7)** | [Docling](https://github.com/DS4SD/docling) — layout-aware extraction with optional GraniteDocling VLM. Gated by `DOCLING_ENABLED=true`. |
@@ -312,11 +313,13 @@ Place both files in the project root directory.
 # End-user guide (signing in, personal access tokens, admin section,
 # chat budgets): docs/USER_GUIDE.md
 
-# Or, to run the backend manually (no containers; TTS works, chat and documents need Postgres):
+# Or, to run the backend manually (no containers; you still need Postgres):
 python run.py
 # To fan TTS / audiobook synthesis across CPU cores (one Kokoro model
 # loaded per worker — budget ~300–500 MB each on the ONNX-CPU build):
 #   WORKERS=4 python run.py
+# Or run more Kokoro sessions inside one process (default 1):
+#   TTS_LANES=2 python run.py
 # HOST and PORT env vars are also honoured.
 
 # Terminal 2 — Start the frontend dev server (port 5173)
@@ -388,7 +391,7 @@ ollama pull nomic-embed-text
 ollama pull qwen2.5    # or llama3.1 / llama3.2 / mistral / gemma2
 ```
 
-`python run.py` applies migrations on startup and exposes the new endpoints under `/v1/chat/sessions/*` and `/v1/docs/*` — the existing Kokoro routes are unchanged. **Chat itself needs Postgres now** (every turn is written to it as it streams): if Postgres is unreachable, sending a chat message returns `503 db_unavailable` instead of a reply. TTS (`/v1/synthesize`, `/v1/batch_synthesize`) doesn't touch Postgres and keeps working regardless.
+`python run.py` applies migrations on startup and exposes the new endpoints under `/v1/chat/sessions/*` and `/v1/docs/*` — the existing Kokoro routes are unchanged. **Chat itself needs Postgres now** (every turn is written to it as it streams): if Postgres is unreachable, sending a chat message returns `503 db_unavailable` instead of a reply. Read-aloud (`/v1/synthesize`, `/v1/batch_synthesize`) needs Postgres too, because every request looks up who is asking. Only the health check and the app's name (`/v1/app`) answer without it.
 
 ### 6. (Optional) Web search (`web_search` tool)
 
@@ -532,7 +535,7 @@ Diagram label style: **Admin → Deployment → Diagram labels as HTML** (or `DI
 
 #### Ollama (default local model provider, `localhost:11434`)
 
-Ollama is the no-config default chat provider **and** always runs document/chat embeddings (`OLLAMA_URL`), even after other providers are added — removing it breaks indexing, not just chat:
+Ollama is the no-config default chat provider **and** the default for embeddings (`OLLAMA_URL`), even after other providers are added. Removing it breaks indexing, not just chat, unless you first move embeddings with `EMBEDDING_PROVIDER` or **Admin → Models → Embeddings**:
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -587,7 +590,7 @@ For production, the typical setup is to serve the frontend as static files from 
 
 ### Example nginx config
 
-A complete, battle-tested config (Ed25519 + RSA fallback, gzip, the works) lives at [`docs/sample_configs/chat.example.com.sample`](docs/sample_configs/chat.example.com.sample). The minimal version below is what's actually load-bearing:
+A complete, battle-tested config (Ed25519 + RSA fallback) lives at [`docs/sample_configs/chat.example.com.sample`](docs/sample_configs/chat.example.com.sample). The minimal version below is what's actually load-bearing:
 
 > **Running multi-user (OIDC/Keycloak)?** This section covers the SPA + backend vhost only. For the full production picture — the second vhost that fronts Keycloak ([`docs/sample_configs/auth.example.com.sample`](docs/sample_configs/auth.example.com.sample)), the same-origin cookie rule, `COOKIE_SECURE`, the Keycloak proxy-header env, and the live-realm redirect-URI trap — see **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
 
@@ -662,7 +665,7 @@ Notes:
 
 ### Authentication (OIDC, multi-user)
 
-The backend authenticates via **OpenID Connect** — it's an OIDC Relying Party, so you point it at any provider (Keycloak, Authentik, Auth0, …) and it stores no passwords. Every document and chat session is owned by a user; you only ever see your own. Set the `OIDC_*` vars plus `SESSION_SECRET` (see [.env.example](.env.example)) to turn it on.
+The backend authenticates via **OpenID Connect** — it's an OIDC Relying Party, so you point it at any provider (Keycloak, Authentik, Auth0, …) and it stores no passwords. Your chats are yours alone. You see the documents in your library, those shared with you, and those in projects you belong to. Set the `OIDC_*` vars plus `SESSION_SECRET` (see [.env.example](.env.example)) to turn it on.
 
 The bundled Keycloak realm includes matching sign-in and account pages. For an existing realm, follow the [theme activation and rollback guide](docs/DEPLOYMENT.md#natural-reader-sign-in-and-account-theme).
 
@@ -866,7 +869,7 @@ natural-reader/
 │   ├── App.jsx                # Main application — wires hooks and components
 │   ├── main.jsx               # React entry point
 │   ├── constants.js           # Voice definitions, keyboard shortcuts
-│   ├── db.js                  # IndexedDB: document library + legacy chat sessions (v3)
+│   ├── db.js                  # IndexedDB: document library + legacy chat sessions
 │   ├── index.css              # Global styles (Tailwind)
 │   ├── hooks/
 │   │   ├── usePdfEngine.js       # PDF + .txt + .md loading, rendering, text extraction, library, extractAllChunks
@@ -897,7 +900,7 @@ natural-reader/
 │   └── components/
 │       ├── Header.jsx              # Top toolbar with Reader/Chat toggle + playback + audiobook + home + distraction-free
 │       ├── HeaderOverflowMenu.jsx  # `⋯` dropdown for secondary Reader actions below xl
-│       ├── Sidebar.jsx             # Reader sidebar: sentence list, chapters, settings, voice picker
+│       ├── Sidebar.jsx             # Reader sidebar: sentence list, chapters
 │       ├── ChatSidebar.jsx         # Chat sidebar: model picker (grouped by provider), sessions (with LOCAL badge), log — no host/port config; providers are a server .env setting
 │       ├── PdfViewer.jsx           # Branches between PDF canvas / TextPageRenderer / MarkdownReader; toolbar hosts Ask page, Index, Convert, PDF|MD toggle
 │       ├── IndexButton.jsx         # Toolbar control: idle → uploading → indexing N/M → indexed (or failed)
@@ -924,7 +927,7 @@ natural-reader/
 │   ├── google_cloud.py        # Google credentials (google-auth), never logged; what a 403 means
 │   ├── model.py               # Kokoro ONNX loading with GPU/NPU/CPU fallback
 │   ├── schemas.py             # Pydantic request models (TTS)
-│   ├── sql/                   # 001-024, applied in order at startup; the interesting ones are in docs/ARCHITECTURE.md
+│   ├── sql/                   # numbered migrations, applied in order at startup; the interesting ones are in docs/ARCHITECTURE.md
 │   ├── routers/
 │   │   ├── chat_sessions.py   # /v1/chat/sessions/* — list / get / patch / delete / import (legacy-chat copy)
 │   │   ├── media.py           # Admin settings and owner-only chat media jobs
@@ -932,6 +935,9 @@ natural-reader/
 │   │   ├── docs.py            # /v1/docs/* — upload / list / status / file / shares / index / search / convert / markdown
 │   │   ├── inference.py       # GET /v1/inference/models — every provider's models + the caller's budget
 │   │   ├── projects.py, project_documents.py # /v1/projects/* — projects, members, activity, document versions
+│   │   ├── project_uploads.py, project_history.py, project_groups.py # folder uploads, snapshots and reviews, personal groups
+│   │   ├── user_memory.py     # /v1/me/memory* — the notes the assistant keeps about you
+│   │   ├── phone.py ...       # phone lines, callers and calls
 │   │   ├── people.py, profile.py, settings.py, tools.py # people search, avatars, per-user settings, POST /v1/tools/web_search
 │   │   ├── admin.py           # /v1/admin/* — the admin console's API (people, overview, settings sections, usage, speech engine, chat voice)
 │   │   ├── speech.py, chat_voice.py # /v1/speech/* (hearing) and /v1/chat/voice (the chat's and Talk's voice)
@@ -947,9 +953,11 @@ natural-reader/
 │   │   ├── router.py          # Loads INFERENCE_PROVIDERS config, resolves "<provider>:<model>" ids
 │   │   ├── types.py           # Internal message/event types every adapter maps to/from
 │   │   └── providers/         # ollama.py, openai_compat.py, gemini.py adapters + shared base.py helpers
+│   ├── phone/                 # Phone lines: the AudioSocket listener and the call loop (docs/PHONE_LINES.md)
+│   ├── calls/, evals/         # Call simulation and answer-quality checks; the app doesn't need them
 │   ├── speech/                # Voice input and Talk: a Transcriber interface, the local (faster-whisper), openai and google engines, the model catalogue, a bounded audio decoder, Talk's window settings
 │   └── services/
-│       ├── embeddings.py      # httpx client → Ollama /api/embeddings via model_router, Semaphore(4), dim assertion
+│       ├── embeddings.py      # httpx client → Ollama /api/embed or an OpenAI-compatible /embeddings, Semaphore(4), dim assertion
 │       ├── model_router.py    # Legacy single-Ollama config: allowlist, embedding model, daily budget
 │       ├── inference_budget.py # per-user daily token accounting, per model and kind, in the deployment's timezone — also charges stopped/failed replies
 │       ├── web_search.py      # SearXNG results + SSRF-guarded page fetch and passage picking
@@ -962,7 +970,7 @@ natural-reader/
 ├── Containerfile              # The backend image
 ├── deploy/                    # The local OIDC rig: realm export, Postgres init, deploy/README.md
 ├── extension/                 # The Chrome read-aloud extension
-├── scripts/                   # Chat evals and the project-search benchmark
+├── scripts/                   # Setup doctor, restore drill, backup checksums, release files, evals and benchmarks
 ├── docs/
 │   ├── README.md              # The docs index: start here
 │   ├── USER_GUIDE.md          # For people using the app, admin console included
@@ -971,6 +979,8 @@ natural-reader/
 │   ├── LIBRARY.md             # Documents, sharing, projects, versions
 │   ├── IDENTITY_AND_ROLES.md  # Keycloak users and app users
 │   ├── TESTING.md             # What covers what, and how to run it safely
+│   ├── PHONE_LINES.md         # Answering phone calls
+│   ├── MAINTENANCE.md         # Backups, restore, upgrades
 │   ├── DEPLOYMENT.md          # Production behind nginx + TLS: topology, config table, the traps
 │   ├── Release_notes/         # Tag-page notes per release
 │   └── sample_configs/        # nginx vhosts (SPA + /v1, Keycloak) and a deploy script sample
@@ -1018,7 +1028,7 @@ python scripts/eval_doc_qa.py --model ollama:llama3.2:3b
 - **Model stats** — Click the small `⚡` chevron under any reply to expand a per-turn breakdown of load time, prompt eval, generation throughput, and `done_reason`. Useful for comparing models or spotting cold-start cost.
 - **Scroll while streaming** — Scroll up at any time during a reply; the chat will stop tailing tokens and let you read history. Scroll back near the bottom and tailing resumes automatically.
 - **Sessions** — Every chat is saved automatically; switch / rename / delete from the sidebar. Click "New chat" to start a fresh thread without losing the current one.
-- **Reasoning models** — For `deepseek-r1`, `qwen3-thinking`, etc., administrators can set **Thinking** under **Admin → Defaults**. The reasoning trace appears in a collapsible disclosure above the answer (auto-expanded while streaming).
+- **Reasoning models** — For `deepseek-r1`, `qwen3-thinking`, etc., administrators can set **Thinking** under **Admin → Defaults for users**. The reasoning trace appears in a collapsible disclosure above the answer (auto-expanded while streaming).
 
 ---
 

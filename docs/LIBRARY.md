@@ -62,8 +62,10 @@ enforced structurally: `assert_can_read_doc()` and the list query's
 `WHERE`, so a stranger's document **can never appear in a result set** — not
 even one that happens to match the caller's `q`/`tag`/`project_id` filters.
 There is no Python-side post-filter that could be bypassed. A1 keeps this
-posture for every refusal it adds too: not being allowed to share, file into
-a project, or change shared content is also a 404, never a 403.
+posture where a refusal would reveal something: sharing or filing a document
+you hold no verified upload entry for is a 404, even when you can read it. The
+other refusals say what they are: a project member below the needed role gets
+`403 insufficient_role`, and changing shared content is `409 content_shared`.
 
 ## Uploading
 
@@ -127,7 +129,7 @@ badge naming you, under the name *you* gave it (never the name some other
 uploader chose).
 
 **What a recipient can do with it:** everything a reader of the document
-can. Library → **Open** on the row fetches the stored bytes
+can. Library → **Open** on the row (**Download** for a download-only file) fetches the stored bytes
 (`GET /v1/docs/{id}/file`), saves them to the recipient's own local library
 and opens them in the reader, exactly as if they had picked the file. Index
 and chat then work as for their own uploads, because the bytes hash to the
@@ -162,7 +164,7 @@ gone, it's gone, for everyone who reads that project through that placement.
 
 A project lists each document once under its current filename. Uploading a
 revision or restoring a previous version makes a new current version
-immediately. Personal library entries stay independent, so a user may still
+immediately, unless the project asks for contributors' changes to be reviewed. Personal library entries stay independent, so a user may still
 hold a copy of an older version. Opening that version allows single-document
 chat about it. Project chat searches indexed current versions only.
 
@@ -214,7 +216,8 @@ applies wins:
 
 1. A legacy *unverified* current version of this content in the project is
    verified in place.
-2. The content is already current in the project: `200`, nothing changes.
+2. The content is already current in the project: `200`, nothing changes
+   (`409 current_elsewhere` if `as_version_of` names a different document).
 3. The request says `as_version_of=<document>`: the file becomes a new
    version of that document under the same-bytes table below (an explicit
    choice wins over the two prompts, even when the bytes are an old version of
@@ -237,7 +240,7 @@ project being filed into is considered.
 |---|---|
 | this document's current version | `409 already_current` |
 | one of this document's older versions *k* | accepted **as a restore of *k*** (`origin = restore`), and the response says `restored_from: k` |
-| another document's current version in this project | `409 current_elsewhere`: merge them instead |
+| another document's current version in this project | `409 current_elsewhere`: merge them instead. A document with a folder path accepts it, because folder files may share content |
 
 Restore follows the same table: restoring bytes that are already the current
 version's (including through a later version that is itself a restore) is
@@ -248,14 +251,16 @@ version's (including through a later version that is itself a restore) is
 | Action | Role | Notes |
 |---|---|---|
 | See history, open an old version | Reader+ | |
-| Upload new version | Contributor+ | Bytes, or a file from your own library; becomes current immediately. Adds **no** library entry for the uploader. New content is indexed in the background |
+| Upload new version | Contributor+ | Bytes, or a file from your own library; becomes current immediately. With **require review** on, a Contributor gets `409 review_required` and submits it for review instead. Adds **no** library entry for the uploader. New content is indexed in the background |
 | Restore | Contributor+ | Appends a copy of an old version on top; nothing is re-indexed |
 | Delete an old version | Maintainer+ | Never the current version (`409 is_current`); the content is deleted if nothing else uses it |
 | Mark as newer version of… (merge) | Maintainer+ | One-way: all of B's versions move into A, numbered after A's, and B's current becomes A's. The row then shows B's name. Every file stays in the history |
 | Remove document | Maintainer+ | Deletes the document with its whole history |
 
-As everywhere in projects, admins act only through a member role. A
-non-member gets `404` on every one of these routes.
+On these document routes an admin acts only through a member role, and a
+non-member gets `404` on every one of them. The project itself is different: an
+admin who isn't a member can open it, rename it, manage its members and delete
+it (see [Projects](#projects-serverroutersprojectspy)).
 
 **Known limit.** Uploading a version's bytes verifies only this project's
 legacy unverified row for that content. It does not verify the uploader's
@@ -269,7 +274,7 @@ already-indexed document all **change the content itself** — everyone who
 reads that document sees the result. So each is refused unless you're the
 **sole holder**: exactly one verified entry for the document, and it's
 yours, and it isn't placed (verified) in any project. Unverified pre-A1 rows
-don't count; see "Migration 012". An admin can always do it.
+don't count; see "Migration 012". An admin who can read the document can always do it.
 
 That includes a project **you filed the document into yourself** — a
 placement counts as another reader, even one you created. If you see the
@@ -457,8 +462,20 @@ such as `course/labs/starter/README.md`. Flat uploads leave it `NULL`.
 - **Download-only files.** Project uploads also accept supported UTF-8 source
   and configuration files, filed as text. PNG, JPEG, WebP, `.raw` and `.bin`
   files are stored as `attachment`: downloadable, never extracted, indexed,
-  described by the helper or searched by chat. Bytes already stored in the
-  other format are `409 type_conflict`.
+  described by the helper or searched by chat.
+- **Which names are accepted.** In a project: `.pdf`, `.md`, `.markdown`, `.txt`;
+  as text also `.py .c .h .cpp .hpp .sh .json .yaml .yml .template .js .jsx .ts
+  .tsx .css .sql .rs .go .java .toml`, `Makefile` and `pre-commit`; download-only
+  `.bin .raw .jpg .jpeg .png .webp`. Any other name is treated as a PDF and must
+  be one. Your own library takes only PDF, Markdown and `.txt`. A PDF may be
+  `PDF_UPLOAD_MAX_MB` (50 MB) and everything else `TEXT_UPLOAD_MAX_MB` (10 MB).
+- **The same bytes under two kinds of name.** The server keeps one copy of
+  identical bytes, with one type, and **the document type wins**, whoever stored
+  the bytes first. Say one project holds `data.bin` and someone uploads the same
+  bytes as `notes.md` to another: the content becomes Markdown and is indexed.
+  `data.bin` keeps its name, place and history, but now it opens in the reader
+  and its project's chat can search it. The other way round, a download-only
+  upload of a known document takes the document as it is.
 
 Downgrading past 044 needs the pre-upgrade backup. See
 [MAINTENANCE.md](MAINTENANCE.md#backup-and-restore).
@@ -469,28 +486,28 @@ Downgrading past 044 needs the pre-upgrade backup. See
 
 | Route | Guard | Notes |
 |-------|-------|-------|
-| `POST /v1/docs` | any signed-in user (`reader`) | Multipart: `file` + optional `file_name`, `tags`, `client_doc_id` (hint only — the server's own SHA-256 always wins, with a logged WARNING on mismatch). Known bytes → `200 {doc_id, dedup: true, state}`. New bytes → `202 {doc_id, state: "extracting"}` plus a background job. `413`/`415`/`422` for oversized, unsupported, or empty files. |
+| `POST /v1/docs` | any signed-in user (`reader`) | Multipart: `file` + optional `file_name`, `tags`, `client_doc_id` (hint only — the server's own SHA-256 always wins, with a logged WARNING on mismatch). Answers `{doc_id, dedup, state, queued}`: `202` when an indexing job was queued, else `200`. `dedup` is true when the server already had the bytes; a new file starts as `stored`. `413`/`415`/`422` for oversized, unsupported, or empty files, `503 busy` (try again). |
 | `GET /v1/docs?q=&project_id=&tag=` | any signed-in user | Lists documents you hold an entry for, plus documents whose **current** version is in a project you can see (old versions are readable but never listed). Returns `{doc_id, file_name, state, tags, projects: [{id, name, document_id, version, versions_count}], newer_in: [{project: {id, name}, document_id, version, current_version, current_doc_id, current_name, is_current}], in_library, added_via, shared_by: {id, name} \| null}`. The `projects` chips name only projects where this content is current; `newer_in` names visible project documents where it is an older version. `?project_id=` keeps content that is current in that project. `file_name`/`tags` come from **your** entry when you have one; a row you see only through a project shows the file name of a visible version (the current one first) and no tags. |
-| `GET /v1/docs/{id}` | reader (`can_read`) | The row as in the list, plus `versions_in: [{project: {id, name}, document_id, version, current_version, current_doc_id, current_name, is_current}]`: every project you belong to whose history holds this content (`version` is its highest number there). The reader's old-version banner is built from it. Only your own projects are ever named. |
+| `GET /v1/docs/{id}` | reader (`can_read`) | The document's status (type, size, pages, state, conversion, chunk counts), your name and tags for it, `projects`, and `versions_in: [{project: {id, name}, document_id, version, current_version, current_doc_id, current_name, is_current}]`: every project you belong to whose history holds this content (`version` is its highest number there). The reader's old-version banner is built from it. Only your own projects are ever named. |
 | `POST /v1/docs/{id}/search` · `GET /v1/docs/{id}/markdown` | reader (`can_read`) | Unchanged read gate, resolved by the entries-or-placement predicate above. |
 | `GET /v1/docs/{id}/figures/{n}.png` | reader (`can_read`) | A picture a conversion kept. Never cached; `404` to anyone who can't read the document, and for a picture that isn't there. |
-| `GET /v1/docs/{id}/file` | reader (`can_read`) | The stored bytes, `inline`, with the stored type (`application/pdf`, `text/plain`, `text/markdown`) and **your** name for the document (your entry's, else the name of a visible project version). `404` to anyone who can't read it, including an unverified pre-A1 holder; `409 bytes_missing` when the server has no bytes for it. What the Library's **Open** button uses. |
+| `GET /v1/docs/{id}/file` | reader (`can_read`) | The stored bytes, `inline`, with the stored type (`application/pdf`, `text/plain`, `text/markdown`; a download-only file is sent as an `application/octet-stream` download) and **your** name for the document (your entry's, else the name of a visible project version). `404` to anyone who can't read it, including an unverified pre-A1 holder; `409 bytes_missing` when the server has no bytes for it. What the Library's **Open** button uses. |
 | `PATCH /v1/docs/{id}` | your own entry, on a doc you can read | Sets **your** `file_name`/`tags` only — there's no more `owner_user_id` to reassign. |
 | `DELETE /v1/docs/{id}` | your own entry | Removes your entry (204), then garbage-collects the content if nothing else holds it. Never touches other people's entries or any project. |
-| `PUT` / `DELETE /v1/docs/{id}/shares/{user_id}` | a verified upload-entry holder (PUT) · the sharer (DELETE) | Replaces the old `/grants/{user_id}`. See "Sharing," above. |
-| `POST /v1/docs/{id}/index` | an entry holder who can read it (resume) · sole holder or admin (re-index) | Resumes a document that isn't `indexed` yet from wherever it stopped; re-runs extraction and embedding on one that already is `indexed`. `409 bytes_missing` when there are no stored bytes to rebuild from — upload the file (the app's Index button does). |
-| `POST /v1/docs/{id}/convert` · `DELETE /v1/docs/{id}/markdown` | sole holder or admin | `409 content_shared` otherwise (see "Why can't I re-convert?"). |
+| `GET /v1/docs/{id}/shares` · `PUT` / `DELETE /v1/docs/{id}/shares/{user_id}` | a verified upload-entry holder (PUT) · the sharer (DELETE) | The people you shared it with; share; stop sharing. Replaces the old `/grants/{user_id}`. See "Sharing," above. |
+| `POST /v1/docs/{id}/index` | an entry holder, a Contributor+ of a project holding it, or an admin, who can read it (resume) · sole holder or admin (re-index) | Resumes a document that isn't `indexed` yet from wherever it stopped; re-runs extraction and embedding on one that already is `indexed`. `409 bytes_missing` when there are no stored bytes to rebuild from — upload the file (the app's Index button does). `409 attachment` for a download-only file. |
+| `POST /v1/docs/{id}/convert` · `DELETE /v1/docs/{id}/markdown` | sole holder or admin who can read it | `409 content_shared` otherwise (see "Why can't I re-convert?"). `403 convert_not_allowed` without permission to convert; `409 busy_document` while a job is working on it. |
 | ~~`POST /v1/docs/{id}/chunks`~~ · ~~`POST`/`DELETE /v1/docs/{id}/pdf`~~ | — | **Removed.** Bytes arrive at registration; chunks are always server-derived, never client-supplied. |
 
 ### Projects (`server/routers/projects.py`)
 
 | Route | Guard | Notes |
 |-------|-------|-------|
-| `POST /v1/projects` | any signed-in user (`reader`), within `PROJECT_LIMIT_PER_USER` | Creates a project; you become its Owner (an admin may name another Owner with `owner_user_id`). In the app: Library → **New project**. |
+| `POST /v1/projects` | any signed-in user (`reader`), within `PROJECT_LIMIT_PER_USER` (else `429 project_limit`); only admins when `PROJECT_CREATION=admins` (`403 project_creation_restricted`) | Creates a project; you become its Owner (an admin may name another Owner with `owner_user_id`). In the app: Library → **New project**. |
 | `GET /v1/projects` | any signed-in user | Lists projects you **are a member of**, admins included (every project is under `GET /v1/admin/projects`). Each row carries `my_role`, `member_count`, `doc_count` and `can`, what you may do, so the UI never re-derives the rules. |
-| `GET /v1/projects/{id}` | Reader+ | Non-members get 404. |
-| `PATCH /v1/projects/{id}` | Maintainer+ | Rename, or change the description. |
-| `DELETE /v1/projects/{id}` | Owner | Removes the project and its doc links (garbage-collecting any content that was only reachable through it); the documents themselves survive if anyone else holds them. |
+| `GET /v1/projects/{id}` | Reader+, or an admin | Non-members get 404, here and on every row below. **Admins pass without being members**, on this row and the member, edit and delete rows. |
+| `PATCH /v1/projects/{id}` | Maintainer+, or an admin | Rename, or change the description. |
+| `DELETE /v1/projects/{id}` | Owner, or an admin | Removes the project and its doc links (garbage-collecting any content that was only reachable through it); the documents themselves survive if anyone else holds them. |
 | `GET /v1/projects/{id}/members` · `GET /v1/projects/{id}/events` | Reader+ | The member list; the Activity feed. |
 | `PUT /v1/projects/{id}/members/{user_id}` | Maintainer+ | Body `{"role": …}` is required. Adds a person or changes their role. A Maintainer manages roles up to Maintainer; Owner rows need an Owner, or an admin. |
 | `DELETE /v1/projects/{id}/members/{user_id}` | Maintainer+, or yourself | Removes a member, or leaves. The last Owner can't be removed. |
@@ -498,6 +515,12 @@ Downgrading past 044 needs the pre-upgrade backup. See
 | ~~`DELETE /v1/projects/{id}/docs/{doc_id}`~~ | — | **Removed.** Use `DELETE /v1/projects/{id}/documents/{document_id}` below. |
 
 ### Project documents (`server/routers/project_documents.py`)
+
+**Folders on the Documents tab.** Files with a path show as folders. **New
+folder** makes one to upload into, **List all files** shows every file in one list and
+**Browse folders** goes back. When an uploaded file's bytes are already in the
+project at another path, its row asks: **Keep both paths**, **Move existing document
+and history**, or **Skip**.
 
 Addressed by the **project document's id** (`document_id`), not by a content
 hash, because one hash can appear in several of a project's histories. A
@@ -514,7 +537,6 @@ route's role gets `403 insufficient_role`.
 | `DELETE /v1/projects/{id}/documents/{document_id}/versions/{n}` | Maintainer+ | `204`. The current version is `409 is_current`. |
 | `POST /v1/projects/{id}/documents/{document_id}/merge` | Maintainer+ | JSON `{"from": <document id>}`: that document is absorbed into `{document_id}`, which stays. One-way. → `200` with the surviving row. Merging a document into itself is `409 merge_self`. |
 | `DELETE /v1/projects/{id}/documents/{document_id}` | Maintainer+ | `204`. Removes the document and its whole history. |
-
 | `POST /v1/projects/{id}/documents/find-text` | Reader+ | JSON `{query}` (1–200 characters) → the ids of current, indexed documents whose passages contain the words. Full-text match only: no embedding model is called. The Documents tab uses it for **Include indexed text**. |
 
 For a folder file, `name` here is its full project path
@@ -522,15 +544,37 @@ For a folder file, `name` here is its full project path
 `GET /v1/docs`, each project chip of such a file also carries `path`.
 Download-only files list with state `attachment`.
 
-`409` bodies name the document involved as `{document: {id, name, version}}`.
-The codes: `already_current`, `current_elsewhere`, `older_version`,
-`name_exists`, `is_current`, `merge_self`. Changes are recorded in the
+A version conflict is a `409` that names the document involved as
+`{document: {id, name, version}}`: `already_current`, `current_elsewhere`,
+`older_version`, `name_exists`, `is_current`, `merge_self`. Other `409` codes name
+no document: `review_required`, `version_limit`, `storage_limit`,
+`path_taken`, `path_changed`, `stale_version`. Changes are recorded in the
 project's Activity feed.
 
 The list includes `queue_ahead` only for queued rows. `describing` covers
 pending and running helper jobs. `generated` records whether the helper has
 written metadata for this version in this project. `edited` indicates a
 project override.
+
+### History and personal groups (`server/routers/project_history.py`, `project_groups.py`)
+
+The history routes start with `/v1/projects/{id}/history`. An admin needs a member
+role for all of them.
+
+| Route | Role | Notes |
+|-------|------|-------|
+| `GET` on the prefix itself | Reader+ | Limits, snapshots, and pending reviews (yours; everyone's for a Maintainer+). |
+| `PUT /policy` | Owner | Version and storage limits, whether contributors' changes need review, automatic removal of old versions. |
+| `POST /snapshots` · `GET`/`DELETE /snapshots/{id}` · `POST /snapshots/{id}/restore` | Maintainer+ (reading one: Reader+) | Record, read, delete and restore a snapshot. |
+| `PATCH /{document_id}/name` | Maintainer+ | Rename, or move to another folder path. |
+| `GET /{document_id}/compare` | Reader+ | Two versions' extracted text. |
+| `POST /{document_id}/reviews` | Contributor+ | Submit a library file for review. |
+| `GET /reviews/{id}/changes` · `POST /reviews/{id}` | Maintainer+ (withdrawing your own: the submitter) | See a review's changes; approve or decline it. Nobody approves their own. |
+
+Personal groups are each person's own way to sort projects: `GET`/`POST
+/v1/projects/groups`, `PUT`/`DELETE /v1/projects/groups/{id}`, `POST
+/v1/projects/groups/{id}/move/{direction}` and `PUT /v1/projects/{id}/group`. They
+give nobody access to anything.
 
 ### Uploading many files into a project (`server/routers/project_uploads.py`)
 
@@ -539,12 +583,20 @@ use two routes. Both need a Contributor role in the project (admins only
 through a member role) and accept a session or a personal access token with
 the `documents` scope. Both decide through one function
 (`server/services/bulk_upload.decide`), so the plan never promises what the
-upload won't do. The match is made **only inside this project**: neither route
-says whether the server holds a file somewhere else.
+upload won't do. Names are matched **only inside this project**. The server does
+keep one copy of identical bytes, so someone who already has a file can tell from
+an upload's answer (`state`) that the server had it too. It never says who has it
+or where.
+
+**What the browser does first** (`src/lib/bulkUploadStore.js`), before a file is
+sent: it leaves out hidden files, `node_modules` and unsupported types; asks which
+file types to upload when the pick has more than one; hashes the files of those
+types; and sends their names, sizes, hashes and first 5 bytes to the plan route.
+Files the plan calls unchanged are never sent. The server checks everything again.
 
 | Route | Notes |
 |-------|-------|
-| `POST /v1/projects/{id}/uploads/plan` | JSON `{"files": [{name, size, sha256?, head?}]}` → `200 {"files": [{name, action, document, version, candidates, code, message}]}` in the order given. Stores nothing. `head` is the file's first 5 bytes in base64: a name that isn't `.md`, `.markdown` or `.txt` is a PDF and is accepted only if it starts with `%PDF-`. Without `sha256`, only names are matched. More than `BULK_UPLOAD_MAX_FILES` files → `413 too_many_files`; less free disk than what would be sent plus `UPLOAD_MIN_FREE_MB` → `507 not_enough_space`; both refuse the whole plan. |
+| `POST /v1/projects/{id}/uploads/plan` | JSON `{"files": [{name, size, sha256?, head?}]}` → `200 {"files": [{name, action, document, version, candidates, code, message}]}` in the order given. Stores nothing. `head` is the file's first 5 bytes in base64: a name outside the [accepted text and download-only ones](#folder-paths-migration-044) is a PDF and is accepted only if it starts with `%PDF-`. Without `sha256`, only names are matched. More than `BULK_UPLOAD_MAX_FILES` files → `413 too_many_files`; less free disk than what would be sent plus `UPLOAD_MIN_FREE_MB` → `507 not_enough_space`; both refuse the whole plan. |
 | `POST /v1/projects/{id}/uploads` | Multipart `file`, `on_match` (`version` \| `separate` \| `skip`, default `version`), `on_older` (`leave` \| `restore`, default `leave`), optional `document_id`, optional `note`, optional `describe` (default `true`: once indexed, the helper model writes its tags and description; see below) → `201` when something was filed, `200` when nothing was: `{result, document: {id, name, version}, doc_id, state, queued, candidates}`. Refusals as for `POST /v1/docs` (`413 too_large`, `415 unsupported_type`, `422 empty_file`), plus `507 not_enough_space` when the storage folder is down to its reserve. |
 
 What the plan's `action` means, and what the upload does with it:
@@ -596,7 +648,7 @@ whose file names are all different. Where two files share a name, say which
 document each belongs to with `-F document_id=…` (the plan's `candidates` list
 them), exactly as the screen asks the person.
 
-Every refusal in the tables above carries `{"error": <code>, "message": …}`
+Every refusal in the tables above carries `{"detail": {"error": <code>, "message": …}}`
 in the response body (and, for `content_shared`, a `reason` of
 `other_holders` or `in_project`).
 
@@ -660,7 +712,9 @@ without local history. `WelcomeScreen` mounts `LibraryPicker` on demand.
 It lists memberships from `GET /v1/projects`, then loads current files from
 `GET /v1/projects/{id}/documents`. The personal folder shows only
 `in_library` entries from `GET /v1/docs`. Both steps filter locally above eight rows. Selecting a row passes its document ID and filename to
-the same `openServerDoc` path as Library. **Recently opened** uses the
+the same `openServerDoc` path as Library; a project Markdown file with a folder
+path opens its project's workspace, so its relative links work. Download-only
+files aren't listed. **Recently opened** uses the
 account’s browser storage instead.
 
 **Library** (`src/components/library/LibraryPage.jsx`) opens on **Projects**.
@@ -681,8 +735,8 @@ on each project’s **Documents** tab.
 
 `ProjectDocsTab` combines a local text filter over name, description and
 tags with an optional exact tag selection. Filing, choosing a version from
-the library and choosing a merge target use native selects. The document
-filter does not search those menus. The merge picker includes version and
+the library and choosing a merge target use searchable lists (a search box
+appears above 12 items). The document filter does not search those lists. The merge picker includes version and
 uploader information to distinguish identical names.
 
 While indexing or helper work is active, the tab refreshes after each

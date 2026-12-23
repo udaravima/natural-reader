@@ -11,21 +11,23 @@ production behind nginx + TLS on real hostnames, with the two nginx sample vhost
 and the five config values that must agree, plus the traps (the biggest: editing
 `keycloak/realm-export.json` does **not** change an already-imported live realm).
 
-> **Shortcut:** `./startup.sh up-with-dev-auth` automates steps 1–3 below — it
+> **Shortcut:** `./startup.sh quickstart` does everything below, the frontend
+> included. `./startup.sh up-with-dev-auth` automates steps 1–2 only: it
 > starts the Postgres/Keycloak/SearXNG containers, creates `.env` on first run
 > (the local realm values + a generated `SESSION_SECRET`), waits for the realm
-> import, and runs the backend container (your working tree) with those vars. The manual walkthrough
+> import, and runs the backend container (your working tree) with those vars. Start the frontend yourself with `npm run dev`. The manual walkthrough
 > explains what each step does and how to customize it. `./startup.sh up`
 > (without the auth rig) runs the backend with `AUTH_ENABLED=false` instead.
-> On Windows, run `startup.cmd up-with-dev-auth` (or `startup.cmd up`) instead:
-> same steps, same `.env`.
+> On Windows, run `startup.cmd init` once, then `startup.cmd up-with-dev-auth`
+> (or `startup.cmd up`). It uses the same `.env`, but the backend runs from
+> `.venv`, not in a container.
 
 Files here:
 
 - `keycloak/realm-export.json` — a reproducible `natural-reader` realm: the
   browser-facing confidential client (PKCE, plus a realm-roles protocol
   mapper so `realm_access.roles` reaches the ID token), the realm roles
-  `reader`/`chat`/`admin`/`docling` (granted to **nobody** by default, apart from the test user below), one verified
+  `reader`/`chat`/`admin`/`docling`/`talk` (granted to **nobody** by default, apart from the test user below), one verified
   test user (`admin-user`), and a second confidential client
   **`natural-reader-admin`** (service accounts, no login flows) whose
   service-account user holds the `realm-management` roles the app's admin
@@ -70,7 +72,7 @@ IdP; only the SPA↔backend pair must match.
 
 ```bash
 # (snap-podman note: the `env -u XDG_DATA_HOME` prefix is required on this box)
-env -u XDG_DATA_HOME .venv/bin/podman-compose up -d postgres keycloak
+env -u XDG_DATA_HOME podman-compose up -d postgres keycloak
 ```
 
 Wait for Keycloak to import the realm (~20–40s the first time), then confirm the
@@ -134,23 +136,20 @@ npm run dev      # http://localhost:5173
 
 ## 4. Walk the two-user flow
 
-The **first** person to log in claims the seed-admin row and becomes the admin,
-so to see the *pending* screen you need a **second** user. **How** they get their
-capabilities depends on a subtlety worth pinning down, because it's a real
-lockout trap:
+One person claims the seed-admin account and becomes the admin. Everyone else
+is *pending*, so to see that screen you need a **second** user. Who the admin is
+depends on one setting:
 
-- If `BOOTSTRAP_ADMIN_EMAIL` is **set** (as above, to `admin@example.com`) and
-  matches the founder's Keycloak email, they claim the seed row via the
-  *email-claim* path, which applies **no capability floor** — they get exactly
-  the realm roles their token carries.
-- If it's **unset**, the founder comes in via the *first-login race*, which
-  additionally **force-grants** `{admin,reader,chat}` regardless of their roles.
+- If `BOOTSTRAP_ADMIN_EMAIL` is **set** (as above, to `admin@example.com`), only
+  that verified email can claim it. Anyone else who signs in first is pending.
+- If it's **unset**, the **first person to sign in** claims it. Always set it on
+  a server other people can reach.
 
-So in this walkthrough `admin-user` renders as admin **because
-`realm-export.json` assigns `admin-user` the `reader`/`chat`/`admin` realm roles
-directly** (login sync mirrors them), *not* because of a force-grant. Strip those
-roles off `admin-user` while `BOOTSTRAP_ADMIN_EMAIL` is set and the founder lands
-on "active but no access" — see the founder-lockout trap in
+Either way, that first login is given admin, reader and chat. From the **second**
+login on, the realm roles in the token win. `admin-user` keeps its access because
+`realm-export.json` assigns it those roles. Take them away, with `KC_ADMIN_*`
+unset, and the founder's next login lands on "active but no access": see the
+founder-lockout trap in
 [docs/IDENTITY_AND_ROLES.md](../docs/IDENTITY_AND_ROLES.md) and
 [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md) Trap 4.
 
@@ -202,5 +201,5 @@ walkthrough with TLS + Keycloak on its own hostname:
 ## Tear down
 
 ```bash
-env -u XDG_DATA_HOME .venv/bin/podman-compose down     # add -v to wipe volumes
+env -u XDG_DATA_HOME podman-compose down     # -v also erases the database: users, chats, documents
 ```

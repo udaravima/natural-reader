@@ -84,6 +84,13 @@ npm run test:run
 npm run lint
 ```
 
+CI also runs `npm run build` and the browser journeys. To run those here:
+
+```bash
+npx playwright install --with-deps --only-shell chromium   # once
+npm run test:browser
+```
+
 The backend logs to `logs/server.log` (rotating) and the console when running;
 `logs/` is gitignored.
 

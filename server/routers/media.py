@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from ..auth import deps
-from ..services import chat_media, chat_options, media_providers
+from ..services import chat_media, media_providers
 
 router = APIRouter(prefix="/v1", tags=["media"])
 admin = Depends(deps.require_admin)
@@ -29,7 +29,7 @@ async def save(settings: chat_media.Settings, principal=admin, conn=db):
         name = getattr(settings, kind)
         if name and (name not in available or available[name].kind != kind):
             raise HTTPException(422, "Select an available provider for each media type.")
-    await chat_options._set_key(conn, "media", settings.model_dump(), principal.user_id)
+    await chat_media.save_settings(conn, settings, principal.user_id)
     return settings
 
 

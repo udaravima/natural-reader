@@ -333,9 +333,9 @@ async def list_documents(
 async def _lock_existing(conn, doc_id: str):
     """Lock existing content FOR SHARE before adding an entry, so a concurrent
     GC (FOR UPDATE) either finishes first — we then see no row — or waits for
-    us. Returns (state, extracted_by, bytes_path, conversion_state) or None."""
+    us. Returns (state, extracted_by, bytes_path, conversion_state, file_type) or None."""
     cur = await conn.execute(
-        "SELECT state, extracted_by, bytes_path, conversion_state FROM documents "
+        "SELECT state, extracted_by, bytes_path, conversion_state, file_type FROM documents "
         "WHERE doc_id = %s FOR SHARE", (doc_id,))
     return await cur.fetchone()
 
@@ -403,7 +403,11 @@ async def _store_and_hold(staged, name: str, hold, *, prelock=None):
     order is project_docs → documents everywhere (V1 spec §4.4). Retries ONCE
     if a GC removed the row between our conflicting INSERT and our lock — the
     caller never sees a 5xx. Returns (created, existing, outcome). A `prelock` that returns STORE_NOTHING ends
-    there: its own writes commit, no content is written, and the answer is (False, None, STORE_NOTHING)."""
+    there: its own writes commit, no content is written, and the answer is (False, None, STORE_NOTHING).
+
+    Identical bytes are one row with one type, for every project, so a document's type wins over download-only: a
+    document upload turns the row into a document to index, and a download-only upload takes the document as it is.
+    `staged.file_type` ends as the row's."""
     for attempt in (1, 2):
         async with get_pool().connection() as conn:
             async with conn.transaction():
@@ -420,6 +424,15 @@ async def _store_and_hold(staged, name: str, hold, *, prelock=None):
                 created = await cur.fetchone() is not None
                 existing = None
                 if not created:
+                    if staged.file_type != "attachment":
+                        # Before the shared lock: two uploads each holding it and then writing would deadlock.
+                        cur = await conn.execute(
+                            "UPDATE documents SET file_type = %s, state = 'stored', error_message = NULL, "
+                            "updated_at = now() WHERE doc_id = %s AND file_type = 'attachment'",
+                            (staged.file_type, staged.sha256))
+                        if cur.rowcount:
+                            logger.info("Download-only content %s is now a document (%s)",
+                                        staged.sha256, staged.file_type)
                     existing = await _lock_existing(conn, staged.sha256)
                     if existing is None:
                         if attempt == 1:
@@ -427,8 +440,7 @@ async def _store_and_hold(staged, name: str, hold, *, prelock=None):
                                            staged.sha256)
                             continue
                         raise refusal(503, "busy", BUSY_MESSAGE)
-                if existing and (existing[0] == "attachment") != (staged.file_type == "attachment"):
-                    raise refusal(409, "type_conflict", "These bytes are already stored in a different format.")
+                    staged.file_type = existing[-1]
                 outcome = await hold(conn, created)
         return created, existing, outcome
     raise AssertionError("unreachable")
@@ -477,27 +489,30 @@ async def _after_upload(doc_id: str, staged, created: bool, existing) -> str | N
     'legacy_swap'; see _queue_after_upload), or None."""
     if created:
         try:
-            await _set_bytes_path(doc_id, doc_storage.place(staged, doc_id))
+            await _place(doc_id, staged)
         except Exception:
             logger.exception("Could not store uploaded bytes for %s", doc_id)
             try:
                 async with get_pool().connection() as conn:
                     await conn.execute(
                         "UPDATE documents SET state = CASE WHEN file_type = 'attachment' THEN 'attachment' ELSE 'failed' END, error_message = %s, "
-                        "updated_at = now() WHERE doc_id = %s",
+                        "updated_at = now() WHERE doc_id = %s AND bytes_path IS NULL",
                         ("Could not store the uploaded file — upload it again.", doc_id))
             except Exception:
                 logger.exception("Could not record failure state for %s", doc_id)
             raise
         return None if staged.file_type == "attachment" else "pipeline"
-    state, extracted_by, bytes_path, conversion_state = existing
+    state, extracted_by, bytes_path, conversion_state, _file_type = existing
     bytes_path = doc_storage.resolve_stored(bytes_path)
-    old_file_ok = bool(bytes_path) and (
+    was_download_only = bool(bytes_path) and Path(bytes_path).suffix == ".bin" and staged.file_type != "attachment"
+    old_file_ok = bool(bytes_path) and (not was_download_only or extracted_by == "client") and (
         await asyncio.to_thread(doc_storage.sha256_file, Path(bytes_path))) == doc_id
-    if not old_file_ok or extracted_by == "client":
+    if not old_file_ok or extracted_by == "client" or was_download_only:
         if bytes_path and not Path(bytes_path).exists():
             logger.warning("Content %s had missing bytes; restored from this upload", doc_id)
-        await _set_bytes_path(doc_id, doc_storage.place(staged, doc_id))
+        await _place(doc_id, staged)
+        if was_download_only:  # the cleanup deletes only bytes_path, so the old name must not stay behind
+            Path(bytes_path).unlink(missing_ok=True)
     if extracted_by == "client" and not old_file_ok and conversion_state is not None:
         # A legacy conversion made from missing or mismatched (unverified)
         # bytes: discard it now, as run_legacy_swap does, so nothing re-seeds
@@ -536,11 +551,20 @@ async def _discard_conversion(doc_id: str) -> None:
     logger.warning("Legacy conversion of %s discarded: made from unverified bytes", doc_id)
 
 
-async def _set_bytes_path(doc_id: str, path: Path) -> None:
+async def _place(doc_id: str, staged) -> None:
+    """Move the upload into the store and point the row at it. A document upload of the same bytes may have turned the
+    row into a document since this one read it; a download-only file is then not wanted, and is removed at once,
+    because cleanup deletes only the file the row names."""
+    path = doc_storage.place(staged, doc_id)
+    download_only = staged.file_type == "attachment"
     async with get_pool().connection() as conn:
-        await conn.execute(
-            "UPDATE documents SET bytes_path = %s, error_message = CASE WHEN file_type = 'attachment' THEN NULL ELSE error_message END, updated_at = now() WHERE doc_id = %s",
+        cur = await conn.execute(
+            "UPDATE documents SET bytes_path = %s, "
+            "error_message = CASE WHEN file_type = 'attachment' THEN NULL ELSE error_message END, "
+            "updated_at = now() WHERE doc_id = %s" + (" AND file_type = 'attachment'" if download_only else ""),
             (str(path), doc_id))
+    if download_only and not cur.rowcount:
+        path.unlink(missing_ok=True)
 
 
 async def _set_state(doc_id: str, state: str) -> None:

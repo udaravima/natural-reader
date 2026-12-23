@@ -166,3 +166,27 @@ async def test_media_lookup_obeys_chat_scope_and_web_consent(monkeypatch, tmp_pa
     assert (await show_media.FIGURE.execute({"number": 1}, ctx))["_doc"] == doc.doc_id
     assert "error" in await show_media.FIGURE.execute({"number": 1, "document": 2}, ctx)
     assert not show_media.FIGURE.available(replace(ctx, doc=None))
+
+
+async def test_saving_media_settings_is_logged_without_provider_names(setup, db_conn, caplog):
+    client, who, _bob, _url, _claim = setup
+    who[0] = replace(who[0], role="admin")
+
+    async def lines():
+        cur = await db_conn.execute("SELECT action, changes FROM admin_activity ORDER BY id")
+        return await cur.fetchall()
+
+    # the fixture's save: image off -> studio, 10 -> 2 a day; untouched fields aren't in the line
+    assert await lines() == [("Settings · media", {"image": ["off", "configured"], "daily": [10, 2]})]
+    assert (await client.put("/v1/admin/media", json={"image": "studio", "daily": 2})).status_code == 200
+    assert len(await lines()) == 1  # nothing changed, nothing written
+    caplog.set_level("INFO")
+    body = {"daily": 2, "search": True, "profiles": ["a", "b"]}
+    assert (await client.put("/v1/admin/media", json=body)).status_code == 200
+    assert (await lines())[-1] == ("Settings · media", {
+        "search": [False, True], "image": ["configured", "off"], "profiles": ["everyone", 2]})
+    assert "chat_options.media" in caplog.text and "studio" not in caplog.text
+    assert (await client.put("/v1/admin/media", json={**body, "profiles": ["b", "a", "b"]})).status_code == 200
+    assert len(await lines()) == 2
+    assert (await client.put("/v1/admin/media", json={"image": "nope"})).status_code == 422
+    assert len(await lines()) == 2  # a refused save writes nothing

@@ -61,6 +61,45 @@ export async function collect(items, { readHead }) {
   return { files, leftOut };
 }
 
+// The file types a pick is sorted into, in the order the switches show them. Every ACCEPTED_EXT is here once.
+const TYPES = [
+  ['pdf', 'PDF', '.pdf'], ['markdown', 'Markdown', '.md', '.markdown'], ['text', 'Plain text', '.txt'],
+  ['python', 'Python', '.py'], ['c', 'C and C++', '.c', '.h', '.cpp', '.hpp'],
+  ['javascript', 'JavaScript', '.js', '.jsx'], ['typescript', 'TypeScript', '.ts', '.tsx'], ['css', 'CSS', '.css'],
+  ['java', 'Java', '.java'], ['go', 'Go', '.go'], ['rust', 'Rust', '.rs'], ['shell', 'Shell script', '.sh'],
+  ['sql', 'SQL', '.sql'], ['json', 'JSON', '.json'], ['yaml', 'YAML', '.yaml', '.yml'], ['toml', 'TOML', '.toml'],
+  ['template', 'Template', '.template'], ['jpeg', 'JPEG image', '.jpg', '.jpeg'], ['png', 'PNG image', '.png'],
+  ['webp', 'WebP image', '.webp'], ['binary', 'Binary data', '.bin'], ['raw', 'Raw data', '.raw'],
+  ['none', 'No extension'],
+].map(([id, label, ...exts]) => ({ id, label, exts }));
+
+const TYPE_BY_EXTENSION = new Map(TYPES.flatMap(t => t.exts.map(ext => [ext, t.id])));
+
+/** The id of a file's type. `none`: no extension (Makefile, a scan saved as "scan"). */
+export function typeOf(name) {
+  const ext = extension(name);
+  return TYPE_BY_EXTENSION.get(ext) ?? 'none';
+}
+
+/** The types in a pick: [{ id, label, exts, count }], `exts` only those that are there. */
+export function typeGroups(files) {
+  const found = new Map();
+  for (const { name } of files) {
+    const id = typeOf(name);
+    if (!found.has(id)) found.set(id, { count: 0, exts: new Set() });
+    found.get(id).count += 1;
+    found.get(id).exts.add(extension(name));
+  }
+  return TYPES.filter((t) => found.has(t.id)).map((t) => ({
+    ...t, exts: t.exts.filter((e) => found.get(t.id).exts.has(e)), count: found.get(t.id).count }));
+}
+
+/** Each switch's first position: off for a type in `off` (ids), but all on when that would leave nothing. */
+export function startingTypes(groups, off) {
+  const none = groups.every((g) => off.includes(g.id));
+  return groups.map((g) => ({ ...g, on: none || !off.includes(g.id) }));
+}
+
 /** Rows in path order: the second and later rows sharing a name are repeats (Skip by default). */
 export function markRepeats(rows) {
   const seen = new Set();

@@ -119,6 +119,7 @@ async def upload(project_id: uuid.UUID, response: Response, file: UploadFile = F
     if relative_path is not None:
         project_paths.validate(relative_path, name)
     staged = await doc_storage.stage_upload(file, name, project=True)
+    allow_description = describe and staged.file_type != "attachment"
     decided: dict = {}
 
     async def decide_and_lock(conn):
@@ -130,7 +131,7 @@ async def upload(project_id: uuid.UUID, response: Response, file: UploadFile = F
     async def hold(conn, _created):
         document = await bulk_upload.file_it(conn, principal.user_id, project_id, decided["outcome"],
                                              doc_id=staged.sha256, name=name, note=note, relative_path=relative_path)
-        if describe and staged.file_type != "attachment":   # the panel's "Write tags and descriptions" tick (helper spec §5.3)
+        if allow_description:   # the panel's "Write tags and descriptions" tick (helper spec §5.3)
             decided["helper"] = await queue_helper(conn, document["id"], principal.user_id)
         return document
 

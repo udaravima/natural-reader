@@ -6,6 +6,42 @@ function hasNote(list, note) {
     return (list || []).some((n) => (n || '').trim().toLowerCase() === key);
 }
 
+const LOCAL_TIP = "Learned in a chat on your own server's model. Not shown to cloud models.";
+
+function scopeTitle(s) {
+    if (s.scopeKind === 'project') {
+        if (s.scopeName) return `Project: ${s.scopeName}`;
+        return "A project you're no longer in";
+    }
+    if (!s.scopeName) return 'A deleted profile';
+    return s.scopeAvailable === false ? `Profile: ${s.scopeName} (turned off)` : `Profile: ${s.scopeName}`;
+}
+
+function LocalBadge() {
+    return (
+        <span
+            title={LOCAL_TIP}
+            className="ml-1.5 px-1 py-0.2 rounded text-[9px] font-bold uppercase tracking-wide bg-emerald-500/15 text-emerald-600"
+        >
+            Local
+        </span>
+    );
+}
+
+function ReleaseButton({ note, busy, onClick }) {
+    return (
+        <button
+            type="button"
+            disabled={busy}
+            aria-label={`Allow in cloud chats: ${note}`}
+            onClick={onClick}
+            className="text-[10px] text-emerald-500 underline"
+        >
+            Allow in cloud chats
+        </button>
+    );
+}
+
 function ScopeMemoryCard({
     title,
     listLabel,
@@ -14,7 +50,9 @@ function ScopeMemoryCard({
     notes,
     pinned,
     archived,
-    localOnly,
+    local,
+    helperAvailable,
+    helperLocal,
     canCompact,
     maxNotes,
     noteMaxChars,
@@ -31,7 +69,23 @@ function ScopeMemoryCard({
     const activeNotes = notes || [];
     const pinnedNotes = pinned || [];
     const archivedNotes = archived || [];
-    const unpinnedCount = activeNotes.filter((n) => !hasNote(pinnedNotes, n)).length;
+    const localKnown = Array.isArray(local);
+    const localNotes = localKnown ? local : [];
+    // Marks follow the note text; only texts still on the card keep one.
+    const save = (nextNotes, nextPinned, nextArchived, nextLocal) => {
+        const present = [...nextNotes, ...nextArchived].map((n) => n.trim().toLowerCase());
+        // A response without marks must never release any: omit `local` and the server keeps them.
+        const kept = !localKnown ? undefined : nextLocal.filter((n) => present.includes(n.trim().toLowerCase()));
+        return onSave(scopeKind, scopeId, nextNotes, nextPinned, nextArchived, kept);
+    };
+    const release = (note) => save(
+        activeNotes, pinnedNotes, archivedNotes,
+        localNotes.filter((n) => n.trim().toLowerCase() !== note.trim().toLowerCase()),
+    );
+    const unpinned = activeNotes.filter((n) => !hasNote(pinnedNotes, n));
+    const unpinnedCount = unpinned.length;
+    const localUnpinned = unpinned.filter((n) => hasNote(localNotes, n)).length;
+    const localActive = activeNotes.filter((n) => hasNote(localNotes, n)).length;
     const isFull = activeNotes.length >= maxNotes;
 
     const startEdit = (idx) => {
@@ -47,22 +101,25 @@ function ScopeMemoryCard({
         const nextPinned = hasNote(pinnedNotes, oldNote)
             ? pinnedNotes.map((p) => (p.trim().toLowerCase() === oldNote.trim().toLowerCase() ? trimmed : p))
             : [...pinnedNotes, trimmed]; // user-edited notes become pinned to protect manual edits
+        const nextLocal = hasNote(localNotes, oldNote)
+            ? localNotes.map((n) => (n.trim().toLowerCase() === oldNote.trim().toLowerCase() ? trimmed : n))
+            : localNotes; // editing a local note keeps its mark
         setEditingIdx(null);
-        await onSave(scopeKind, scopeId, nextNotes, nextPinned, archivedNotes);
+        await save(nextNotes, nextPinned, archivedNotes, nextLocal);
     };
 
     const togglePin = async (note) => {
         const nextPinned = hasNote(pinnedNotes, note)
             ? pinnedNotes.filter((p) => p.trim().toLowerCase() !== note.trim().toLowerCase())
             : [...pinnedNotes, note];
-        await onSave(scopeKind, scopeId, activeNotes, nextPinned, archivedNotes);
+        await save(activeNotes, nextPinned, archivedNotes, localNotes);
     };
 
     const removeActive = async (idx) => {
         const removed = activeNotes[idx];
         const nextNotes = activeNotes.filter((_, i) => i !== idx);
         const nextPinned = pinnedNotes.filter((p) => p.trim().toLowerCase() !== removed.trim().toLowerCase());
-        await onSave(scopeKind, scopeId, nextNotes, nextPinned, archivedNotes);
+        await save(nextNotes, nextPinned, archivedNotes, localNotes);
     };
 
     const restoreArchived = async (archIdx) => {
@@ -71,7 +128,7 @@ function ScopeMemoryCard({
         const nextNotes = [...activeNotes, note];
         const nextPinned = hasNote(pinnedNotes, note) ? pinnedNotes : [...pinnedNotes, note];
         setReplacingArchIdx(null);
-        await onSave(scopeKind, scopeId, nextNotes, nextPinned, nextArchived);
+        await save(nextNotes, nextPinned, nextArchived, localNotes);
     };
 
     const replaceActiveWithArchived = async (archIdx, activeIdx) => {
@@ -87,18 +144,18 @@ function ScopeMemoryCard({
             ...archivedNotes.filter((_, i) => i !== archIdx),
         ];
         setReplacingArchIdx(null);
-        await onSave(scopeKind, scopeId, nextNotes, nextPinned, nextArchived);
+        await save(nextNotes, nextPinned, nextArchived, localNotes);
     };
 
     const deleteArchived = async (archIdx) => {
         const nextArchived = archivedNotes.filter((_, i) => i !== archIdx);
         setReplacingArchIdx(null);
-        await onSave(scopeKind, scopeId, activeNotes, pinnedNotes, nextArchived);
+        await save(activeNotes, pinnedNotes, nextArchived, localNotes);
     };
 
     const clearArchived = async () => {
         setReplacingArchIdx(null);
-        await onSave(scopeKind, scopeId, activeNotes, pinnedNotes, []);
+        await save(activeNotes, pinnedNotes, [], localNotes);
     };
 
     const input = `text-xs px-2 py-1 rounded border ${theme.border} ${theme.bgSecondary} ${theme.text} flex-1 outline-none`;
@@ -109,7 +166,7 @@ function ScopeMemoryCard({
                 <div className="flex items-center justify-between gap-2">
                     <span className={`text-[10px] font-bold ${theme.textMuted}`}>
                         {title} ({activeNotes.length}/{maxNotes})
-                        {localOnly ? ' · local-only' : ''}
+                        {localActive > 0 ? ` · ${localActive} Local` : ''}
                     </span>
                     {unpinnedCount >= 2 && (
                         canCompact ? (
@@ -122,7 +179,7 @@ function ScopeMemoryCard({
                             >
                                 Compact
                             </button>
-                        ) : localOnly ? (
+                        ) : helperAvailable && !helperLocal && localUnpinned >= 2 && unpinnedCount - localUnpinned < 2 ? (
                             <span
                                 className={`text-[10px] ${theme.textMuted}`}
                                 title="Includes notes from a local model chat; configure a local helper model to compact."
@@ -176,6 +233,7 @@ function ScopeMemoryCard({
                                     <>
                                         <span className={`${theme.textSecondary} break-words`}>
                                             • {note}
+                                            {hasNote(localNotes, note) && <LocalBadge />}
                                             {isPinned && (
                                                 <span className="ml-1.5 px-1 py-0.2 rounded text-[9px] font-bold uppercase tracking-wide bg-amber-500/15 text-amber-500">
                                                     Pinned
@@ -183,6 +241,9 @@ function ScopeMemoryCard({
                                             )}
                                         </span>
                                         <div className="flex items-center gap-2 shrink-0">
+                                            {hasNote(localNotes, note) && (
+                                                <ReleaseButton note={note} busy={busy} onClick={() => release(note)} />
+                                            )}
                                             <button
                                                 type="button"
                                                 disabled={busy}
@@ -246,8 +307,14 @@ function ScopeMemoryCard({
                             {archivedNotes.map((note, archIdx) => (
                                 <li key={`${archIdx}-${note}`} className="flex flex-col gap-1 text-xs">
                                     <div className="flex items-center justify-between gap-2">
-                                        <span className={`${theme.textMuted} break-words`}>• {note}</span>
+                                        <span className={`${theme.textMuted} break-words`}>
+                                            • {note}
+                                            {hasNote(localNotes, note) && <LocalBadge />}
+                                        </span>
                                         <div className="flex items-center gap-2 shrink-0">
+                                            {hasNote(localNotes, note) && (
+                                                <ReleaseButton note={note} busy={busy} onClick={() => release(note)} />
+                                            )}
                                             {!isFull && (
                                                 <button
                                                     type="button"
@@ -354,13 +421,14 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
         }
     };
 
-    const saveNotes = async (scopeKind, scopeId, notes, pinned = undefined, archived = undefined) => {
+    const saveNotes = async (scopeKind, scopeId, notes, pinned = undefined, archived = undefined, local = undefined) => {
         setBusy(true);
         setStatusMsg('');
         try {
             const payload = { scopeKind, scopeId, notes };
             if (pinned !== undefined) payload.pinned = pinned;
             if (archived !== undefined) payload.archived = archived;
+            if (local !== undefined) payload.local = local;
             const res = await apiFetch(apiHost, apiPort, '/v1/me/memory/notes', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
@@ -384,9 +452,19 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
             const body = await res.json().catch(() => ({}));
             if (res.ok) {
                 setData(body);
-                setStatusMsg(body.compacted ? 'Notes compacted.' : 'Nothing redundant to compact.');
+                const done = body.compacted ? 'Notes compacted.' : 'Nothing redundant to compact.';
+                setStatusMsg(body.partial ? 'Some notes were compacted. The remaining notes could not be processed and were kept.' : body.localSkipped
+                    ? `${done} Local notes were left as they are: no local helper model is set up.`
+                    : done);
             } else {
-                setStatusMsg(body.detail || body.message || 'Could not compact notes.');
+                // Refusals are {detail: {error, message}}; older shapes put a string in detail.
+                const detail = body.detail;
+                const message = (detail && typeof detail === 'object' ? detail.message : detail) || body.message;
+                setStatusMsg(typeof message === 'string' && message ? message : 'Could not compact notes.');
+                if (detail && typeof detail === 'object' && detail.error === 'changed') {
+                    const fresh = await apiFetch(apiHost, apiPort, '/v1/me/memory');
+                    if (fresh.ok) setData(await fresh.json());
+                }
             }
         } finally {
             setBusy(false);
@@ -401,7 +479,7 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
         const nextPinned = hasNote(data.globalPinned, trimmed)
             ? (data.globalPinned || [])
             : [...(data.globalPinned || []), trimmed];
-        await saveNotes('global', '', nextNotes, nextPinned, data.globalArchived);
+        await saveNotes('global', '', nextNotes, nextPinned, data.globalArchived, data.globalLocal);
         setDraftNote('');
     };
 
@@ -441,8 +519,15 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
                 <p className={`text-[10px] leading-relaxed ${theme.textMuted}`}>
                     Adaptive profiles remember up to {maxNotes} active notes per card. Pinned notes stay protected;
                     older notes pushed out move to Inactive so you can restore or swap them back anytime.
-                    Local model chats never send memory updates to cloud models.
+                    Notes learned in chats on your own server's models are marked Local and are never shown to cloud models.
                 </p>
+                {Array.isArray(data.adaptiveProfiles) && (
+                    <p className={`text-[10px] leading-relaxed ${theme.textMuted}`}>
+                        {data.adaptiveProfiles.length === 0
+                            ? 'None of your assistants learn yet. Notes you add here are kept, but no chat uses them until an administrator turns on "Learn and adapt to each person" for a profile.'
+                            : `Used in chats with: ${data.adaptiveProfiles.map((p) => p.name).join(', ')}`}
+                    </p>
+                )}
 
                 <div className="flex gap-2">
                     <input
@@ -480,7 +565,9 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
                         notes={data.global}
                         pinned={data.globalPinned}
                         archived={data.globalArchived}
-                        localOnly={Boolean(data.globalLocalOnly)}
+                        local={data.globalLocal}
+                        helperAvailable={Boolean(data.helperAvailable)}
+                        helperLocal={Boolean(data.helperLocal)}
                         canCompact={Boolean(data.globalCanCompact)}
                         maxNotes={maxNotes}
                         noteMaxChars={noteMaxChars}
@@ -494,14 +581,16 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
                 {(data.scopes || []).map((s) => (
                     <div key={`${s.scopeKind}:${s.scopeId}`} className="pt-1.5 border-t border-slate-500/20">
                         <ScopeMemoryCard
-                            title={`${s.scopeKind === 'project' ? 'Project progress' : 'Profile progress'} (${s.scopeId.slice(0, 8)})`}
+                            title={scopeTitle(s)}
                             listLabel={`${s.scopeKind} notes`}
                             scopeKind={s.scopeKind}
                             scopeId={s.scopeId}
                             notes={s.notes}
                             pinned={s.pinned}
                             archived={s.archived}
-                            localOnly={Boolean(s.localOnly)}
+                            local={s.local}
+                            helperAvailable={Boolean(data.helperAvailable)}
+                            helperLocal={Boolean(data.helperLocal)}
                             canCompact={Boolean(s.canCompact)}
                             maxNotes={maxNotes}
                             noteMaxChars={noteMaxChars}

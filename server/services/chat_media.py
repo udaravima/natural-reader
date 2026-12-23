@@ -7,8 +7,9 @@ import logging
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..audit import audit
 from ..db import get_pool
-from . import chat_options, media_providers as providers
+from . import admin_activity, chat_options, media_providers as providers
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,33 @@ class Settings(BaseModel):
 
 async def settings(conn):
     return Settings.model_validate((await chat_options.load_chat_options(conn)).media)
+
+
+def _shown(name, value):
+    """A setting as the history shows it: a provider is on or off, never named; profiles are counted."""
+    if name in ("image", "audio", "video"):
+        return "configured" if value else "off"
+    if name == "profiles":
+        return "everyone" if value is None else len(value)
+    return value
+
+
+async def save_settings(conn, new: Settings, by) -> None:
+    """Save, and record who changed what: one activity line with the fields that changed, one audit line each.
+    Nothing changed, nothing recorded."""
+    old = (await settings(conn)).model_dump()
+    values = new.model_dump()
+    for settings_dict in (old, values):
+        if settings_dict["profiles"] is not None:
+            settings_dict["profiles"] = sorted(set(settings_dict["profiles"]))
+    await chat_options._set_key(conn, "media", values, by)
+    changes = {name: [_shown(name, old[name]), _shown(name, value)]
+               for name, value in values.items() if value != old[name]}
+    if not changes:
+        return
+    await admin_activity.record(conn, by, "Settings · media", changes)
+    for name, (before, after) in changes.items():
+        audit("chat_options.media", by=by, setting=name, old=before, new=after)
 
 
 async def propose(message_id, profile, kind, name, prompt):

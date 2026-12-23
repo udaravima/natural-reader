@@ -6,6 +6,27 @@
 
 ---
 
+## 2026-12-22: unreleased work after v2.23.0
+
+**On `development`:** upload a whole folder with its paths (044), scope a chat to
+chosen files, the admin activity log (043), memory notes you can pin (045), and
+compacting. See [CHANGELOG](CHANGELOG.md), Unreleased.
+
+**On `fix/memory-local-notes`, not merged:** notes learned from a local model get
+a **Local** mark (046) and stay away from cloud models. Two follow-ups are there
+too: an old note's text no longer reaches another model through a replayed tool
+call, and **Compact** no longer holds a database connection while the model writes.
+
+**Traps.** Once 046 has run, don't start an older build on that database: it
+ignores the marks and would send Local notes to cloud models. Downgrading past 044
+needs the pre-upgrade backup.
+
+**Also on that branch:** a switch per file type before an upload's list
+([design](docs/superpowers/specs/2026-12-22-upload-file-type-switches-design.md)),
+one type for identical bytes with the document's winning
+([LIBRARY.md](docs/LIBRARY.md#folder-paths-migration-044)), and media settings
+changes in the Activity log. No migration.
+
 ## 2026-12-19 — v2.23.0
 
 See the [release notes](docs/Release_notes/RELEASE_NOTES_v2.23.0.md) for multi-project chat, migration 042 and rollback. Personal groups select explicit projects. Continue P2.1 with repeated cross-model comparisons on fixed inputs. Physical Android checks remain open.
@@ -1149,8 +1170,8 @@ The §8 measurements (gemma4:e4b as the reader, reload time) are deferred by the
 
 ### `POST /v1/docs 404` while indexing — diagnosed, NOT a bug, no code change
 - **Not a routing 404.** Route is live (unauth `POST` → 401). It's the **anti-hijack ownership guard** in `register_document` ([docs.py:271](server/routers/docs.py#L271)): a `doc_id` that already exists owned by a **different** user → `404 "Document not found"` (deliberately vague to hide existence). `doc_id = sha256(file bytes)` ([docHash.js](src/utils/docHash.js)) ⇒ same file = same id across accounts.
-- **DB state:** users = `udaravima@gmail.com` (`f7432eb4`, caps `{reader,projects}`) + `admin@example.com` (`00000000-…0001`, caps `{admin,chat,reader}`). **Both docs (README.md, OpenCode…pdf) owned by udaravima.** So indexing from `admin@example.com` a file udaravima owns → collision → 404.
-- **The real knot:** identities are split two ways — the account that **owns** docs (udaravima) lacks `chat`; the account with `chat` (admin) owns nothing and can't re-register. Neither can own-and-chat the same file. Same identity-churn class as the founder lockout.
+- **DB state:** users = `user@example.com` (`f7432eb4`, caps `{reader,projects}`) + `admin@example.com` (`00000000-…0001`, caps `{admin,chat,reader}`). **Both docs (README.md, OpenCode…pdf) owned by the first.** So indexing from `admin@example.com` a file the first account owns → collision → 404.
+- **The real knot:** identities are split two ways — the account that **owns** docs (the first) lacks `chat`; the account with `chat` (admin) owns nothing and can't re-register. Neither can own-and-chat the same file. Same identity-churn class as the founder lockout.
 
 ### Access model reference (verified this session — for whoever builds the design changes)
 - **Ownership-gated** (`assert_owns_doc`, non-owner→404): register/index/chunks/convert/**delete**, and grant add/remove (`_require_doc_owner`, **no admin escape hatch** — admin can't self-grant via API; use SQL or act as owner).
