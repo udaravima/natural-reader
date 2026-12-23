@@ -274,6 +274,22 @@ describe('useBulkUpload', () => {
     const mixed = () => [item('c/a.md'), item('c/b.py'), item('c/d.py'), item('c/e.pdf', '%PDF-1')];
     const state = (r) => r.current.types.map((t) => [t.label, t.count, t.on]);
 
+    it('checks the project limit before reading and caches each enabled file across changes', async () => {
+      const { api } = fakeApi();
+      const files = mixed();
+      const read = vi.spyOn(files[0].file, 'slice');
+      const { result } = await picked(api, files, [], false, 3);
+      await act(async () => { await result.current.continueTypes(); });
+      expect(result.current.error).toContain('At most 3');
+      expect(read).not.toHaveBeenCalled();
+      act(() => result.current.setType('python', false));
+      await act(async () => { await result.current.continueTypes(); });
+      act(() => result.current.changeTypes());
+      await act(async () => { await result.current.continueTypes(); });
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(api.uploadPlan).toHaveBeenCalledTimes(2);
+    });
+
     it('asks which types before anything is hashed or named to the server', async () => {
       const { api } = fakeApi();
       const { result } = await picked(api, mixed());

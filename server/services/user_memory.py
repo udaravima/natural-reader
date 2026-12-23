@@ -197,7 +197,9 @@ def clean_note(raw: Any, *, max_chars: int | None = None) -> str | None:
     if not isinstance(raw, str):
         return None
     limit = max_chars if max_chars is not None else get_limits().note_max_chars
-    line = " ".join(_CONTROL.sub(" ", raw).split()).lstrip("-•* ").strip()
+    line = " ".join(_CONTROL.sub(" ", raw).split())
+    # Strip list markers without turning negative quantities into positive ones.
+    line = re.sub(r"^(?:[-*] |• ?)+", "", line)
     line = _PIN_PREFIX.sub("", line).strip()
     if not line:
         return None
@@ -467,6 +469,10 @@ async def get_scope_record(
     if uid is None or scope_kind not in SCOPES:
         return ScopeRecord([], [], [])
     sid = "" if scope_kind == "global" else str(scope_id or "").strip()[:120]
+    if for_update:
+        # A row lock alone cannot serialize two first writes to an empty scope.
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                           (f"memory:{uid}:{scope_kind}:{sid}",))
     cur = await conn.execute(
         "SELECT notes, pinned_notes, archived_notes, local_notes, local_only FROM user_memories "
         "WHERE user_id = %s AND scope_kind = %s AND scope_id = %s" + (" FOR UPDATE" if for_update else ""),
@@ -493,12 +499,13 @@ def _is_word_char(ch: str) -> bool:
 
 
 def _words(text: str) -> list[str]:
-    """The note's casefolded words in order. Punctuation (P*), spacing (Z*) and control or invisible format
+    """The note's casefolded words in order. Sentence punctuation, spacing (Z*) and control or invisible format
     characters (Cc, Cf) separate words and are otherwise ignored. Any other character that isn't part of a word, such
     as a symbol (S*: `<`, `+`, `$`, an emoji), is a one-character word of its own, so changing it changes the note."""
     words: list[str] = []
     current: list[str] = []
-    for ch in text.casefold():
+    folded = text.casefold()
+    for i, ch in enumerate(folded):
         if _is_word_char(ch):
             current.append(ch)
             continue
@@ -506,7 +513,10 @@ def _words(text: str) -> list[str]:
             words.append("".join(current))
             current = []
         cat = unicodedata.category(ch)
-        if cat[0] not in "PZ" and cat not in ("Cc", "Cf"):
+        # Preserve signs, units and numeric separators when comparing privacy marks.
+        if ch in ".,!?" and not (ch in ".," and folded[i+1:i+2].isdigit()):
+            continue
+        if cat[0] != "Z" and cat not in ("Cc", "Cf"):
             words.append(ch)
     if current:
         words.append("".join(current))
@@ -529,7 +539,7 @@ async def replace_scope_state(
     """Write one scope. `local=None` keeps the existing local marks for texts still
     present; a list replaces them (the person's choice in Settings). `mark_local_only`
     (a write from a local chat) also marks every resulting note, active or inactive,
-    that isn't a cloud-OK note or differs from one only in case, punctuation or spacing
+    that isn't a cloud-OK note or differs from one only in case, sentence punctuation or spacing
     (the same words and symbols in the same order). It never removes an existing mark."""
     uid = _uuid(user_id)
     if uid is None:
@@ -540,7 +550,7 @@ async def replace_scope_state(
     if scope_kind != "global" and not sid:
         raise ValueError("scope_id is required for non-global memory.")
 
-    existing = await get_scope_record(conn, uid, scope_kind, sid)
+    existing = await get_scope_record(conn, uid, scope_kind, sid, for_update=True)
     eff_pinned = existing.pinned if pinned is None else pinned
     eff_archived = existing.archived if archived is None else archived
     eff_local = existing.local if local is None else local
@@ -793,12 +803,14 @@ async def list_memories(conn, user_id: str) -> dict[str, Any]:
     rows = await cur.fetchall()
     profiles = await profile_library.list_profiles(conn)
     by_profile = {p.id: p for p in profiles}
-    cur = await conn.execute(
-        "SELECT DISTINCT p.id::text, p.name FROM projects p "
-        "JOIN project_members m ON m.project_id = p.id WHERE m.user_id = %s",
-        (uid,),
-    )
-    my_projects = {pid: name for pid, name in await cur.fetchall()}
+    my_projects = {}
+    if any(row[0] == "project" for row in rows):
+        cur = await conn.execute(
+            "SELECT DISTINCT p.id::text, p.name FROM projects p "
+            "JOIN project_members m ON m.project_id = p.id WHERE m.user_id = %s",
+            (uid,),
+        )
+        my_projects = {pid: name for pid, name in await cur.fetchall()}
     global_notes: list[str] = []
     global_pinned: list[str] = []
     global_archived: list[str] = []
@@ -1036,7 +1048,7 @@ async def compact_scope(
     left untouched. The write is skipped if the card changed during the helper calls.
 
     Returns `(ok, reason)` where `reason` is one of:
-    `"ok"`, `"local_skipped"` (ok, but the local part had enough notes and no local helper could run), `"invalid"`, `"disabled"`, `"over_budget"`, `"too_few"`,
+    `"ok"`, `"partial"` (one helper call failed), `"local_skipped"` (ok, but the local part had enough notes and no local helper could run), `"invalid"`, `"disabled"`, `"over_budget"`, `"too_few"`,
     `"local_only"` (only the local part could be compacted, and there is no local helper),
     `"helper_off"` (no helper model is configured at all, or none is allowed for the cloud-OK part), `"parse_error"`, `"changed"`, `"error"`.
     """
@@ -1097,19 +1109,26 @@ async def compact_scope(
 
         max_out = min(8000, max(OUTPUT_CHARS, lim.scope_max_chars + 400))
         results: dict[bool, tuple[list[str], list[str]]] = {}
+        failure = "parse_error"
         for loc in runnable:
             body = _render_notes_for_prompt(parts[loc], rec.pinned)
-            async with _SLOTS:
-                reply = await helper.ask(
-                    cfgs[loc], _compact_brief(lim), f"<existing_notes>\n{_defuse(body)}\n</existing_notes>",
-                    max_output_chars=max_out, user_id=uid, temperature=0.2,
-                )
+            try:
+                async with _SLOTS:
+                    reply = await helper.ask(
+                        cfgs[loc], _compact_brief(lim), f"<existing_notes>\n{_defuse(body)}\n</existing_notes>",
+                        max_output_chars=max_out, user_id=uid, temperature=0.2,
+                    )
+            except helper.HelperError as exc:
+                failure = exc.kind
+                if failure == "over_budget":
+                    break
+                continue
             parsed = _parse_compact_reply(reply)
             part_pinned = any(n.casefold() in pin_keys for n in parts[loc])
             if parsed is not None and (parsed[0] or part_pinned):
                 results[loc] = parsed
         if not results:
-            return False, "parse_error"
+            return False, failure
 
         cloud_ok = on_card - local_keys
         merged: dict[bool, list[str]] = {}
@@ -1145,6 +1164,8 @@ async def compact_scope(
                 invalidate_snapshots=invalidate_snapshots,
             )
         logger.info("user memory compacted for scope=%s (notes=%d)", scope_kind, len(final_notes))
+        if len(results) < len(runnable):
+            return True, "partial"
         return True, "local_skipped" if local_skipped else "ok"
     except helper.HelperError as e:
         logger.info("user memory compaction skipped (%s)", e.kind)

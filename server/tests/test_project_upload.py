@@ -328,10 +328,11 @@ async def test_a_document_upload_turns_a_download_only_copy_into_a_document(db_c
     assert got.status_code == 200 and got.content == FRESH
 
 
-async def test_a_download_only_upload_over_a_document_changes_nothing(db_conn, setup, store):
+async def test_a_download_only_upload_over_a_document_changes_nothing(db_conn, setup, store, monkeypatch):
     as_user, alice, pid, _ = setup
     await _up(as_user, alice, pid, FRESH, "notes.md", relative_path="course/notes.md")
     before = await _kind(db_conn, FRESH)
+    monkeypatch.setattr("server.routers.project_uploads.queue_helper", lambda *_: pytest.fail("unexpected helper"))
     r = await _up(as_user, alice, pid, FRESH, "data.bin", relative_path="course/data.bin")
     assert r.status_code == 201, r.text
     assert r.json()["state"] == "indexed" and not r.json()["queued"]
@@ -395,3 +396,18 @@ async def test_a_download_only_file_placed_after_the_row_became_a_document_leave
     assert r.status_code == 201, r.text
     assert [p.name for p in store.glob(f"{_sha(FRESH)}*")] == [f"{_sha(FRESH)}.md"]
     assert (await _kind(db_conn, FRESH))[2].endswith(".md")
+
+
+async def test_late_storage_failure_preserves_successful_upload(db_conn, setup, monkeypatch):
+    from server.routers import docs
+
+    async def fail(*args):
+        raise OSError("storage unavailable")
+
+    api, alice, pid, _ = setup
+    await _up(api, alice, pid, FRESH, "notes.md")
+    monkeypatch.setattr(docs, "_place", fail)
+    with pytest.raises(OSError):
+        await docs._after_upload(_sha(FRESH), None, True, None)
+    assert await _rows(db_conn, "SELECT state,error_message FROM documents WHERE doc_id=%s",
+                       _sha(FRESH)) == [("indexed", None)]

@@ -186,5 +186,7 @@ async def test_saving_media_settings_is_logged_without_provider_names(setup, db_
     assert (await lines())[-1] == ("Settings · media", {
         "search": [False, True], "image": ["configured", "off"], "profiles": ["everyone", 2]})
     assert "chat_options.media" in caplog.text and "studio" not in caplog.text
+    assert (await client.put("/v1/admin/media", json={**body, "profiles": ["b", "a", "b"]})).status_code == 200
+    assert len(await lines()) == 2
     assert (await client.put("/v1/admin/media", json={"image": "nope"})).status_code == 422
     assert len(await lines()) == 2  # a refused save writes nothing

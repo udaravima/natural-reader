@@ -145,6 +145,8 @@ class _FakeMemoryConn:
 
     async def execute(self, sql: str, params=()):
         q = " ".join(sql.split())
+        if q.startswith("SELECT pg_advisory_xact_lock"):
+            return _Cur([])
         if q.startswith("SELECT memory_enabled FROM users"):
             return _Cur([(self.memory_enabled,)])
         if q.startswith("UPDATE users SET memory_enabled"):
@@ -1073,7 +1075,7 @@ def test_word_tokenizer_keeps_vowel_signs_virama_and_joiners_inside_words():
     assert user_memory._words("Prefers C++") == ["prefers", "c", "+", "+"]
     assert user_memory._words("Budget is $500.") == ["budget", "is", "$", "500"]
     assert user_memory._words("Loves 🐶!") == ["loves", "🐶"]
-    assert user_memory._words("Timezone UTC-5") == ["timezone", "utc", "5"]
+    assert user_memory._words("Timezone UTC-5") == ["timezone", "utc", "-", "5"]
 
 
 @pytest.mark.parametrize(("typed", "reworded"), [
@@ -1274,3 +1276,39 @@ async def test_remember_summary_says_updated_when_local_note_replaced(db_conn, m
     plain = await _run_remember(_local_ctx(alice.user_id), {"note": "Likes worked examples"})
     assert "updated" not in plain
     assert mem_tool.TOOL.summarize({}, plain, None)["summary_text"] == "Remembered: Likes worked examples"
+
+
+async def test_compact_keeps_successful_partition_on_timeout(db_conn, monkeypatch):
+    def reply(prompt):
+        if "bar exam" in prompt:
+            raise helper.HelperError("timeout")
+        return _compact_reply(prompt)
+
+    uid, _ = await _compact_setup(db_conn, monkeypatch, helper_cfg=LOCAL_HELPER, reply_for=reply)
+    assert await user_memory.compact_scope(uid, "global") == (True, "partial")
+    record = await _global_record(db_conn, uid)
+    assert record.notes == [TYPED_MERGED, LEARNED_LOCALLY, LOCAL_2]
+    assert record.local == [LEARNED_LOCALLY, LOCAL_2]
+
+
+async def test_numeric_edits_from_local_chat_remain_local(db_conn):
+    user = await member(db_conn, "numeric")
+    write = dict(user_id=user.user_id, scope_kind="global")
+    await user_memory.replace_scope_state(db_conn, **write, notes=["5 degrees", "50", "1 5 hours"])
+    edits = ["-5 degrees", "50%", "1.5 hours"]
+    record = await user_memory.replace_scope_state(db_conn, **write, notes=edits, mark_local_only=True)
+    assert record.local == edits
+
+
+async def test_empty_memory_scope_serializes_first_writers(db_conn):
+    from psycopg import AsyncConnection, errors
+    from server.tests.dbutil import TEST_URL
+
+    uid = str(uuid.uuid4())
+    await user_memory.get_scope_record(db_conn, uid, "global", "", for_update=True)
+    async with await AsyncConnection.connect(TEST_URL) as other:
+        await other.execute("SET LOCAL lock_timeout = '200ms'")
+        await user_memory.get_scope_record(other, uid, "profile", "separate", for_update=True)
+        with pytest.raises(errors.LockNotAvailable):
+            async with other.transaction():
+                await user_memory.get_scope_record(other, uid, "global", "", for_update=True)

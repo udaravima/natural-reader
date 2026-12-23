@@ -92,7 +92,7 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
   useEffect(() => { folderInput.current?.setAttribute('webkitdirectory', ''); }, [can.file_docs]);
   const pickIntoFolder = items => batch.pick(items.map(item => ({
     ...item, path: (flat ? '' : folder) + item.path,
-  })), docs || [], can.remove_docs);
+  })), docs || [], can.remove_docs, project.upload_max_files);
   const picked = (e) => {
     const items = filesFromInput(e.target.files); // copied before the input is cleared, so the same pick works twice
     e.target.value = '';

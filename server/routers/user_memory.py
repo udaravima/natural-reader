@@ -125,6 +125,8 @@ async def compact_my_memory(
         listed = await user_memory.list_memories(conn, uid)
     if not ok:
         return {**listed, "compacted": False, "reason": "too_few"}
+    if reason == "partial":
+        return {**listed, "compacted": True, "partial": True}
     return {**listed, "compacted": True, "localSkipped": reason == "local_skipped"}
 
 

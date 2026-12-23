@@ -453,7 +453,7 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
             if (res.ok) {
                 setData(body);
                 const done = body.compacted ? 'Notes compacted.' : 'Nothing redundant to compact.';
-                setStatusMsg(body.localSkipped
+                setStatusMsg(body.partial ? 'Some notes were compacted. The remaining notes could not be processed and were kept.' : body.localSkipped
                     ? `${done} Local notes were left as they are: no local helper model is set up.`
                     : done);
             } else {

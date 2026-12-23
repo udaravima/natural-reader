@@ -53,9 +53,13 @@ async def save_settings(conn, new: Settings, by) -> None:
     """Save, and record who changed what: one activity line with the fields that changed, one audit line each.
     Nothing changed, nothing recorded."""
     old = (await settings(conn)).model_dump()
-    await chat_options._set_key(conn, "media", new.model_dump(), by)
+    values = new.model_dump()
+    for settings_dict in (old, values):
+        if settings_dict["profiles"] is not None:
+            settings_dict["profiles"] = sorted(set(settings_dict["profiles"]))
+    await chat_options._set_key(conn, "media", values, by)
     changes = {name: [_shown(name, old[name]), _shown(name, value)]
-               for name, value in new.model_dump().items() if value != old[name]}
+               for name, value in values.items() if value != old[name]}
     if not changes:
         return
     await admin_activity.record(conn, by, "Settings · media", changes)

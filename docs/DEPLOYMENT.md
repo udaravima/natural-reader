@@ -1225,11 +1225,12 @@ local (`user_memories.local_notes`, matched by note text). A model counts as
 local by the same rule as the Models view's **Local** tag, and when the app
 can't tell, the note is marked local. When `remember_about_user` or the
 background review in such a chat rewords a note that is not local, the result
-stays unmarked only if it differs from that note in case, punctuation or
+stays unmarked only if it differs from that note in case, ordinary sentence punctuation or
 spacing alone. Any other change, even dropping or reordering words, makes it
 local. Symbols count like words: changing `<` to `>`, `$` to `€`, `C++` to
-`C` or one emoji to another makes the note local. Punctuation, as Unicode
-defines it, doesn't count, and that includes `#`, `%`, `&`, `*` and `-`. Local
+`C` or one emoji to another makes the note local. Signs and units such as `-` and `%` count too.
+The comparison ignores `!` and `?`, and ignores commas and periods unless
+a digit follows immediately. Local
 notes never reach a cloud model, except through a switched chat's own history
 (below):
 

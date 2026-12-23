@@ -1423,7 +1423,8 @@ cloud models use a Local note, choose **Allow in cloud chats** on it. Editing
 a Local note keeps the mark. When the assistant in a chat on your own server,
 or that chat's background review, rewords a note cloud models can already
 see, the note stays visible to them only if the new wording differs in case,
-punctuation or spacing alone. "Prefers metric units."
+ordinary sentence punctuation or spacing alone. Changing "5 degrees" to
+"-5 degrees" or "50" to "50%" makes the note Local. "Prefers metric units."
 stays. "Prefers metric units except in exams", "Is vegetarian" written over
 "Is not vegetarian", and the same words in another order all become Local.
 Symbols count like words, so "Budget is €500" written over "Budget is $500"

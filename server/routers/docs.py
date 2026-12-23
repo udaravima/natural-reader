@@ -496,7 +496,7 @@ async def _after_upload(doc_id: str, staged, created: bool, existing) -> str | N
                 async with get_pool().connection() as conn:
                     await conn.execute(
                         "UPDATE documents SET state = CASE WHEN file_type = 'attachment' THEN 'attachment' ELSE 'failed' END, error_message = %s, "
-                        "updated_at = now() WHERE doc_id = %s",
+                        "updated_at = now() WHERE doc_id = %s AND bytes_path IS NULL",
                         ("Could not store the uploaded file — upload it again.", doc_id))
             except Exception:
                 logger.exception("Could not record failure state for %s", doc_id)
@@ -504,9 +504,9 @@ async def _after_upload(doc_id: str, staged, created: bool, existing) -> str | N
         return None if staged.file_type == "attachment" else "pipeline"
     state, extracted_by, bytes_path, conversion_state, _file_type = existing
     bytes_path = doc_storage.resolve_stored(bytes_path)
-    old_file_ok = bool(bytes_path) and (
-        await asyncio.to_thread(doc_storage.sha256_file, Path(bytes_path))) == doc_id
     was_download_only = bool(bytes_path) and Path(bytes_path).suffix == ".bin" and staged.file_type != "attachment"
+    old_file_ok = bool(bytes_path) and (not was_download_only or extracted_by == "client") and (
+        await asyncio.to_thread(doc_storage.sha256_file, Path(bytes_path))) == doc_id
     if not old_file_ok or extracted_by == "client" or was_download_only:
         if bytes_path and not Path(bytes_path).exists():
             logger.warning("Content %s had missing bytes; restored from this upload", doc_id)

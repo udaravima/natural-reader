@@ -73,10 +73,12 @@ const TYPES = [
   ['none', 'No extension'],
 ].map(([id, label, ...exts]) => ({ id, label, exts }));
 
+const TYPE_BY_EXTENSION = new Map(TYPES.flatMap(t => t.exts.map(ext => [ext, t.id])));
+
 /** The id of a file's type. `none`: no extension (Makefile, a scan saved as "scan"). */
 export function typeOf(name) {
   const ext = extension(name);
-  return TYPES.find((t) => t.exts.includes(ext))?.id ?? 'none';
+  return TYPE_BY_EXTENSION.get(ext) ?? 'none';
 }
 
 /** The types in a pick: [{ id, label, exts, count }], `exts` only those that are there. */

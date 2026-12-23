@@ -92,7 +92,8 @@ function createBatch(projectId) {
     clearTimeout(landTimer);
     landTimer = null;
     window.removeEventListener('beforeunload', askBeforeLeaving);
-    set({ phase: 'done', summary: summarize(state.rows) });
+    set({ phase: 'done', summary: summarize(state.rows),
+      rows: state.rows.map(row => row.status === 'failed' ? row : { ...row, file: null }) });
     callLanded();
   };
 
@@ -134,14 +135,22 @@ function createBatch(projectId) {
 
   // Hash the files whose type is on, one at a time, and ask the server what each would become.
   async function planPick(mine) {
-    const { files: all, documents, canMove } = pickedNow;
+    const { files: all, documents, canMove, cache, limit } = pickedNow;
     const { types } = state;
-    const files = all.filter((f) => types.find((t) => t.id === typeOf(f.name))?.on);
+    const enabled = new Set(types.filter(t => t.on).map(t => t.id));
+    const files = all.filter(f => enabled.has(typeOf(f.name)));
+    if (limit && files.length > limit) {
+      const error = `At most ${limit} files can be uploaded at once. Upload them in smaller groups.`;
+      if (types.length === 1) pickedNow = null;
+      set(types.length > 1 ? { phase: 'types', error } : { ...IDLE, error });
+      return;
+    }
     set({ phase: 'reading', error: null, rows: [], missing: [], hashed: canHash(), progress: { done: 0, total: files.length },
       offTypes: types.filter((t) => !t.on).map(({ label, count }) => ({ label, count })) });
     const digests = [];
     for (const f of files) { // one at a time: memory holds one file
-      digests.push(await digestFile(f.file));
+      if (!cache.has(f.file)) cache.set(f.file, await digestFile(f.file));
+      digests.push(cache.get(f.file));
       if (mine !== generation) return;
       set({ progress: { done: digests.length, total: files.length } });
     }
@@ -156,6 +165,7 @@ function createBatch(projectId) {
         name: f.name, size: f.file.size, sha256: digests[i].sha256, head: digests[i].head })));
     } catch (err) {
       if (mine !== generation) return;
+      if (types.length === 1) pickedNow = null;
       // Too many files, for one: with types to choose from, the person can switch some off and go on.
       set(types.length > 1 ? { phase: 'types', progress: null, error: err.message } : { ...IDLE, error: err.message });
       return;
@@ -199,12 +209,12 @@ function createBatch(projectId) {
     },
 
     /** @param {Array<{file: File, path: string}>} items from folderDrop */
-    async pick(items, documents = [], canMove = false) {
+    async pick(items, documents = [], canMove = false, limit) {
       if (state.phase === 'sending' || state.phase === 'reading') return;
       const mine = ++generation;
       const { files, leftOut } = await collect(items, { readHead });
       if (mine !== generation) return;
-      pickedNow = { files, documents, canMove };
+      pickedNow = { files, documents, canMove, limit, cache: new Map() };
       const types = startingTypes(typeGroups(files), rememberedOff());
       if (types.length > 1) {
         set({ ...IDLE, phase: 'types', leftOut, types });
@@ -247,6 +257,7 @@ function createBatch(projectId) {
       if (state.phase !== 'planned') return;
       queue = state.rows.map((r, i) => (requestFor(r, r.choice) ? i : -1)).filter((i) => i >= 0);
       if (!queue.length) return;
+      pickedNow = null;
       halted = false;
       set({ phase: 'sending', error: null, summary: null,
         rows: state.rows.map((r, i) => (queue.includes(i) ? { ...r, status: 'waiting' } : r)) });
