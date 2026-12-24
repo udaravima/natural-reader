@@ -48,9 +48,10 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 
 - [x] Verify system Play and Pause on a hidden Android tab and document
   [playback limits](TESTING.md#mobile-narration-checks).
+- [x] Add a one-time sleep timer in Reading preferences.
 - [ ] Check the lock screen, real interruptions and sentence transitions
   on a low-memory phone and a tall display.
-- [ ] Add a sleep timer and verify synchronized progress.
+- [ ] Verify synchronized progress.
 - [ ] Prototype opt-in audio downloads with storage limits, deletion and
   sign-out tests before expanding offline access.
 

@@ -116,6 +116,32 @@ test('open a local file, pause mid-sentence and resume the same clip', async ({ 
     await page.waitForFunction(() => window.clip.src !== window.firstUrl && !window.clip.paused);
 });
 
+test('mobile sleep timer catches up after the tab wakes', async ({ page }) => {
+    await page.setViewportSize({ width: 384, height: 800 });
+    await trackPlayback(page);
+    await start(page);
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('Listen to the first sentence. Here is another.'),
+    });
+    const controls = page.getByRole('navigation', { name: 'Reading controls' });
+    const read = controls.getByRole('button', { name: 'Read aloud' });
+    const now = Date.now();
+    await page.clock.setFixedTime(now);
+    const preferences = page.getByTitle('Reading preferences');
+    await preferences.click();
+    const timer = page.getByRole('combobox', { name: 'Sleep timer' });
+    await timer.selectOption('15');
+    await page.getByRole('button', { name: 'Close preferences' }).click();
+    await read.click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    await page.clock.setFixedTime(now + 16 * 60000);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(read).toBeVisible();
+    expect(await page.evaluate(() => window.clip.paused)).toBe(true);
+    await preferences.click();
+    await expect(timer).toHaveValue('0');
+});
+
 test('mobile narration holds the playhead after an external pause', async ({ page }) => {
     await page.setViewportSize({ width: 384, height: 800 });
     await trackPlayback(page);

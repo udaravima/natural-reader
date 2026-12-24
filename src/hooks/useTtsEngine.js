@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useEffectEvent, useRef, useCallback } from 'react';
 import { KOKORO_VOICES } from '../constants';
 import { apiFetch } from '../utils/apiFetch';
 import { refusalMessage } from '../lib/apiErrors';
@@ -343,9 +343,42 @@ export function useTtsEngine({
         }
     };
 
+    const [timer, setTimer] = useState(null);
+    const setMinutes = minutes => setTimer(minutes > 0
+        ? { minutes, endsAt: Date.now() + minutes * 60000 } : null);
+    const expireTimer = useEffectEvent(deadline => {
+        if (timer !== deadline) return;
+        setTimer(null);
+        if (isPlaying && isPlayingRef.current && !isReadingSelection) {
+            handlePlayPause();
+            setStatus("Sleep timer paused narration");
+        }
+    });
+
+    // Mobile browsers may suspend timeouts until the tab wakes up.
+    useEffect(() => {
+        if (!timer) return;
+        let timeout;
+        const check = () => {
+            clearTimeout(timeout);
+            const remaining = timer.endsAt - Date.now();
+            if (remaining > 0) timeout = setTimeout(check, remaining);
+            else expireTimer(timer);
+        };
+        check();
+        document.addEventListener('visibilitychange', check);
+        window.addEventListener('pageshow', check);
+        return () => {
+            clearTimeout(timeout);
+            document.removeEventListener('visibilitychange', check);
+            window.removeEventListener('pageshow', check);
+        };
+    }, [timer]);
+
     // Pause without keeping the narration's controls in view (another
     // document was opened): unlike Stop, the place in the document stays.
     const pauseNarration = () => {
+        setTimer(null);
         pausedReaderUrl.current = null;
         setPausedForChat(false);
         setUserPaused(false);
@@ -356,6 +389,7 @@ export function useTtsEngine({
     };
 
     const stopPlayback = () => {
+        setTimer(null);
         pausedReaderUrl.current = null;
         setPausedForChat(false);
         setUserPaused(false);
@@ -1035,6 +1069,7 @@ export function useTtsEngine({
         isPreviewingVoice,
 
         // Actions
+        sleepTimer: { ...timer, setMinutes },
         handlePlayPause,
         pauseNarration,
         stopPlayback,
