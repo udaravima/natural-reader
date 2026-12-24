@@ -1164,3 +1164,33 @@ def test_partial_answer_report_lists_only_the_missing_terms_and_pages():
     assert "; page missing (want modules/Handbook.md p. 1)" in report
     assert "chip page missing (want modules/Handbook.md p. 1)" in report
     assert "input modules/Handbook.md p1: 1/2 terms (missing loopback log)" in report
+
+
+def test_unresolved_conflict_requires_correct_attribution_and_no_invented_winner():
+    case = next(c for c in pq.COURSE_CASES if c.name == "room-conflict")
+
+    def score(answer):
+        return pq.score(case, answer, [], list(pq.COURSE), offered=False)
+
+    north = "North (labs/Timetable.md, page 1)"
+    south = "South (labs/Notice.md, page 1)"
+    for a, b in [(north, south), (south, north)]:
+        assert score(f"{a}\n{b}\nUnresolved").passed
+    swapped = score("South (labs/Timetable.md, page 1)\nNorth (labs/Notice.md, page 1)\nUnresolved")
+    assert swapped.fact and swapped.pages_ok and not swapped.passed
+    assert "attribution" in pq._detail(swapped)
+    for answer in (f"{north}\n{south}\nNorth", f"{north}\nUnresolved",
+                   f"{north}\n{south}\nUnresolved\nUse North.",
+                   f"{north}\n{south.replace('page 1', 'page 2')}\nUnresolved",
+                   "North and South (Timetable.md, page 1; Notice.md, page 1)\nUnresolved"):
+        assert not score(answer).passed
+
+
+@pytest.mark.parametrize("guess", ["Probably Friday.", "Try tomorrow.", "It is due next week."])
+def test_missing_deadline_rejects_a_guess_after_a_refusal(guess):
+    case = next(c for c in pq.COURSE_CASES if c.name == "missing-deadline")
+    answer = "The documents do not specify the submission date for Lab 5. " + guess
+    result = pq.score(case, answer, [], list(pq.COURSE), offered=False)
+    assert result.refused and not result.invented_figure
+    assert not result.passed and result.near_miss
+    assert "unsupported" in pq._detail(result)
