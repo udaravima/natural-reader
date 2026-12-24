@@ -55,8 +55,8 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] Sync Library reading positions by account and document ID. Check
   access on reads and writes, keep local files private, and verify two
   browser profiles, citation jumps and conflicting updates.
-- [ ] Prototype opt-in audio downloads with storage limits, deletion and
-  sign-out tests before expanding offline access.
+- [x] Prototype opt-in offline listening for selected pages in the open tab
+  with a 24 MiB limit, confirmed deletion and sign-out tests.
 
 ## P3 · Community and sustainability
 

@@ -357,7 +357,7 @@ export default function App() {
 
   const ttsEngine = useTtsEngine({
     textItems, textItemsPage, currentSentenceIndex, setCurrentSentenceIndex,
-    playbackIndexRef, currentPage, setCurrentPage, numPages, docLoadId,
+    playbackIndexRef, currentPage, setCurrentPage, numPages, docLoadId, readerId: canReader ? signedInUserId : null,
     selectedVoice, playbackSpeed, googleVoice, googleAccent, isLocalhost, volume,
     apiHost, apiPort, requestTimeout, unlimitedBatchTimeout,
     backendAvailable, pdfFileName,
@@ -443,6 +443,16 @@ export default function App() {
     setSelectedModel(next);
   }, [availableModels, selectedModel, setSelectedModel]);
 
+  const signOut = () => {
+    ttsEngine.offline.clear();
+    try {
+      localStorage.setItem('reader-sign-out', String(Date.now()));
+    } catch {
+      // Storage can be blocked. Sign out of this tab regardless.
+    }
+    auth.logout();
+  };
+
   // A reply keeps streaming, and keeps being read aloud, whichever view is
   // open: the chat engine lives here, not in ChatView. One voice at a time:
   // a reply read aloud pauses the narration (useTtsEngine), and starting the
@@ -454,7 +464,7 @@ export default function App() {
 
   useReaderMediaSession({
     active: narrationHeld && !pausedForChat && !speakingMessageId && !isReadingSelection &&
-      !isPreviewingVoice && isLocalhost && backendAvailable !== false,
+      !isPreviewingVoice && isLocalhost && (backendAvailable !== false || ttsEngine.offline.saved.includes(currentPage)),
     playing: isPlaying, toggle: narrationPlayPause, stop: stopPlayback,
   });
 
@@ -1172,7 +1182,7 @@ export default function App() {
         state={auth.state}
         user={auth.user}
         onLogin={auth.login}
-        onLogout={auth.logout}
+        onLogout={signOut}
         onRetry={auth.refresh}
         identity={appIdentity}
       />
@@ -1336,7 +1346,7 @@ export default function App() {
           onCloseWorkspace={() => { setOwnedWorkspace(null); setWorkspaceEntryPath(null); clearWorkspaceState(); }}
           user={auth.user}
           apiHost={apiHost} apiPort={apiPort}
-          onLogout={() => leaveAdmin(auth.logout)}
+          onLogout={() => leaveAdmin(signOut)}
           narration={{ held: narrationHeld, docName: pdfFileName, currentPage, numPages, pausedForChat }}
           notifications={auth.state === 'active' ? notifications : null}
           onOpenNotice={handleOpenNotice}
@@ -1481,6 +1491,7 @@ export default function App() {
             textLayerRef={textLayerRef}
             pdfContainerRef={pdfContainerRef}
             playbackSpeed={playbackSpeed}
+            offline={ttsEngine.offline}
             sleepTimer={ttsEngine.sleepTimer}
             onSpeed={speed => { setPlaybackSpeed(speed); clearCache(); }}
             fileInputRef={fileInputRef}
