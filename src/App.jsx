@@ -356,7 +356,7 @@ export default function App() {
 
   const ttsEngine = useTtsEngine({
     textItems, textItemsPage, currentSentenceIndex, setCurrentSentenceIndex,
-    playbackIndexRef, currentPage, setCurrentPage, numPages,
+    playbackIndexRef, currentPage, setCurrentPage, numPages, docLoadId,
     selectedVoice, playbackSpeed, googleVoice, googleAccent, isLocalhost, volume,
     apiHost, apiPort, requestTimeout, unlimitedBatchTimeout,
     backendAvailable, pdfFileName,

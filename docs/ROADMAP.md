@@ -51,7 +51,10 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] Add a one-time sleep timer in Reading preferences.
 - [ ] Check the lock screen, real interruptions and sentence transitions
   on a low-memory phone and a tall display.
-- [ ] Verify synchronized progress.
+- [x] Verify local resume and isolate progress between browser profiles.
+- [ ] Sync Library reading positions by account and document ID. Check
+  access on reads and writes, keep local files private, and verify two
+  browser profiles, citation jumps and conflicting updates.
 - [ ] Prototype opt-in audio downloads with storage limits, deletion and
   sign-out tests before expanding offline access.
 

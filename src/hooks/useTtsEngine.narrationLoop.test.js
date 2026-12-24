@@ -74,6 +74,15 @@ describe('the narration loop keeps going', () => {
         expect(h.state.index).toBe(0);
     };
 
+    it('preserves the restored sentence when a new document replaces active narration', async () => {
+        const h = start({ docLoadId: 1 });
+        await play(h);
+        h.setCurrentSentenceIndex.mockClear();
+        h.rerender(h.props({ docLoadId: 2, currentPage: 2, currentSentenceIndex: 1 }));
+        act(() => h.result.current.pauseNarration());
+        expect(h.setCurrentSentenceIndex).not.toHaveBeenCalled();
+    });
+
     it('replaces the sleep deadline and resumes the same clip after expiry', async () => {
         const h = start();
         await play(h);

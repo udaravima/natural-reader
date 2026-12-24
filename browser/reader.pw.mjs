@@ -90,6 +90,30 @@ async function trackPlayback(page) {
     });
 }
 
+test('local file progress survives reopening only in the original browser profile', async ({ page, browser }) => {
+    const open = async target => {
+        await target.locator('input[type=file]').first().setInputFiles({
+            name: 'local.txt', mimeType: 'text/plain', buffer: Buffer.from('A short sentence. '.repeat(80)),
+        });
+        return target.getByLabel('Page number', { exact: true });
+    };
+    await start(page);
+    const number = await open(page);
+    await expect(number).toHaveValue('1');
+    await page.getByTitle('Next Page', { exact: true }).click();
+    await expect(number).toHaveValue('2');
+    await page.reload();
+    await expect(await open(page)).toHaveValue('2');
+
+    const other = await browser.newPage();
+    try {
+        await start(other);
+        await expect(await open(other)).toHaveValue('1');
+    } finally {
+        await other.close();
+    }
+});
+
 test('open a local file, pause mid-sentence and resume the same clip', async ({ page }) => {
     await trackPlayback(page);
     await start(page);
