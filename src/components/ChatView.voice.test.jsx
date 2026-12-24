@@ -138,7 +138,7 @@ describe('ChatView: recording and transcribing', () => {
   it('puts the text at the cursor of "Say |now": "Say hello there now"; nothing is sent; focus returns', async () => {
     const ta = await say('Say now', 4);
     await waitFor(() => expect(ta.value).toBe('Say hello there now'));
-    expect(document.activeElement).toBe(ta);
+    await waitFor(() => expect(document.activeElement).toBe(ta));
     expect(ta.selectionStart).toBe('Say hello there'.length);
     expect(ta.selectionEnd).toBe('Say hello there'.length);
     expect(sendMessage).not.toHaveBeenCalled();
