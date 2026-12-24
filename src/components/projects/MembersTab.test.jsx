@@ -75,6 +75,11 @@ describe('MembersTab', () => {
     const a = api({ putMember: vi.fn(() => new Promise((r) => { finish = r; })) });
     const props = mount(asOwner, a);
     const menu = await screen.findByLabelText('Role for Ben Silva');
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const previous = menu.value;
+    fireEvent.change(menu, { target: { value: 'reader' } });
+    expect(menu.value).toBe(previous);
+    expect(a.putMember).not.toHaveBeenCalled();
     fireEvent.change(menu, { target: { value: 'reader' } });
     expect(menu.disabled).toBe(true);
     expect(a.putMember).toHaveBeenCalledWith('p1', 'm1', 'reader');
@@ -94,6 +99,7 @@ describe('MembersTab', () => {
     expect(role.value).toBe('contributor');
     expect([...role.options].map((o) => o.value)).toEqual(['reader', 'contributor', 'maintainer']);
     fireEvent.change(role, { target: { value: 'reader' } });
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(a.putMember).toHaveBeenCalledWith('p1', 'n1', 'reader'));
   });
@@ -123,6 +129,7 @@ describe('MembersTab', () => {
   it('shows the last-owner notice and reloads the project on a refusal', async () => {
     const a = api({ removeMember: vi.fn(async () => { throw new Error('A project must keep at least one Owner.'); }) });
     const props = mount(asOwner, a);
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
     fireEvent.click(await screen.findByLabelText('Remove Asha Perera from Q3'));
     await waitFor(() => expect(props.showToast).toHaveBeenCalledWith('A project must keep at least one Owner.', 5000));
     expect(props.onRefused).toHaveBeenCalled();

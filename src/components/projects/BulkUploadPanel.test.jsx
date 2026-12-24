@@ -10,7 +10,8 @@ const MB = 1024 * 1024;
 function batch(over = {}) {
   return { phase: 'planned', rows: [], leftOut: 0, hashed: true, progress: null, summary: null, error: null,
     describe: true, pick: vi.fn(), choose: vi.fn(), setDescribe: vi.fn(), start: vi.fn(), stop: vi.fn(), retry: vi.fn(),
-    reset: vi.fn(), ...over };
+    reset: vi.fn(), types: [], offTypes: [], setType: vi.fn(), setAllTypes: vi.fn(), continueTypes: vi.fn(),
+    changeTypes: vi.fn(), ...over };
 }
 const row = (path, action, over = {}) => ({ path, name: path.split('/').pop(), size: MB, action, document: null,
   version: null, candidates: [], code: null, message: null, choice: null, status: null, ...over });
@@ -82,7 +83,7 @@ describe('BulkUploadPanel', () => {
 
   it('gathers left-out files into one line', () => {
     render(<BulkUploadPanel theme={theme} project={project} batch={batch({ rows: [row('a.md', 'new')], leftOut: 23 })} />);
-    expect(screen.getByText("23 files aren't PDF, Markdown or text: left out")).toBeTruthy();
+    expect(screen.getByText("23 files aren't supported: left out")).toBeTruthy();
   });
 
   it('says when unchanged files cannot be detected', () => {
@@ -157,5 +158,49 @@ describe('BulkUploadPanel', () => {
     expect(container.textContent).toBe('');
     rerender(<BulkUploadPanel theme={theme} project={project} batch={batch({ phase: 'idle', error: 'At most 200 files.' })} />);
     expect(screen.getByRole('alert').textContent).toContain('At most 200 files.');
+  });
+
+  describe('the file-type switches', () => {
+    const types = [
+      { id: 'markdown', label: 'Markdown', exts: ['.md'], count: 40, on: true },
+      { id: 'pdf', label: 'PDF', exts: ['.pdf'], count: 12, on: true },
+      { id: 'python', label: 'Python', exts: ['.py'], count: 230, on: false },
+    ];
+    const show = (over) => {
+      const b = batch({ phase: 'types', types, leftOut: 3, ...over });
+      render(<BulkUploadPanel theme={theme} project={project} batch={b} />);
+      return b;
+    };
+
+    it('shows each type with its count, and what Continue would take', () => {
+      const b = show();
+      expect(screen.getByRole('group', { name: 'Which file types should go up?' })).toBeTruthy();
+      const python = screen.getByRole('checkbox', { name: 'Python .py 230 files' });
+      expect(python.checked).toBe(false);
+      expect(screen.getByRole('checkbox', { name: 'Markdown .md 40 files' }).checked).toBe(true);
+      expect(screen.getByText("3 files aren't supported: left out")).toBeTruthy();
+      fireEvent.click(python);
+      expect(b.setType).toHaveBeenCalledWith('python', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Continue with 52 files' }));
+      expect(b.continueTypes).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'All off' }));
+      expect(b.setAllTypes).toHaveBeenCalledWith(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(b.reset).toHaveBeenCalled();
+    });
+
+    it('cannot continue with every type off, and shows a refusal', () => {
+      show({ types: types.map((t) => ({ ...t, on: false })), error: 'At most 200 files can be uploaded at once.' });
+      expect(screen.getByRole('button', { name: 'Continue with 0 files' }).disabled).toBe(true);
+      expect(screen.getByRole('alert').textContent).toBe('At most 200 files can be uploaded at once.');
+    });
+
+    it('the list says what was left out by type, with a way back', () => {
+      const b = batch({ rows: [row('a.md', 'new')], offTypes: [{ label: 'Python', count: 230 }, { label: 'SQL', count: 1 }] });
+      render(<BulkUploadPanel theme={theme} project={project} batch={b} />);
+      expect(screen.getByText(/231 files left out by type: Python, SQL/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Change file types' }));
+      expect(b.changeTypes).toHaveBeenCalled();
+    });
   });
 });

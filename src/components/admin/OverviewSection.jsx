@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../../lib/appIdentity';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, TriangleAlert, CircleAlert, CircleMinus, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../../utils/apiFetch';
@@ -50,6 +51,7 @@ function ContextItems({ theme, items }) {
 }
 
 export function OverviewSection({ theme, apiHost, apiPort, sectionLabel, onOpenSection }) {
+  const [totals, setTotals] = useState(null);
   const [checks, setChecks] = useState(null);   // null until an answer arrives
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -63,6 +65,7 @@ export function OverviewSection({ theme, apiHost, apiPort, sectionLabel, onOpenS
       const body = await res.json();
       if (mine !== latest.current) return;
       setChecks(body.checks);
+      setTotals(body.totals);
       setFailed(false);
     } catch {
       if (mine !== latest.current) return;
@@ -100,6 +103,21 @@ export function OverviewSection({ theme, apiHost, apiPort, sectionLabel, onOpenS
           <RefreshCw size={15} aria-hidden="true" /> Check again
         </button>
       </div>
+      {totals && !failed && !loading && <>
+        <div className={`grid grid-cols-2 sm:grid-cols-4 gap-3 border-y py-3 ${theme.border}`}>
+          {[
+            ['Active people', totals.active, 'people'], ['Pending', totals.pending, 'people'],
+            ['Projects', totals.projects, 'projects'], ['Documents', totals.documents, 'documents'],
+            ['Document size', (totals.bytes / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB', 'documents'],
+            ['Failed documents', totals.failed, 'documents'], ['Tokens today (UTC)', totals.tokens, 'usage'],
+            ['App version', APP_VERSION, 'deployment'],
+          ].map(([label, value, tab]) => <button key={label} onClick={() => onOpenSection(tab)}
+            className={`text-left text-xs min-h-11 p-2 rounded-lg ${theme.hover}`}>
+            <span className={theme.textSecondary}>{label}</span>
+            <strong className="block text-lg">{value.toLocaleString()}</strong>
+          </button>)}
+        </div>
+      </>}
       {!loading && !failed && checks.length > 0 && (
         <ul className={`rounded-xl border ${theme.border} ${theme.bgSecondary}`}>
           {checks.map((c) => {

@@ -120,7 +120,7 @@ export default function ChatView({
   openDocProjects = [],
   scope = null,
   setScope = null,
-  loadProjects = null,
+  loadProjects = null, loadProjectFiles = null,
   // A narrow column (ChatSidePanel, beside the page): tighter padding, and
   // the model picker is above it rather than in the sidebar.
   compact = false,
@@ -697,7 +697,7 @@ export default function ChatView({
                   allowLibrary={allowLibrary}
                   openDocProjects={openDocProjects}
                   onChange={setScope}
-                  loadProjects={loadProjects}
+                  loadProjects={loadProjects} loadProjectFiles={loadProjectFiles}
                 />
               )}
               {narrowComposer && !talking && speakingSwitch}

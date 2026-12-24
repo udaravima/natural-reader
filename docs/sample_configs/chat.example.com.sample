@@ -102,7 +102,7 @@ server {
         # Timeouts for long-lived chat connections
         proxy_read_timeout 86400;
 
-        # Large PDF uploads go through POST /v1/docs/{id}/pdf. nginx's default
+        # Large PDF uploads go through POST /v1/docs. nginx's default
         # body cap is 1 MB, which silently 413s real documents — raise it here.
         client_max_body_size 100m;
 
@@ -155,7 +155,7 @@ server {
 # Then inside this server block, apply per-location:
 #
 #     location /v1/               { limit_req zone=tts   burst=10 nodelay; ... }
-#     location /v1/inference/chat { limit_req zone=chat  burst=3  nodelay; ... }
+#     location /v1/chat/ { limit_req zone=chat  burst=3  nodelay; ... }
 #
 # (The gateway chat path gets its own sub-location so TTS requests aren't
 #  rate-limited as aggressively.)
@@ -163,15 +163,12 @@ server {
 #
 # 4) Tighten Kokoro CORS — server-side, NOT nginx.
 # -------------------------------------------------
-# Edit server/app.py. Replace:
+# Set FRONTEND_ORIGIN in .env to the actual frontend origin(s), comma-separated:
 #
-#     allow_origins=["*"]
+#     FRONTEND_ORIGIN=https://chat.example.com
 #
-# with the actual frontend origin(s):
-#
-#     allow_origins=["https://chat.example.com"]
-#
-# Then reload uvicorn (e.g. `pkill -HUP -f uvicorn` or restart the service).
+# Unset allows no other origin, which is right when the app and /v1 share one host
+# as here. Then ./startup.sh rebuild.
 #
 #
 # 5) Postgres access for Document Chat & RAG (new in 1.6.0).
@@ -189,9 +186,9 @@ server {
 #   b) Ollama reachable for embeddings — the daemon needs `nomic-embed-text` pulled:
 #          ollama pull nomic-embed-text
 #
-# Routes return HTTP 503 when Postgres is down. TTS and the regular Ollama
-# /api/chat passthrough are unaffected — the chat layer streams against Ollama
-# directly; only session persistence depends on Postgres.
+# Every route that needs a signed-in person, read-aloud included, returns HTTP 503
+# when Postgres is down. Chat runs on the backend: the browser never talks to
+# Ollama.
 #
 # If you want to protect the doc-RAG endpoints separately from TTS (e.g. allow
 # anyone to use TTS but restrict document indexing), split the location:

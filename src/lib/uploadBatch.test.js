@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isHiddenPath, nameKey, collect, markRepeats, choicesFor, defaultChoice, requestFor, summarize,
+  ACCEPTED_EXT, typeGroups, typeOf, startingTypes,
 } from './uploadBatch';
 
 const PDF_HEAD = new Uint8Array([37, 80, 68, 70, 45]); // %PDF-
@@ -28,7 +29,7 @@ describe('collect', () => {
 
   it('gathers never-accepted types into a count and keeps an extensionless PDF', async () => {
     const out = await collect([
-      item('a/pic.png'), item('a/notes.docx'), item('a/scan', PDF_HEAD), item('a/README', 'just text'),
+      item('a/video.mov'), item('a/notes.docx'), item('a/scan', PDF_HEAD), item('a/README', 'just text'),
       item('a/x.PDF'), item('a/y.markdown'), item('a/z.txt'), item('a/w.md'),
     ], { readHead });
     expect(out.files.map((f) => f.name)).toEqual(['scan', 'w.md', 'x.PDF', 'y.markdown', 'z.txt']);
@@ -110,5 +111,33 @@ describe('choices', () => {
     const choices = [null, 'version', 'separate', null, 'leave', 'restore', null, 'skip'];
     expect(summarize(rows, choices)).toEqual({ new: 2, versions: 1, restored: 1, unchanged: 1, leftAlone: 1,
       skipped: 1, refused: 1, toSend: 4, bytesToSend: 316 });
+  });
+});
+
+describe('file types of a pick', () => {
+  const files = (...names) => names.map((name) => ({ name, path: name }));
+
+  it('counts each type once, documents first, spellings of one type together', () => {
+    const groups = typeGroups(files('a.py', 'b.PY', 'c.markdown', 'd.md', 'e.pdf', 'f.jpg', 'g.jpeg', 'h.txt'));
+    expect(groups.map((g) => [g.label, g.exts.join(' '), g.count])).toEqual([
+      ['PDF', '.pdf', 1], ['Markdown', '.md .markdown', 2], ['Plain text', '.txt', 1], ['Python', '.py', 2],
+      ['JPEG image', '.jpg .jpeg', 2]]);
+  });
+
+  it('puts files without an extension in one group', () => {
+    expect(typeGroups(files('Makefile', 'pre-commit', 'scan'))).toEqual([
+      { id: 'none', label: 'No extension', exts: [], count: 3 }]);
+  });
+
+  it('has a name for every type a project accepts', () => {
+    for (const ext of ACCEPTED_EXT) expect(typeOf(`x${ext}`), ext).not.toBe('none');
+  });
+
+  it('starts remembered types off, and everything on when nothing would be left', () => {
+    const groups = typeGroups(files('a.md', 'b.py', 'c.js'));
+    const on = (off) => startingTypes(groups, off).filter((g) => g.on).map((g) => g.id);
+    expect(on([])).toEqual(['markdown', 'python', 'javascript']);
+    expect(on(['python', 'sql'])).toEqual(['markdown', 'javascript']);
+    expect(on(['markdown', 'python', 'javascript'])).toEqual(['markdown', 'python', 'javascript']);
   });
 });

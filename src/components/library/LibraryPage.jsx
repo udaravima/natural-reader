@@ -113,15 +113,15 @@ function ProjectChips({ doc, projects, theme, onLink, onUnlink, onOpenProject, b
         <FolderOpen size={14} className={theme.textSecondary} />
         {linked.length === 0 && <span className={theme.textSecondary}>No project</span>}
         {linked.map((p) => (
-          <span key={p.id} className={`flex items-center gap-1 px-1.5 py-0.5 rounded ${theme.bgTertiary} ${theme.textSecondary}`}>
+          <span key={p.document_id ?? p.id} className={`flex items-center gap-1 px-1.5 py-0.5 rounded ${theme.bgTertiary} ${theme.textSecondary}`}>
             <button onClick={() => onOpenProject?.(p.id)} aria-label={`Open project ${p.name}`} className="hover:text-blue-500">
-              {p.name}
+              {p.name}{p.path && ` · ${p.path}`}
             </button>
             {p.version != null && <span>· v{p.version}</span>}
             {removableIds.has(p.id) && (
               <button
-                onClick={() => ((p.versions_count || 1) > 1 ? setConfirm(p.id) : remove(p))}
-                aria-label={`Remove ${doc.file_name} from ${p.name}`}
+                onClick={() => (p.path || (p.versions_count || 1) > 1 ? setConfirm(p.document_id ?? p.id) : remove(p))}
+                aria-label={`Remove ${p.path || doc.file_name} from ${p.name}`}
                 disabled={busy}
                 className="-m-1 p-[7px] hover:text-red-500 disabled:opacity-50 disabled:cursor-default"
               >
@@ -139,9 +139,9 @@ function ProjectChips({ doc, projects, theme, onLink, onUnlink, onOpenProject, b
             className={`max-w-[10rem] px-1.5 py-0.5 text-xs rounded border ${theme.border} ${theme.bg}`} />
         )}
       </div>
-      {linked.filter((p) => p.id === confirm).map((p) => (
+      {linked.filter((p) => (p.document_id ?? p.id) === confirm).map((p) => (
         <span key={p.id} className="flex flex-wrap items-center gap-2">
-          <span className={theme.textSecondary}>{`Remove ${doc.file_name} and its ${p.versions_count} versions from ${p.name}?`}</span>
+          <span className={theme.textSecondary}>{`Remove ${p.path || doc.file_name} and its ${p.versions_count} versions from ${p.name}?`}</span>
           <button onClick={() => remove(p)} aria-label={`Confirm remove from ${p.name}`} className="underline text-red-500">Confirm remove</button>
           <button onClick={() => setConfirm(null)} className="underline">Cancel</button>
         </span>
@@ -549,7 +549,9 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
                           <Share2 size={14} /> Share
                         </button>
                       )}
-                      {onOpen && (
+                      {doc.state === 'attachment' && <button className="underline" onClick={() =>
+                        api.downloadFile(doc.doc_id, doc.file_name).catch(error => showToast(error.message, 5000))}>Download</button>}
+                      {doc.state !== 'attachment' && onOpen && (
                         <button
                           onClick={() => openDoc(doc)}
                           disabled={openingId !== null}

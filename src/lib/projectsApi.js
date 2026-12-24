@@ -22,6 +22,11 @@ export function projectsApi(host, port) {
     if (!res.ok) throw new Error(await describeRefusal(res, notice));
     return res.status === 204 ? null : res.json();
   };
+  const readFile = async id => {
+    const response = await apiFetch(host, port, `/v1/docs/${enc(id)}/file`);
+    if (!response.ok) throw new Error(await describeRefusal(response));
+    return response.blob();
+  };
   const project = (id) => `/v1/projects/${enc(id)}`;
   const history = (id) => `${project(id)}/history`;
   // Multipart: no Content-Type header, so the browser sets the boundary.
@@ -58,7 +63,7 @@ export function projectsApi(host, port) {
   const uploadFile = async (projectId, file, fields, opts) => {
     const form = new FormData();
     form.append('file', file, file.name);
-    for (const key of ['on_match', 'on_older', 'document_id']) {
+    for (const key of ['on_match', 'on_older', 'document_id', 'relative_path']) {
       if (fields?.[key]) form.append(key, fields[key]);
     }
     // The panel's "Write tags and descriptions" tick (helper spec §5.3): the server's default is on.
@@ -92,6 +97,15 @@ export function projectsApi(host, port) {
     removeMember: (id, userId) => call(`${project(id)}/members/${enc(userId)}`, { method: 'DELETE' }),
     events: (id, before) => call(`${project(id)}/events?limit=50${before ? `&before=${enc(before)}` : ''}`),
     fileDoc: (id, contentId, choice) => fileInto(id, contentId, choice),
+    readFile,
+    downloadFile: async (id, name) => {
+      const link = window.document.createElement('a');
+      link.href = URL.createObjectURL(await readFile(id));
+      link.download = name.split('/').at(-1);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    },
+    findText: (id, query) => call(`${documents(id)}/find-text`, { method: 'POST', body: { query } }),
     documents: (id) => call(documents(id)),
     history: (id) => call(history(id)),
     savePolicy: (id, body) => call(`${history(id)}/policy`, { method: 'PUT', body }),
@@ -99,7 +113,7 @@ export function projectsApi(host, port) {
     manifest: (id, key) => call(`${history(id)}/snapshots/${enc(key)}`),
     restoreSnapshot: (id, key) => call(`${history(id)}/snapshots/${enc(key)}/restore`, { method: 'POST' }),
     deleteSnapshot: (id, key) => call(`${history(id)}/snapshots/${enc(key)}`, { method: 'DELETE' }),
-    renameDocument: (id, doc, name, version) => call(`${history(id)}/${enc(doc)}/name`, { method: 'PATCH', body: { name, version } }),
+    renameDocument: (id, doc, name, version, previous_name) => call(`${history(id)}/${enc(doc)}/name`, { method: 'PATCH', body: { name, version, previous_name } }),
     compare: (id, doc, before, after) => call(`${history(id)}/${enc(doc)}/compare?before=${enc(before)}&after=${enc(after)}`),
     propose: (id, doc, doc_id, note) => call(`${history(id)}/${enc(doc)}/reviews`, { method: 'POST', body: { doc_id, note } }),
     preview: (id, key) => call(`${history(id)}/reviews/${enc(key)}/changes`),

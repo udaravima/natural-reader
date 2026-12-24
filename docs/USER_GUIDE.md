@@ -15,6 +15,7 @@ the [README](../README.md).)
 - [Library: documents on the server](#library-documents-on-the-server)
 - [Projects and people](#projects-and-people)
 - [Chat: models and streaming](#chat-models-and-streaming)
+- [What the assistant remembers about you](#what-the-assistant-remembers-about-you)
 - [Attaching a text file](#attaching-a-text-file)
 - [Speaking a message](#speaking-a-message)
 - [Asking a whole project](#asking-a-whole-project)
@@ -34,9 +35,10 @@ Depending on your account state you may see one of these screens instead:
 
 | Screen | Meaning | What to do |
 |---|---|---|
-| **Waiting for approval** | Your account was created on first login but an admin hasn't activated it yet | Ask an admin to activate your account |
-| **Account disabled** | An admin disabled your account | Contact an admin |
-| **Backend error / not responding** | The server is down or unreachable | Check with whoever runs the deployment |
+| **Your account is awaiting approval** | Your account was created on first login but an admin hasn't activated it yet | Ask an admin to activate your account |
+| **Your account is active but has no access yet** | Your account has no permission to use any part of the app | Ask an admin to give you one |
+| **Your access has been disabled** | An admin disabled your account | Contact an admin |
+| **Can't reach the server** | The server is down or unreachable | Press **Retry**, then check with whoever runs the deployment |
 
 You stay signed in on that browser until you click **Log out** in the
 **profile menu** (top-right of the header), until you haven't used it for 12
@@ -57,12 +59,13 @@ Clear the search to see the full list again.
 - **Notifications** — the **bell** near your profile: what finished or went wrong
   while you were elsewhere. See [Notifications](#notifications-the-bell).
 - **Profile menu** — your picture (or a person icon) at the top-right of the
-  header. Your name, **Profile**, **Settings**, the dark-mode toggle, and
-  **Log out**.
+  header. Your name, **Profile**, **Settings**, **Phone lines** (for someone who
+  manages one), the dark-mode toggle, and **Log out**.
 - **Settings** — a window over whatever you have open, from the header
   **gear** or the profile menu, so the narration, a reply being written and
   your place in the document all carry on underneath. Tabs: **Profile**,
   **Voice & reading**, **Chat**, **Talk** (for someone who may use Talk),
+  **Phone** (for someone who may call a verified line),
   **Appearance**, **Connection** and **Access tokens** (the only place tokens
   are created). **Esc**, the **×** or a click
   outside closes it; it opens on the tab you used last.
@@ -79,7 +82,7 @@ Clear the search to see the full list again.
   and the sliders under **Settings → Talk** pull onto round values the same way.
 - **Admin** console — a separate view opened from the **shield** button in the
   top view switcher (Reader / Chat / Library / Admin). Only admins see it. Where the
-  row of views doesn't fit (a phone, or the reader on a screen under 1280 px wide), one
+  row of views doesn't fit (a screen under 1024 px wide), one
   button shows the open view's icon: tap it for the others.
   **No token creation happens here.**
 
@@ -125,8 +128,8 @@ re-embed carried on, the document indexed on a later try), the notice says
 a day. Your administrator can change both (`NOTIFICATIONS_READ_DAYS`,
 `NOTIFICATIONS_UNREAD_DAYS`). Notices are in the app only: no email.
 
-On the smallest phones (under 360 px wide), the reader's header has no room for both
-the bell and the gear: Settings is then in the profile menu.
+On a screen under 768 px wide the header has no gear: open Settings from the
+profile menu.
 
 ## Listening while you do something else
 
@@ -264,15 +267,24 @@ jump to the first and last.
 | **Overview** | Whether the deployment works right now ([below](#overview-does-it-work-right-now)) |
 | **People** | Every account, enrollment, roles, budgets, project limits |
 | **Projects** | Every project, ownerless ones, taking one over |
-| **Models** | The reader, context sizes, windows, which providers are local, which chat models are offered, and the embedding model ([below](#models-the-reader-context-sizes-and-which-models-people-get)) |
+| **Models** | The reader, context sizes, windows, which providers are local, which chat models are offered, the helper model, and the embedding model ([below](#models-the-reader-context-sizes-and-which-models-people-get)) |
 | **Documents** | Limits on Docling conversion ([below](#documents-what-a-conversion-may-use)) |
 | **Chat** | The assistant's profile, the web search mode and whether the microphone is on ([below](#speaking-a-message)) |
-| **Defaults for users** | Defaults for speech and reading preferences, plus the shared thinking setting for typed chats |
+| **Defaults for users** | Defaults for speech and reading preferences, plus the shared thinking setting for typed chats. **Apply to everyone** beside a default replaces the choice each person made for themselves; it asks first |
 | **Phone lines** | Numbers people can ring to talk to an assistant that knows one project: the line's extension, model and managers ([below](#phone-lines-calls-answered-from-a-project)) |
 | **Usage** | Token use by model, by person and by day ([below](#usage-who-spent-tokens-on-which-model)) |
+| **Activity log** | Recent account, project access and settings changes |
 | **Deployment** | The deployment timezone, and the server's own values read-only |
 
-**People** lists every account, 50 at a time. Over the list:
+**People** lists accounts 50 at a time. Select **Manage** to expand a person.
+Their panel shows permissions, limits, project memberships and the last five
+recorded changes affecting their account. **Sole owner** marks a project that
+would lose its last owner if you deleted this person. The deletion preview
+counts library entries and documents with no other holder at the time you
+opened the panel. Deletion still requires typing the person's email.
+Choose **Enroll a person** to open the enrollment form.
+
+The list has three filters.
 
 - **Search people** (the box that says "Name, email or username") finds
   accounts as you type, after a short pause (300 ms). It matches part of an
@@ -285,7 +297,7 @@ jump to the first and last.
 - A line under them reads "Showing 50 of 212": how many are on screen, and how
   many match. **Show more** loads the next 50. With nothing matching, the list
   says "No one matches."
-- Changing someone (a button, a capability tick, a budget) keeps your search
+- Changing someone (a button, a permission change, a budget) keeps your search
   and filters, and the rows you had opened with **Show more**, up to 200 rows;
   past 200 the list reloads as its first 200.
 
@@ -297,13 +309,16 @@ Each row has buttons per user:
 | **Disable** | Signs the user out **everywhere, immediately** and blocks them until reactivated. Their data is kept |
 | **Delete** | Removes the account for good, once you type their email to confirm: sessions, tokens, usage, library entries, project memberships and chats go with it, and so do documents nobody else holds. Projects survive (ownerless if this was their last Owner). With the Keycloak service account configured, their Keycloak user is deleted too |
 
-Under each row, the **capabilities** ticks (`reader`, `chat`, `admin`, `docling`, `talk`) grant or remove what the person can do. `talk` gives someone [Talk](#talking-with-the-assistant), the spoken conversation in the chat; it adds to `chat` and `reader`, and alone it opens nothing. A change takes effect on their very next request, with no re-login; their open tab refreshes its view on the next page load.
+In **People**, select permission buttons on a person's row. A check mark means selected.
+Review the email address and the proposed grants and revocations, then choose
+**Confirm permissions** or **Cancel**. Activating or disabling an account also asks
+for confirmation. `talk` gives someone [Talk](#talking-with-the-assistant), the spoken conversation in the chat; it adds to `chat` and `reader`, and alone it opens nothing. A change takes effect on their very next request, with no re-login; their open tab refreshes its view on the next page load.
 
-**Enrolling someone.** The form above the list creates an account before its owner ever logs in: their email and name, a status, a budget and capability ticks. With the Keycloak service account configured it also creates their Keycloak user and either emails them an invite or shows a one-time temporary password, once, to pass on. Without it, the row waits for its owner's first login with that email.
+**Enrolling someone.** The **Enroll a person** form creates an account before its owner ever logs in: their email and name, a status, a budget and permissions. With the Keycloak service account configured it also creates their Keycloak user and either emails them an invite or shows a one-time temporary password, once, to pass on. Without it, the row waits for its owner's first login with that email.
 
 Notes:
 
-- You can't disable or delete **yourself**, or untick your own `admin`, from
+- You can't disable or delete **yourself**, or remove your own `admin`, from
   this list — the controls are hidden or locked on your own row, and the server
   refuses to remove the last active admin.
 - New users appear here automatically, as `pending`, the first time they log
@@ -316,15 +331,15 @@ Notes:
   email address becomes permanently unusable (a new account with the same
   email will be rejected with "email already linked to another identity").
 - **Capabilities live in the login system.** They are Keycloak realm roles, and
-  each login copies them into the app. A tick here writes to Keycloak first when
+  each login copies them into the app. A confirmed change writes to Keycloak first when
   the server has the Keycloak service account (`KC_ADMIN_*`), so it lasts.
-  Without that account a tick lasts only until the person's next login. See
+  Without that account a change lasts only until the person's next login. See
   [IDENTITY_AND_ROLES.md](IDENTITY_AND_ROLES.md#where-roles-actually-live-keycloak-realm-roles--userscapabilities).
 - **A role given in Keycloak applies at the person's next login**, not on a reload.
-  A tick here applies at once. A realm set up before a role existed has to be given
+  A confirmed change applies at once. A realm set up before a role existed has to be given
   it by hand once (**Realm roles → Create role**): `docling` from 2.5, `talk` from
-  2.6. Until then the tick says which role to create.
-- **A tick changes only that capability.** It adds or removes the one you ticked,
+  2.6. Until then the error says which role to create.
+- **Only the permissions you changed are updated**
   on the person as they are now, so roles their login brought since you opened the
   list stay. (Up to 2.10 a tick sent the whole set the list showed, and could take
   those roles away.)
@@ -449,11 +464,12 @@ Notes:
 2. Write language preferences explicitly. For example, “Use the language of the latest question unless the person asks for another.” Keep the phone introduction and verification out of the profile.
 3. Check the selected model supports tools. Review web access, tool restrictions and round limits. A deployment with web search off disables it for every profile. Otherwise the profile can override the server default. Sending real values in a text file changes automatic search to approval first.
 4. In **Admin → Chat options → Media generation**, choose the providers and allowed profiles. **Allow all profiles** includes future profiles. When restricting access, select each intended profile. Saved pictures and media search have separate switches.
-5. Use **Try it** for tone. Then try a real chat with a fictional document, a question the document cannot answer and a follow-up in another language. Check the cited page, search consent and media buttons. Test Talk separately with the intended microphone and voice.
+5. Tick **Learn and adapt to each person** only for profiles that should keep notes about each person between chats. It is off by default and unavailable for The Librarian. People can still turn learning off for themselves. See [What the assistant remembers about you](#what-the-assistant-remembers-about-you).
+6. Use **Try it** for tone. Then try a real chat with a fictional document, a question the document cannot answer and a follow-up in another language. Check the cited page, search consent and media buttons. Test Talk separately with the intended microphone and voice.
 
 ### Settings that share one look
 
-**Models**, **Documents** and **Deployment** show where each setting comes from and let you return to the server setting. Each section has a Save button. In **Chat options**, the web search choice saves immediately. Media has its own **Save media settings** button. **Assistant** and **Defaults for users** also have separate Save buttons.
+**Models**, **Documents** and **Deployment** show where each setting comes from and let you return to the server setting. Each section shows the previous and proposed values above **Save**. In **Chat options**, the web search choice saves immediately. Media has its own **Save media settings** button. **Assistant** and **Defaults for users** also have separate Save buttons.
 
 **Long lists.** The Save at the bottom of a section stays on screen as you scroll, so
 you never have to go to the end of the page to reach it. Past 12 entries, a dropdown
@@ -483,9 +499,31 @@ a box with a mistake in it stays visible.
   only the Fast and Standard presets, ticking Accurate here changes nothing,
   and the section says the server setting turned it off.
 - Every saved change writes a line to the audit log: who, which setting, the
-  value before and after.
+  value before and after. Media providers are shown as on or off, never by name.
+
+### Activity log
+
+**Operations → Activity log** shows the most recent changes first, 50 per page.
+Select **Older changes** to look back. Timestamps use the deployment timezone.
+The log records account enrollment, status, permissions, budgets, project limits,
+deletion, project membership changes made by administrators, shared model,
+document and deployment settings, chat, speech and media generation choices, and
+user defaults.
+It does not cover every administrative operation. For example, phone line
+edits and assistant profile text are outside this history.
+
+The log starts with migration 043. It stores IDs and looks up the current
+account email or project name when you open the log. A deleted account appears
+by ID. **Configured** hides values such as model names and provider identifiers.
+The database retains these entries until removed by an operator. Include the
+history in your database backup and retention planning.
 
 ### Overview: does it work right now?
+
+The overview shows person and project counts, document count and size, failed
+documents, tokens used today since midnight UTC and the app version.
+Document size sums stored document metadata in MiB. It excludes indexes,
+backups and model files. Use **Check again** to refresh the numbers and checks.
 
 **Overview** runs a check for each part of the deployment that can be quietly
 broken, and shows a state for each: **OK**, **Warning**, **Problem** or
@@ -504,7 +542,7 @@ changes it.
 | **Docling** | Whether conversion is on |
 | **Web search** | Whether the search server answers |
 | **Voice input** | **Off** ("Off. Admin → Chat options turns it on."), **Warning** while the speech model downloads or loads ("Getting ready: downloading or loading small."), **OK** when it is ready ("local · small · runs on this server", the host a remote engine calls, or "google · long · runs on Google Cloud", with what Auto hears when the recognizer can't tell its languages apart), or **Problem** with the reason when it isn't working |
-| **Chat voice** | **OK** with who reads the chat and Talk ("Kokoro on this server…", or Google Gemini-TTS with its model and voice, and that replies are sent to Google Cloud), or **Problem** when Google refuses this server's key, with Google's reason |
+| **Chat voice** | **OK** with who reads the chat and Talk ("Kokoro on this server…", or Google Gemini-TTS with its model and voice, and that replies are sent to Google Cloud; Chirp 3 HD is Google too), or **Problem** when Google refuses this server's key, with Google's reason |
 
 **Context windows** gives each model the number the app works with, and says
 where it came from. First match wins:
@@ -556,10 +594,10 @@ ending `-cloud` or `:cloud`, or the ollama.com host), the only Ollama models
 without a size, which get the window their provider reports; and every model on
 an OpenAI-compatible provider (that API has no such option). For those the app
 never sets a size of its own.
-A person's own Settings value, if they chose one, is still passed on with each
-chat message (clamped to the ceiling; an OpenAI-compatible provider ignores
-it). For those models the reader's calls send none; a reader on a sized model
-gets a size (see **The reader** below).
+The app has no personal context size setting. Only an API client can send one
+with a chat message (clamped to the ceiling; an OpenAI-compatible provider
+ignores it). For those models the reader's calls send none; a reader on a sized
+model gets a size (see **The reader** below).
 
 For a sized model the size is the first of these that is set, then clamped to
 `INFERENCE_NUM_CTX_MAX` (32,768 unless changed):
@@ -603,8 +641,8 @@ changes sizing: an Ollama you host is sized even when you mark it **Cloud** (a
 rented GPU box whose usage should count as cloud, say), because its Ollama still
 loads at 4,096 tokens unless told otherwise.
 
-**Chat models offered.** The picker in Chat and **Settings -> Chat** shows only
-the ticked models, and a request for another is refused ("That model isn't
+**Chat models offered.** The **Model** picker in Chat shows only the ticked
+models, and a request for another is refused ("That model isn't
 available on this server."). The console can only narrow: the list is
 intersected with what the server allows, never widened. If you tick models and
 they later disappear from the providers, people are offered no model until you
@@ -648,16 +686,17 @@ about 4 to 6 with `embeddinggemma-2:740m`.
 
 ### Usage: who spent tokens on which model
 
-**Usage** counts every token the server spent for chat replies and for the
-reader's calls (the sub-agent that reads documents and web pages). It opens on
+**Usage** counts every token the server spent for chat replies, for the
+reader's calls (the sub-agent that reads documents and web pages) and for the
+helper model's (titles, tags, descriptions and memory notes). It opens on
 **By model**, and the **Usage days** select above the table (last 1, 7, 14, 30
 or 90 days) applies to all three views. The three buttons switch the view:
 
 - **By model** has one row per model: **Model**, **Where** (**Local**, **Cloud**
-  or **Unknown**), **Chat** and **Reader** tokens, **Requests**, **Total** and
-  **Estimated**.
+  or **Unknown**), **Chat**, **Reader** and **Helper** tokens, **Requests**,
+  **Total** and **Estimated**.
 - **By person** has one row per person with the same token figures (**Chat**,
-  **Reader**, **Requests**, **Total**, **Estimated**), without **Model** and
+  **Reader**, **Helper**, **Requests**, **Total**, **Estimated**), without **Model** and
   **Where**. The arrow at the
   end of a row (its label is **Models for** that person's address) opens that
   person's own per-model rows beneath it; click it again to close.
@@ -678,9 +717,9 @@ Read it with these in mind:
   reader batch each count as one request: **Requests** counts model calls, so
   a reply that uses tools makes several chat requests.
 - **Usage from before the upgrade shows as Unknown and can't be split.** It was
-  recorded with no model and no chat/reader split, so its row shows **Chat** 0
-  and **Reader** 0 while **Total** holds the tokens: **Chat** plus **Reader**
-  can be less than **Total**. A note under the table appears whenever the range
+  recorded with no model and no split, so its row shows 0 for **Chat**,
+  **Reader** and **Helper** while **Total** holds the tokens: the three
+  together can be less than **Total**. A note under the table appears whenever the range
   contains such usage. It still counts toward each person's daily budget.
 - **Where** follows the provider's mark **today**. It uses the **Providers**
   setting in **Models** (Auto, Local or Cloud), so changing a mark re-labels
@@ -716,9 +755,9 @@ list) still decides whether conversion exists at all.
   and the stored choice of presets is kept: allow OCR again and Accurate comes
   back.
 - **The Docling role** is the `docling` capability. Give it to someone with
-  its checkbox under **People** (it applies at once), or as a realm role in
+  the `docling` button and **Confirm permissions** under **People**, or as a realm role in
   Keycloak (it applies at their next login). On a Keycloak set up before this
-  release, create the `docling` realm role once first; until then the tick says
+  release, create the `docling` realm role once first; until then the error says
   "Keycloak has no “docling” role yet" and changes nothing. See
   [IDENTITY_AND_ROLES.md](IDENTITY_AND_ROLES.md#the-docling-capability).
 - Under the settings, the section lists the server's upload limits
@@ -791,8 +830,9 @@ access**, **Closed: token budget used up**, **Closed: model withdrawn** or, for 
 whose keypad phrases haven't been recorded yet, **Closed: sign-in prompts not recorded** (a project maintainer or owner records them by saving **Who may call** on the project's **Phone** tab, or a line manager or admin by changing the line's welcome or voice; saving the line here with neither changed records nothing). While the
 server's listener is off, a line that would answer reads **On · the listener is off**. (One
 cause the list can't see is a model its provider no longer has: that line reads **On** and
-callers hear "closed"; [why](PHONE_LINES.md#troubleshooting).) Below that: the line's project and
-who may call it (**Anyone may call** or **Verified users only**), and how many calls it has had today. **Edit** opens it. **New line** makes one.
+callers hear "closed"; [why](PHONE_LINES.md#troubleshooting).) Below that: the line's profile and
+project, how many calls it has had today and when the last one was. **Edit** opens the line, and shows who may
+call it (**Anyone may call** or **Verified users only**). **New line** makes one.
 
 **Making or editing a line.**
 
@@ -951,10 +991,13 @@ and you become its Owner.
 
 ### Personal project groups
 
-In **Library → Projects**, choose **New group**, name it and save. Use the
-**Groups** checkboxes on a project card to file it in several groups.
-Clear every checkbox to return it to **Ungrouped**. Collapse groups by selecting their headings. Use the arrows
-to reorder groups. **Edit group** lets you rename or delete a group.
+In **Library → Projects**, each project appears once. Choose **New group**,
+name it and save. Open **Groups** on a card, search for groups and select
+as many as you want. **Confirm groups** saves the changes. **Cancel** discards
+them. Clear all selections and confirm to return a project to **Ungrouped**.
+
+Use the **All projects** menu to filter by group. Select a group to reorder
+it with the arrows or choose **Edit group** to rename or delete it.
 Deleting a group keeps every project and document. Each member has their
 own arrangement. Losing membership removes that filing.
 
@@ -1011,10 +1054,53 @@ and surrounding spaces), choose **Add as new version**, **Keep both** or
 **Restore vN as current**. Filing an exact copy of the current file leaves
 it unchanged.
 
-**Uploading many files.** On the **Documents** tab, Contributors and above have
-**Upload files** and **Upload folder**, or can drop files or a whole folder
-anywhere on the tab. Before anything is sent you see what each file will
-become, and pressing **Upload** without touching anything does the usual thing:
+**Organizing a course.** Put one project per course in a personal project
+group. In each project's **Documents** tab, start at **Project root** and
+choose **Upload folder**. Pick the individual course directory. The selected
+folder name is included, so `course/labs/starter/README.md` and
+`course/labs/solution/README.md` keep their own histories even if their
+contents match. Paths are case-sensitive.
+
+- Check the upload destination and the paths before pressing **Upload**.
+  Skip private files, keys and answer sheets that members should not see.
+  Everyone with project read access can read the files in all its folders.
+- Browse with the folder tree and breadcrumbs, or choose **List all files**.
+  The filter matches paths. **Include indexed text** also searches document
+  contents. Open a nested Markdown file from the project to follow relative
+  links to other text files and view supported local images.
+- **New folder** sets the destination for uploads. Empty folders disappear.
+  Maintainers and owners can use **Rename** and enter a full project path
+  to move a document with its history. Keep the extension unchanged.
+- To update, pick the same directory from the same destination. Review new,
+  changed and absent paths. Missing files are never deleted automatically.
+  For a unique match with identical bytes and the same extension, maintainers
+  and owners can choose **Move existing document and history**. This also
+  works for earlier flat uploads. The default is **Keep both paths**.
+  If the file changed as well as moving, use **Rename** before re-importing.
+- In Chat, open **Select projects or groups** and **Choose folders or files**
+  for a course. Select just the starter files for hints. Folder selections
+  capture the current file list. Reselect after adding files or reopening
+  a chat. Start a fresh chat if earlier messages already contain solutions.
+
+**Uploading many files.** Contributors and above can use **Upload files**,
+**Upload folder**, or drop files or folders on **Documents**.
+
+**Choose the file types.** When you pick more than one type of file, the app
+first asks **Which file types should go up?** Each type has a switch and a
+count, for example Markdown 40, PDF 12, Python 230. Turn off what you don't
+want and press **Continue with 52 files**.
+
+- Files of a type you turn off stay on your computer. Not even their names are
+  sent.
+- The types you turned off start off next time, in this browser.
+- One upload takes at most 200 files unless your admin changed it. If the app
+  says there are too many, turn off a type and continue. You don't have to pick
+  the folder again.
+- The next list says what was left out by type. **Change** takes you back.
+- Hidden files, `node_modules` and unsupported types are always left out.
+
+The list then shows what will happen. For individual files at the project root, the
+following filename rules apply.
 
 | The file | Becomes | Its other choices |
 |---|---|---|
@@ -1026,11 +1112,14 @@ become, and pressing **Upload** without touching anything does the usual thing:
 | A second file with the same name in what you picked | skipped | Separate document |
 | Empty, too large (by default 50 MB for a PDF, 10 MB for text and Markdown), or not really a PDF | "can't be sent", with the reason | |
 
-Only PDF, Markdown (`.md`, `.markdown`) and text (`.txt`) files take part;
-anything else is counted in one line ("3 files aren't PDF, Markdown or text:
-left out"). Files inside hidden folders such as `.git`, and `node_modules`, are
-skipped silently. Folders only help you pick: a project stays one flat list,
-named by file name.
+Project uploads accept PDFs, Markdown, plain text and supported UTF-8
+source and configuration files, including Python, C/C++, JavaScript,
+shell scripts, JSON, YAML and Makefiles. Source previews display code
+without running it. PNG, JPEG, WebP, `.raw` and `.bin` files are downloadable
+attachments excluded from indexing and chat. Raster images also have a
+preview. The default non-PDF limit is 10 MB per file. Unsupported files
+are counted separately. Hidden files, hidden directories and `node_modules`
+are skipped silently.
 
 Files are sent two at a time, each with its progress. **Stop** finishes the two
 in flight and sends no more; a file that fails keeps the server's reason and a
@@ -1211,10 +1300,18 @@ may look at. Click it for the menu:
   when a document is open. For an old version the chip adds *v2 (old
   version)*.
 - One entry per project that holds the open document, shown as the project's name. Picking it makes the chip read **Project: *name***.
+- **All library documents**: the assistant can search every document you can
+  open, whatever project it is in.
 - **Choose a project…**, which lists the projects you belong to (or says
   *You're not in any project yet.*).
+- **Select projects or groups…**: tick several projects, or a whole group.
+  **Choose folders or files in** a project narrows it to part of that project.
+  **Use selected projects** applies the choice.
 
-The project you pick is saved with the chat, so it is the same on every device
+**All library documents** and a choice of several projects aren't saved with
+the chat: they last while you stay in that chat, and a page reload clears them.
+
+The single project you pick is saved with the chat, so it is the same on every device
 and the chat list shows its name under the chat. Choosing **No document** or
 **This document** takes the chat out of the project. Whether the open document
 is used is remembered per chat, in this browser. Pins you added still go with
@@ -1277,6 +1374,120 @@ app.** There's no provider-management screen yet — an administrator adds,
 removes, or reconfigures providers in the server's `.env` file and
 [applies the new environment](MAINTENANCE.md#after-changing-env). If you want a model that isn't in the picker, ask whoever runs your
 deployment to add it.
+
+## What the assistant remembers about you
+
+Some assistant profiles keep short notes about you between chats, such as
+"Prefers plain English and step-by-step examples" or "Working through the
+lab 3 exercises". New chats start with those notes, so you don't have to
+repeat yourself.
+
+**Two switches must both be on.**
+
+| Switch | Who sets it | Where | Default |
+|---|---|---|---|
+| **Learn and adapt to each person** | An admin, per assistant profile | **Admin → Chat → Assistant**, in the profile editor | Off |
+| **Learn from my conversations** | You | **Settings → Chat → Personalization & learning memory** | On |
+
+The built-in **The Librarian** profile can't be made adaptive. On a new
+installation nothing is remembered until an admin creates another profile
+with **Learn and adapt to each person** ticked and you chat with it. Notes you
+type yourself follow the same rule: they reach only chats that use an adaptive
+profile. Phone calls and chats where you sent a text file's
+[real values](#attaching-a-text-file) never read or write notes.
+
+Turning **Learn from my conversations** off stops new notes and stops sending
+saved ones. It doesn't delete them. **Clear all saved memory** deletes every
+card, including pinned and inactive notes.
+
+**How notes get written.** In a chat with an adaptive profile, the assistant
+can save a note itself. Every few messages (four by default), a background
+step also reviews the recent conversation and updates the notes. In a chat on
+a cloud model this happens only if your administrator set up a helper model.
+Messages
+shorter than 40 characters are skipped. Messages with a text file's real
+values, and replies the assistant held back, are never reviewed. A chat on a
+model that runs on your own server is reviewed only by a model on your own
+server, and so is a chat you switched to a cloud model while its last eight
+messages still include one from your own server. If no such model is
+available, the review is skipped. Other chats on a cloud model are reviewed
+without their **Local** notes: the review never sees them and leaves them as
+they are.
+
+**Where the notes go.** A note learned in a chat on a model that runs on your
+own server is marked **Local**. Chats on a cloud model never receive Local
+notes, whether in the prompt, in the assistant's report of what it saved, or
+in a background review or **Compact**. Notes you type in Settings, and notes
+learned in chats on cloud models, go to whatever model the chat uses. To let
+cloud models use a Local note, choose **Allow in cloud chats** on it. Editing
+a Local note keeps the mark. When the assistant in a chat on your own server,
+or that chat's background review, rewords a note cloud models can already
+see, the note stays visible to them only if the new wording differs in case,
+ordinary sentence punctuation or spacing alone. Changing "5 degrees" to
+"-5 degrees" or "50" to "50%" makes the note Local. "Prefers metric units."
+stays. "Prefers metric units except in exams", "Is vegetarian" written over
+"Is not vegetarian", and the same words in another order all become Local.
+Symbols count like words, so "Budget is €500" written over "Budget is $500"
+becomes Local too. A card's title shows how many of its active notes are
+Local, for example **Global preferences (5/8) · 2 Local**.
+
+One thing the mark can't cover: switching a chat from a model on your own
+server to a cloud model sends the chat's earlier messages to the cloud model,
+as any model switch does. An earlier reply that mentioned a Local note goes
+with them, and so does a note the assistant saved in that chat. When it changed
+a note there, only the new wording goes, not the old. Start a new chat for the
+cloud model if that matters to you.
+
+**Cards.** Notes are grouped on cards. A chat receives at most two of them:
+
+- **Global preferences**: in every chat with an adaptive profile.
+- **Project progress**: only in chats about that one project.
+- **Profile progress**: only in chats with that profile and no single project.
+  A chat about one project uses the project card instead. A chat over several
+  projects, groups or **All library documents** uses the profile card.
+
+Project and profile cards are titled with the project's or profile's name,
+for example **Project: Thesis**. A card for a project you're no longer in is
+titled **A project you're no longer in**, without the project's current name.
+A card for a deleted profile is titled **A deleted profile**, and one for a
+profile that was turned off shows **(turned off)** after its name. The counter
+beside each title, such as (3/8),
+shows active notes against the limit. By default a card holds 8 notes of up to
+150 characters each. Your administrator can change both.
+
+| Control | What it does |
+|---|---|
+| **Add** | Saves the typed note on **Global preferences**. |
+| **Pin** / **Unpin** | A pinned note stays when the card is full, and the assistant can't overwrite it. |
+| **Edit**, **Save**, **Cancel** | Changes the wording of a note and pins it, so your wording stays. |
+| **Remove** | Deletes an active note. |
+| **Local** badge, **Allow in cloud chats** | **Local** marks a note learned in a chat on a model on your own server; cloud models never see it. **Allow in cloud chats** removes the mark from that one note. |
+| **Compact** | Shown when a card has notes it can merge. Merges repeated notes into fewer, using the server's helper model. Pinned notes are never merged. Local notes and other notes are compacted separately, never into one note, and Local notes only by a helper on your own server. |
+| **Inactive notes (N) — not sent to AI** | Notes pushed out when a card was full, or dropped by **Compact**. They are never sent to a model. **Restore** returns one when the card has room. **Replace…** then **Swap with:** trades it for an active note. **Delete** removes one. **Clear inactive** removes them all. |
+
+**Compact** is missing when the server has no helper model.
+**Local-only (cloud compact off)** means every note Compact could merge on the
+card is Local, and the server has no helper model of its own, so the notes are
+never sent out to be compacted. When a cloud helper compacts a card's other
+notes but there is no helper on your own server for its Local notes, Settings
+says **Local notes were left as they are: no local helper model is set up.**
+If your notes change while Compact is working, it stops without saving and
+asks you to try again.
+
+**A full card of Local notes.** A full card usually pushes out its oldest
+unpinned note. A review that can't see the Local notes (a cloud chat's
+review) is the exception: it keeps them and puts them after its own notes, so
+its own notes are pushed out first. On a full card whose active notes are all
+Local, every note that review writes goes straight to **Inactive**.
+
+**No assistant learns yet.** At the top of the panel, Settings names the
+assistants that use your notes ("Used in chats with: …"). If none does, it
+says so: notes you add are kept, but no chat uses them until an administrator
+turns on **Learn and adapt to each person** for a profile.
+
+**When a change takes effect.** Edits you make in Settings reach every chat
+from its next message. A note the assistant saves during a chat is used from
+your next chat, or by an open chat after it has been idle for 30 minutes.
 
 ## Attaching a text file
 
@@ -1491,8 +1702,11 @@ server that has Google Cloud set up ([DEPLOYMENT.md](DEPLOYMENT.md#google-cloud-
 - **Voice for the chat and Talk**: **Kokoro on this server**, which reads with each
   person's own voice, or **Google Gemini-TTS**, with the voice you pick below it as the
   default. Each person can pick another of Google's voices under **Settings → Chat →
-  Reply voice**, after hearing a sample. Google can speak Sinhala and Tamil. Documents
-  and audiobooks keep Kokoro either way.
+  Reply voice**, after hearing a sample. Google can speak Sinhala and Tamil. A third
+  choice, Google's **Chirp 3 HD**, speaks Tamil but has no Sinhala voice: Gemini-TTS reads
+  Sinhala sentences if the server has it set up, otherwise they aren't spoken. With either
+  Google voice, each sentence of a reply is sent to Google Cloud. Documents and audiobooks
+  keep Kokoro whatever you choose here.
 
 Both save at once and apply from the next recording or sentence. Google bills per use,
 and **Admin → Overview** says on its **Voice input** and **Chat voice** lines whether
@@ -1518,7 +1732,7 @@ hearing you.
    voice, **Mute** and **End**. What you say and what it answers appear in the chat
    above, as ordinary messages.
 3. Speak, with no buttons. Beside the circle it says **Listening**, **Hearing you**,
-   **Checking**, **Thinking** or **Speaking**.
+   **Checking**, **Preparing reply** or **Speaking**.
 4. **To cut in, just speak, or tap the circle.** Speaking pauses the reply at once. If you
    were really talking, it stops, and your words join the conversation; if it was a cough
    or a knock, the reply carries on from the same word. Tapping the circle stops the reply
@@ -1583,7 +1797,8 @@ shelf instead of one file: "What are the features?", "How do I deploy and test
 this, step by step?", "Which document says what the default is?". The assistant
 searches the indexed current versions in that project. To ask about a
 previous version, open it from history and choose **This document** in Chat.
-There is no single chat scope for every file across your Library.
+To ask across every document you can open, choose **All library documents**. To
+ask a few projects at once, choose **Select projects or groups…**.
 
 **Start one**
 
@@ -1636,9 +1851,8 @@ doesn't exist or you don't have access."; that message isn't sent (it goes back
 into the box), and the chat is no longer about the project, so send it again as
 a general chat or pick another scope.
 
-**What isn't possible yet.** A chat is about one project at a time: asking all of
-your documents at once, whatever project they are in, is planned and not built.
-Older versions of a project's documents aren't searched.
+**What isn't possible.** Older versions of a project's documents aren't
+searched. Open one from the history and choose **This document** to ask about it.
 
 ## When the assistant offers a web search
 
@@ -1733,9 +1947,10 @@ That's the `pending` state every brand-new account starts in. An admin must
 click **Activate** in the Admin section.
 
 **I created a user in Keycloak but they don't show in the list.**
-Expected — user *creation* only happens in your login system; the app first
-hears about a user when they **log in for the first time** (then they show up
-as pending, waiting for activation).
+Expected. The app first hears about a user you created directly in Keycloak when
+they **log in for the first time** (then they show up as pending, waiting for
+activation). To list someone before that, use **Admin → People → Enroll a
+person** instead.
 
 **I deleted a user in Keycloak but they're still in the list — and a re-hire
 with the same email can't log in.**

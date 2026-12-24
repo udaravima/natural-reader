@@ -49,7 +49,7 @@ export function WorkspaceProvider({ workspace, initialPath, onOpenDoc, onMissing
     // Open the initial document once per workspace/initialPath.
     const openedKey = useRef(null);
     useEffect(() => {
-        const key = `${workspace?.rootName}::${initialPath}`;
+        const key = workspace?.kind === 'project' ? workspace : `${workspace?.rootName}::${initialPath}`;
         if (workspace && initialPath && openedKey.current !== key) {
             openedKey.current = key;
             dispatch({ type: 'init', path: initialPath });

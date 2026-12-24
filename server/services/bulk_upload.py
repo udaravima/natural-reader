@@ -56,8 +56,7 @@ def free_mb() -> int:
 
 
 def clean_name(raw: str | None) -> str:
-    """The name a file is filed under: its last path part, trimmed, at most 255 characters. A project is a flat list,
-    so a folder in the name is never kept, and the plan and the upload must name a file the same way."""
+    """Normalize the basename for planning and upload. Folder paths are validated separately."""
     name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1].strip()[:255]
     return name or "document"
 
@@ -68,7 +67,7 @@ def refusal_for(name: str, size: int, head: bytes | None) -> dict[str, str] | No
     only when it is sent."""
     if size == 0:
         return {"code": "empty_file", "message": "The file is empty."}
-    file_type = doc_storage.type_from_name(name)
+    file_type = doc_storage.project_type(name)
     cap = doc_storage.cap_mb(file_type)
     if size > cap * MIB:
         kind = "a PDF" if file_type == "pdf" else "text and Markdown"
@@ -76,7 +75,7 @@ def refusal_for(name: str, size: int, head: bytes | None) -> dict[str, str] | No
     if head is not None:
         if file_type == "pdf" and not head.startswith(b"%PDF-"):
             return {"code": "unsupported_type", "message": NOT_SUPPORTED}
-        if file_type != "pdf" and b"\x00" in head:  # UTF-16, or binary named .txt
+        if file_type in ("text", "markdown") and b"\x00" in head:  # UTF-16, or binary named .txt
             return {"code": "unsupported_type", "message": NOT_SUPPORTED}
     return None
 
@@ -110,7 +109,7 @@ async def _named(conn, project_id, name: str, show_email: bool) -> list[dict[str
         "SELECT v.project_doc_id, v.file_name, v.version, v.added_at, "
         f"{people.person_cols('u')} FROM project_documents v LEFT JOIN users u ON u.id = v.added_by "
         "WHERE v.project_id = %s AND v.is_current AND v.verified "
-        "AND lower(btrim(v.file_name)) = lower(btrim(%s)) ORDER BY v.added_at, v.project_doc_id",
+        "AND v.relative_path IS NULL AND lower(btrim(v.file_name)) = lower(btrim(%s)) ORDER BY v.added_at, v.project_doc_id",
         (project_id, name))
     return [{"id": str(r[0]), "name": r[1], "version": r[2], "added_at": r[3],
              "added_by": people.person_from(r[4:10], show_email)} for r in await cur.fetchall()]
@@ -126,10 +125,23 @@ async def _document_here(conn, project_id, document_id) -> dict[str, Any]:
 
 
 async def decide(conn, project_id, *, name: str, sha256: str | None, document_id=None,
-                 show_email: bool = False) -> Decision:
+                 show_email: bool = False, relative_path=None) -> Decision:
     """What this file would become here. Reads only. Without `sha256` (a browser on plain HTTP can't hash) only the
     name is matched. With `document_id`, the caller said which document the file belongs to."""
-    if sha256 is not None:
+    if relative_path:
+        cur = await conn.execute(
+            "SELECT project_doc_id,doc_id FROM project_documents WHERE project_id=%s "
+            "AND relative_path=%s AND is_current AND verified", (project_id, relative_path))
+        row = await cur.fetchone()
+        if document_id and (not row or str(row[0]) != str(document_id)):
+            raise refusal(409, "path_changed", "The target moved. Review the folder again.")
+        if not row:
+            return Decision("new")
+        document_id = row[0]
+        if sha256 == row[1]:
+            ref = await _document_here(conn, project_id, document_id)
+            return Decision("unchanged", ref, ref["version"])
+    elif sha256 is not None:
         holder = await _current_here(conn, project_id, sha256)
         if holder is not None:
             if document_id is not None and str(document_id) != holder:
@@ -195,7 +207,7 @@ def _outcome(d: Decision, *, explicit: bool, on_match: str, on_older: str) -> Ou
 
 
 async def decide_and_lock(conn, user_id: str, project_id, *, name: str, sha256: str, document_id=None,
-                          on_match: str = "version", on_older: str = "leave", show_email: bool = False) -> Outcome:
+                          on_match: str = "version", on_older: str = "leave", show_email: bool = False, relative_path=None) -> Outcome:
     """Inside the caller's transaction, before any content is written. The document to lock is known only after
     deciding, so uploads into one project first take a transaction-level advisory lock: two uploads then decide
     one after the other, each from the project as the other left it (two identical files: one version, one
@@ -203,7 +215,9 @@ async def decide_and_lock(conn, user_id: str, project_id, *, name: str, sha256: 
     await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"project_upload:{project_id}",))
     await doc_versions.lock_project_key(conn, project_id)
     await doc_versions.prove_legacy_current(conn, project_id, sha256, user_id)
-    d = await decide(conn, project_id, name=name, sha256=sha256, document_id=document_id, show_email=show_email)
+    d = await decide(conn, project_id, name=name, sha256=sha256, document_id=document_id, show_email=show_email, relative_path=relative_path)
+    if relative_path and on_match == "separate" and d.action != "new":
+        raise refusal(409, "path_taken", "That path is already in use. Review the folder again.")
     outcome = _outcome(d, explicit=document_id is not None, on_match=on_match, on_older=on_older)
     if outcome.document_id is not None:
         await doc_versions.lock_document(conn, project_id, outcome.document_id)
@@ -211,10 +225,10 @@ async def decide_and_lock(conn, user_id: str, project_id, *, name: str, sha256: 
 
 
 async def file_it(conn, user_id: str, project_id, outcome: Outcome, *, doc_id: str, name: str,
-                  note: str | None) -> dict[str, Any]:
+                  note: str | None, relative_path=None) -> dict[str, Any]:
     """File content the upload just stored, as the outcome says. Returns the document as {id, name, version}."""
     if outcome.result == "created":
-        document_id = await doc_versions.create_document(conn, user_id, project_id, doc_id, file_name=name)
+        document_id = await doc_versions.create_document(conn, user_id, project_id, doc_id, file_name=name, relative_path=relative_path)
     else:  # version, or restored: add_version records an older version's bytes as its restore, under its name
         document_id = outcome.document_id
         await doc_versions.add_version(conn, user_id, project_id, document_id, doc_id=doc_id, file_name=name,

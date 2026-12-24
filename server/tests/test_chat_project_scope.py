@@ -52,9 +52,9 @@ async def _chunk(conn, doc_id, ord_, page, text, vec=None):
         (doc_id, ord_, page, text, f"h{doc_id[:4]}{ord_}", vec or _vec(1)))
 
 
-async def _two_doc_project(conn, name="Handbook"):
+async def _two_doc_project(conn, name="Handbook", caps=("chat",)):
     """Alice's project with Alpha.md (v1 then v2: v2 current) and Beta.md."""
-    alice = await member(conn, "alice")
+    alice = await member(conn, "alice", caps=caps)
     pid = await seed.make_project(conn, alice.user_id, name)
     await _doc(conn, A1, alice, "Alpha.md")
     await _doc(conn, A2, alice, "Alpha v2.md")
@@ -656,3 +656,22 @@ async def test_selection_turn_excludes_unselected_files_and_refuses_invalid_scop
     assert response.status_code == 200
     prompt = app[1].calls[0]["messages"][0].content
     assert "North.md" in prompt and "South.md" in prompt and "Other.md" not in prompt
+
+
+async def test_file_filter_applies_before_retrieval(db_conn, app):
+    from server.chat.project_scope import load_selected_scope
+    alice, pid = await _two_doc_project(db_conn, caps=("chat", "reader"))
+    row = await (await db_conn.execute(
+        "UPDATE project_documents SET relative_path='labs/starter/lesson.md' "
+        "WHERE project_id=%s AND is_current AND doc_id=%s RETURNING project_doc_id", (pid, A2))).fetchone()
+    scope = await load_selected_scope(db_conn, alice.user_id, (str(pid),), {str(pid): {str(row[0])}})
+    assert [(d.name, d.doc.doc_id) for d in scope.docs] == [("labs/starter/lesson.md", A2)]
+    empty = await load_selected_scope(db_conn, alice.user_id, (str(pid),), {str(pid): {"gone"}})
+    assert not empty.docs
+    response = await _post(app, alice, body={
+        "message": {"content": "Find notes"}, "model": "ollama:m",
+        "context": {"project_ids": [str(pid)], "project_files": {str(pid): [str(row[0])]}},
+    })
+    assert response.status_code == 200
+    prompt = app[1].calls[0]["messages"][0].content
+    assert "labs/starter/lesson.md" in prompt and "Beta.md" not in prompt

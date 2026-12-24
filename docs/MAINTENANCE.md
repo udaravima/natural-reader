@@ -15,7 +15,7 @@ Run the commands from the checkout. They use `podman`; with Docker, write
 | [Check it's healthy](#is-it-running) | after any change, or when something seems off | `curl -s http://127.0.0.1:8000/v1/health` |
 | [Survive reboots](#surviving-reboots) | once per machine | `./startup.sh enable-autostart` |
 | [Apply a `.env` change](#after-changing-env) | every time you edit `.env` | `./startup.sh rebuild` |
-| [Back up](#backup-and-restore) | before every upgrade, and regularly | five commands, or a nightly job |
+| [Back up](#backup-and-restore) | before every upgrade, and regularly | one script, run by hand or nightly |
 | [Upgrade](#upgrading-to-a-new-release) | a new release | back up, check out, rebuild both halves |
 | [Roll back](#rolling-back) | an upgrade went wrong | restore the backup under the old release |
 | [Rotate secrets](#rotating-the-keycloak-secrets) | a realm created by v2.11.0 or earlier; a secret that may have leaked | Keycloak console, `.env`, `./startup.sh rebuild` |
@@ -110,7 +110,7 @@ recreated.)
 
 Two exceptions:
 
-- **Keycloak's own settings** (`KC_HOSTNAME`, `KC_PROXY_HEADERS`, `KC_DB_*`)
+- **Keycloak's own settings** (`KC_HOSTNAME`, `KC_PROXY_HEADERS`)
   belong to the Keycloak container, so recreate that one:
   `podman rm -f natural-reader-keycloak`, then `./startup.sh start`. Its realm
   and accounts live in Postgres, so nothing is lost.
@@ -313,7 +313,7 @@ npm ci && npm run build
   just restored). It matters when the release changed Keycloak's version: a
   newer Keycloak would upgrade the restored realm, and that can't be undone.
 - Anything written since the backup is lost.
-- Check each migration before considering a downgrade. Migration 040 has no Down block. Restore the coordinated pre-upgrade backup on a separate system and verify it before switching traffic. A restored queue can still contain approved jobs. Isolate renderers during a recovery drill to prevent duplicate charges.
+- Check each migration before considering a downgrade. Migrations 040–044 have no Down block. For 042 and 044 the older unique keys can't be rebuilt without choosing which rows to drop: after 042 a person can file one project in several groups, and after 044 the same file can be current at two folder paths. Migration 045's manual Down fails if any memory card is longer than 1,200 characters, which happens only after raising `USER_MEMORY_SCOPE_MAX_CHARS`. Migration 046's manual Down drops the per-note local marks. Any build from before 046 sends every memory note, Local ones included, to cloud models, with or without the Down: the migration runner doesn't refuse a newer database, so an older image starts against it. Don't run one against this database where people use cloud models; restore the pre-upgrade backup instead. If one ran anyway, after the re-upgrade a card it flagged local that has no Local marks is treated as all Local, and people can release notes with **Allow in cloud chats**. On a card that already had Local marks, notes the old build learned in local chats stay unmarked. Without the Down, a chat the old build served can also keep reusing the memory snapshot it built, Local notes included, in cloud turns until the chat sits idle for `USER_MEMORY_SESSION_TTL_S` (30 minutes by default); `UPDATE chat_sessions SET user_context_snapshot = NULL, user_context_at = NULL;` clears every snapshot at once. Restore the coordinated pre-upgrade backup on a separate system and verify it before switching traffic. A restored queue can still contain approved jobs. Isolate renderers during a recovery drill to prevent duplicate charges.
 - **Not checked:** a rollback end to end on a real deployment.
 
 ## Rotating the Keycloak secrets
@@ -326,9 +326,11 @@ create users and reset anyone's password), the password of the seeded
 `admin`/`admin`. They are public. Keycloak's token endpoint has to be reachable
 for sign-in to work, so anyone who can reach it can use them.
 
-The backend tells you: at start it logs an error naming each variable that
-still holds a published value, and **Admin → Deployment** shows "set, but to a
-published default: rotate it".
+The backend tells you about the two client secrets only: at start it logs an
+error naming each one that still holds a published value, and **Admin →
+Deployment** shows "set, but to a published default: rotate it". It can't see
+the `admin-user` password or the master admin's, so a clean log says nothing
+about those two. Check them yourself in steps 2 and 3.
 
 1. **The two client secrets.** In the Keycloak admin console: realm
    `natural-reader` → Clients → `natural-reader` → Credentials → **Regenerate**;
@@ -341,8 +343,9 @@ published default: rotate it".
 3. **The master admin.** Sign in to the admin console as `admin`, then change the
    password (top right → Manage account), or create a new admin in the `master`
    realm and delete `admin`.
-4. **Check:** `./startup.sh logs` shows no error naming a published secret, and
-   **Admin → People** loads (it uses the second secret).
+4. **Check:** `./startup.sh logs` shows no error naming a published client
+   secret, **Admin → People** loads (it uses the second secret), and neither
+   `admin-user` nor the master `admin` signs in with its old password.
 
 A fresh install needs none of this: `./startup.sh` generates all four values into
 `.env`, and the realm file only holds `${PLACEHOLDERS}` that Keycloak fills from

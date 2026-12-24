@@ -23,11 +23,11 @@ const projects = ['Hill', 'Harbor'].map(name => {
     return { id, name, body, doc_id: createHash('sha256').update(body).digest('hex') };
 });
 
-async function start(page, signedIn = true, citedPage = 2) {
+async function start(page, signedIn = true, citedPage = 2, admin = false) {
     const routes = {
-        '/v1/auth/me': { id: 'test', email: 'reader@example.org', capabilities: ['reader', 'chat'] },
+        '/v1/auth/me': { id: 'test', role: admin ? 'admin' : 'member', email: 'reader@example.org', capabilities: admin ? ['reader', 'admin'] : ['reader', 'chat'] },
         '/v1/health': { status: 'ok', database: 'ok', model_loaded: true },
-        '/v1/projects': projects.map(({ id, name }) => ({ id, name, my_role: 'reader',
+        '/v1/projects': projects.map(({ id, name }) => ({ id, name, member_count: 3, doc_count: 1, my_role: 'reader',
             personal_group: { id, name: name + ' collection', position: 1 } })),
         '/v1/synthesize': { audio_base64: wav() },
         '/v1/inference/models': { models: [{ id: 'ollama:test', name: 'test', provider: 'ollama', capabilities: {} }] },
@@ -233,4 +233,105 @@ test('chat combines a personal group and a project without enabling library sear
     expect(context.project_ids).toEqual(['hill', 'harbor']);
     expect(context.library).toBeFalsy();
     expect(context.doc_id).toBeNull();
+});
+
+test('many groups stay inside the picker and cancel leaves filings alone', async ({ page }) => {
+    await start(page);
+    const groups = Array.from({ length: 100 }, (_, i) => ({ id: String(i), name: 'Collection ' + i }));
+    await page.route('**/v1/projects/groups', route => route.fulfill({ json: groups }));
+    const writes = [];
+    page.on('request', request => {
+        if (request.method() === 'PUT') writes.push(request.url());
+    });
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    const open = page.getByRole('button', { name: 'Groups for Hill' });
+    await expect(open).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 640 });
+    await open.click();
+    const picker = page.getByRole('dialog', { name: 'Groups for Hill' });
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    await picker.getByRole('searchbox').fill('99');
+    await picker.getByRole('button', { name: 'Collection 99' }).click();
+    await expect(picker.getByText('Add to Collection 99')).toBeVisible();
+    await picker.getByText('Cancel').click();
+    await expect(picker).toBeHidden();
+    expect(writes).toEqual([]);
+});
+
+test('admin reviews access, cancels promotion and checks activity on mobile', async ({ page }) => {
+    await start(page, true, 2, true);
+    const changes = [];
+    const events = [{ id: 1, at: '2026-01-01T00:00:00Z', actor: 'admin@example.com', subject: 'user@example.com',
+        action: 'Account updated', changes: { status: ['pending', 'active'] } }];
+    const responses = {
+        '/v1/admin/overview': { checks: [], totals: { active: 2, pending: 1, projects: 1, documents: 2, bytes: 2000000, failed: 0, tokens: 347 } },
+        '/v1/admin/users': [{ id: 'person', email: 'user@example.com', capabilities: ['reader'], status: 'active', role: 'member' }],
+        '/v1/admin/users/person/details': { memberships: [{ name: 'Harbor', role: 'owner', sole_owner: true }], activity: events, entries: 2, exclusive: 1 },
+        '/v1/admin/activity': events,
+    };
+    await page.route('**/v1/admin/**', route => {
+        if (route.request().method() !== 'GET') changes.push(route.request().method());
+        return route.fulfill({ json: responses[new URL(route.request().url()).pathname] ?? {} });
+    });
+    await page.getByRole('button', { name: 'Admin', exact: true }).click();
+    await page.getByRole('button', { name: /Active people/ }).click();
+    await page.getByText('Manage', { exact: true }).click();
+    await expect(page.getByText('· Sole owner', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'admin', exact: true }).last().click();
+    const prompt = page.waitForEvent('dialog').then(async dialog => {
+        expect(dialog.message()).toContain('user@example.com');
+        await dialog.dismiss();
+    });
+    await page.getByText('Confirm permissions').click();
+    await prompt;
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(changes).toEqual([]);
+    await page.setViewportSize({ width: 360, height: 720 });
+    await expect(page.getByText('Project memberships')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByLabel('Admin section', { exact: true }).selectOption('activity');
+    await expect(page.getByText('status · pending → active')).toBeVisible();
+});
+
+test('chat limits a course to a folder and leaves solutions out', async ({ page }) => {
+    await start(page);
+    await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: [
+        { id: 'one', name: 'course/starter/lesson.md' },
+        { id: 'two', name: 'course/solution/lesson.md' },
+    ] }));
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await page.locator('select:visible').selectOption('ollama:test');
+    await page.getByRole('button', { name: 'No document' }).click();
+    await page.getByText('Select projects or groups…').click();
+    await page.getByText('Choose folders or files in Hill').click();
+    await page.getByRole('menuitemcheckbox', { name: 'course/starter/', exact: true }).click();
+    await page.getByText('Use selected projects (1)').click();
+    await page.locator('textarea:visible').fill('Explain the starter');
+    const sent = page.waitForRequest(request => request.url().endsWith('/turns'));
+    await page.getByTitle('Send (Enter)').click();
+    const { context } = (await sent).postDataJSON();
+    expect(context.project_ids).toEqual(['hill']);
+    expect(context.project_files).toEqual({ hill: ['one'] });
+});
+
+test('course folders and relative links on a phone', async ({ page }) => {
+    await start(page);
+    const course = { id: 'hill', name: 'Hill', my_role: 'reader', can: {} };
+    await page.route('**/v1/projects/hill', route => route.fulfill({ json: course }));
+    await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: [
+        { id: 'one', name: 'course/README.md', doc_id: projects[0].doc_id, version: 1, state: 'indexed' },
+        { id: 'two', name: 'course/modules/README.md', doc_id: projects[1].doc_id, version: 1, state: 'indexed' },
+    ] }));
+    await page.route('**/v1/docs/*/file', route => route.fulfill({ contentType: 'text/markdown',
+        body: route.request().url().includes(projects[0].doc_id) ? '[First lesson](modules/README.md)' : '# Lesson overview' }));
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: 'Open project Hill' }).click();
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.getByRole('button', { name: /^course\s*2$/ }).click();
+    await expect(page.getByRole('button', { name: /^modules\s*1$/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Open course/README.md' }).click();
+    await page.getByRole('link', { name: 'First lesson' }).click();
+    await expect(page.getByRole('heading', { name: 'Lesson overview' }).first()).toBeVisible();
 });

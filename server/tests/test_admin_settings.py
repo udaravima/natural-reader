@@ -25,6 +25,9 @@ async def test_put_sets_then_resets_the_timezone(db_conn, monkeypatch):
         assert r.json()["settings"]["timezone"]["source"] == "admin"
         r = await c.put("/v1/admin/settings/deployment", json={"changes": {"timezone": None}})
         assert r.json()["settings"]["timezone"]["source"] == "default"
+        history = (await c.get("/v1/admin/activity")).json()
+        assert history[0]["changes"]["timezone"] == ["Asia/Colombo", "server default"]
+        assert history[1]["changes"]["timezone"] == ["UTC", "Asia/Colombo"]
 
 
 async def test_an_invalid_zone_is_a_422_naming_the_setting_and_writes_nothing(db_conn):
@@ -186,3 +189,13 @@ async def test_a_helper_outside_the_deployments_model_list_is_refused(db_conn, m
         assert r.status_code == 200 and r.json()["settings"]["helper"]["value"] == "ollama:gemma4:e4b"
         r = await c.put("/v1/admin/settings/models", json={"changes": {"helper": ""}})     # Off is never refused
         assert r.status_code == 200 and r.json()["settings"]["helper"]["value"] == ""
+
+
+async def test_history_excludes_private_setting_values(db_conn):
+    from server.services import admin_activity
+
+    actor = await _admin(db_conn)
+    await admin_activity.setting(db_conn, actor.user_id, "models", "reader",
+                                 {"host": "example.com"}, "local-model")
+    row = (await admin_activity.recent(db_conn))[0]
+    assert row["changes"] == {"reader": ["configured", "configured"]}

@@ -2,6 +2,8 @@
 
 **Published version** [v2.23.0](https://github.com/udaravima/natural-reader/releases/tag/v2.23.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.23.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
 
+[v2.24.0 candidate upgrade guide](Release_notes/RELEASE_NOTES_v2.24.0.md) covers project paths, admin safeguards and Local memory.
+
 See the [v2.23.0 release notes](Release_notes/RELEASE_NOTES_v2.23.0.md) for multi-project chat, long conversations and upgrade steps.
 
 ## Start with your task
@@ -51,6 +53,9 @@ Use the [test map](TESTING.md) to find checks for a disputed feature.
 - "How do I remove a user properly?" → USER_GUIDE § Admin (offboarding order).
 - "Who can read this document / how is sharing decided?" → LIBRARY.md
   (`can_read`: an entry you hold or a project you belong to, 404-indistinguishable).
+- "What does the assistant remember about me, and why is my note ignored?" →
+  USER_GUIDE § What the assistant remembers about you (the profile must be
+  adaptive); limits and privacy → DEPLOYMENT.md § Learning memory.
 - "Why did the assistant answer that way / search the web?" → CHAT_WITH_PDF.md,
   then the project-chat HANDOFF (known answer-quality gaps).
 - "Where's the next work?" → the top entry of HANDOVER.md.

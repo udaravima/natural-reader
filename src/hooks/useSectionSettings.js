@@ -138,6 +138,9 @@ export function useSectionSettings(apiHost, apiPort, section) {
     set,
     useServer,
     canUseServer: (name) => source(name) === 'admin',
+    review: Object.keys(drafts).map(name => ({
+      name, before: server(name)?.value, after: value(name), reset: drafts[name] === USE_SERVER,
+    })),
     dirty: Object.keys(drafts).length > 0,
     saving,
     error,

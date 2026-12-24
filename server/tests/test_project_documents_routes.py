@@ -216,3 +216,23 @@ async def test_snapshot_missing_file_rolls_back_earlier_restores(db_conn, proj):
         assert (await a.post(f"{base}/snapshots/{sid}/restore")).status_code == 409
         assert (await a.get(docs)).json()[0]["doc_id"] == C2
         assert len((await a.get(f"{docs}/{x}/versions")).json()) == 2
+
+
+async def test_move_preserves_versions_and_searches_only_current_text(db_conn, proj):
+    alice, pid, x = proj
+    base = f"/v1/projects/{pid}"
+    path = "course/labs/report.pdf"
+    async with _client(db_conn, alice) as c:
+        move = f"{base}/history/{x}/name"
+        data = {"version": 1, "previous_name": "report.pdf", "name": path}
+        assert (await c.patch(move, json=data)).status_code == 204
+        assert (await c.patch(move, json=data)).status_code == 409
+        assert (await c.get(base + "/documents")).json()[0]["name"] == path
+        await db_conn.execute("INSERT INTO doc_chunks(doc_id,ord,text,text_hash) VALUES (%s,1,'calibration','abc')", (C1,))
+        async def matches():
+            return (await c.post(base + "/documents/find-text", json={"query": "calibration"})).json()
+        assert await matches() == [x]
+        assert (await c.post(f"{base}/documents/{x}/versions/from-library", json={"doc_id": C2})).status_code == 201
+        assert await matches() == []
+        doc = (await c.get(base + "/documents")).json()[0]
+        assert (doc["name"], doc["version"]) == (path, 2)

@@ -52,10 +52,12 @@ export default function VersionHistory({ theme, api, project, doc, busy, run, on
             {originLabel(v) && <span className={theme.textMuted}>{originLabel(v)}</span>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {v.state === 'attachment' ? <button className="underline" disabled={busy}
+              onClick={() => act(() => api.downloadFile(v.doc_id, v.file_name), 'Downloaded file.')}>Download</button> :
             <button onClick={() => onOpenDoc?.({ doc_id: v.doc_id, file_name: v.file_name })}
               aria-label={`Open v${v.version}`} className="flex items-center gap-1 underline">
               <BookOpen size={10} /> Open
-            </button>
+            </button>}
             {!v.is_current && can.file_docs && (
               <button disabled={busy} aria-label={`Restore v${v.version}`} className="underline disabled:opacity-50"
                 onClick={() => act(() => api.restoreVersion(project.id, doc.id, v.version),

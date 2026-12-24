@@ -37,6 +37,7 @@ from typing import Mapping
 from psycopg.types.json import Jsonb
 
 from ..audit import audit
+from . import admin_activity
 from ..speech.google_names import is_recognizer_name
 
 logger = logging.getLogger(__name__)
@@ -174,6 +175,7 @@ async def save_chat_options(conn, web_search: str | None, *, updated_by: str,
         await _clear_key(conn, "web_search", updated_by)
     else:
         await _set_key(conn, "web_search", web_search, updated_by)
+    await admin_activity.setting(conn, updated_by, "chat", "web_search", before.web_search, web_search)
     audit("chat_options.web_search", by=updated_by, old=before.web_search, new=web_search)
     return await load_chat_options(conn, env)
 
@@ -190,6 +192,7 @@ async def save_voice_input(conn, value: bool | None, *, updated_by: str,
         await _clear_key(conn, "voice_input", updated_by)
     else:
         await _set_key(conn, "voice_input", value, updated_by)
+    await admin_activity.setting(conn, updated_by, "chat", "voice_input", before.voice_input, value)
     audit("chat_options.voice_input", by=updated_by, old=before.voice_input, new=value)
     return await load_chat_options(conn, env)
 
@@ -203,6 +206,7 @@ async def save_speech_model(conn, value: str | None, *, updated_by: str,
         await _clear_key(conn, "speech_model", updated_by)
     else:
         await _set_key(conn, "speech_model", value, updated_by)
+    await admin_activity.setting(conn, updated_by, "chat", "speech_model", before.speech_model, value)
     audit("chat_options.speech_model", by=updated_by, old=before.speech_model, new=value)
     return await load_chat_options(conn, env)
 
@@ -218,6 +222,7 @@ async def save_speech_engine(conn, value: str | None, *, updated_by: str,
         await _clear_key(conn, "speech_engine", updated_by)
     else:
         await _set_key(conn, "speech_engine", value, updated_by)
+    await admin_activity.setting(conn, updated_by, "chat", "speech_engine", before.speech_engine, value)
     audit("chat_options.speech_engine", by=updated_by, old=before.speech_engine, new=value)
     return await load_chat_options(conn, env)
 
@@ -231,6 +236,7 @@ async def save_chat_voice(conn, value: Mapping | None, *, updated_by: str,
         await _clear_key(conn, "chat_voice", updated_by)
     else:
         await _set_key(conn, "chat_voice", dict(value), updated_by)
+    await admin_activity.setting(conn, updated_by, "chat", "chat_voice", before.chat_voice, value)
     audit("chat_options.chat_voice", by=updated_by, old=before.chat_voice, new=value)
     return await load_chat_options(conn, env)
 
@@ -244,6 +250,7 @@ async def save_google_recognizers(conn, names: list[str], *, updated_by: str,
         await _set_key(conn, "google_recognizers", list(names), updated_by)
     else:
         await _clear_key(conn, "google_recognizers", updated_by)
+    await admin_activity.setting(conn, updated_by, "chat", "google_recognizers", before.google_recognizers, names or None)
     audit("chat_options.google_recognizers", by=updated_by, old=list(before.google_recognizers), new=list(names))
     return await load_chat_options(conn, env)
 
@@ -257,6 +264,7 @@ async def save_offered_speech_models(conn, ids: list[str], *, updated_by: str,
         await _set_key(conn, "offered_speech_models", list(ids), updated_by)
     else:
         await _clear_key(conn, "offered_speech_models", updated_by)
+    await admin_activity.setting(conn, updated_by, "chat", "offered_speech_models", before.offered_speech_models, ids or None)
     audit("chat_options.offered_speech_models", by=updated_by, old=list(before.offered_speech_models), new=list(ids))
     return await load_chat_options(conn, env)
 

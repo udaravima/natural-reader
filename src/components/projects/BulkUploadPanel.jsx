@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { choicesFor, summarize } from '../../lib/uploadBatch';
 
 /**
- * A bulk upload on a project's Documents tab (bulk upload spec, phase 2, "What the person does and sees"): the plan
+ * A bulk upload on a project's Documents tab (bulk upload spec, phase 2, "What the person does and sees"): one switch
+ * per file type when the pick has several (docs/superpowers/specs/2026-12-22-upload-file-type-switches-design.md), the plan
  * with one menu per row that has a real choice, then the sending list, then one summary line. `batch` is what
  * useBulkUpload returns; this component only shows it. `helperOn`: a helper model is set up, so the plan offers
  * "Write tags and descriptions" (helper spec §5.3).
@@ -24,6 +25,8 @@ function willDo(row) {
   if (row.action === 'refused') return row.message;
   if (row.action === 'unchanged') return 'Unchanged: not sent';
   switch (row.choice) {
+    case 'copy': return `Same bytes as ${row.moveFrom.name}. Keep both paths.`;
+    case 'move': return `Move from ${row.moveFrom.name} with history`;
     case 'skip':
       if (row.repeat) return `Another file here is named ${row.name}: skipped`;
       if (row.action === 'ambiguous') return `${row.candidates.length} documents here are named ${row.name}: skipped`;
@@ -47,6 +50,7 @@ function willDo(row) {
 /** What the server did with a sent row. */
 function didDo(answer) {
   switch (answer?.result) {
+    case 'moved': return 'Moved with history';
     case 'created': return 'New document';
     case 'version': return `New version (v${answer.document?.version})`;
     case 'restored': return `Restored as v${answer.document?.version}`;
@@ -59,7 +63,7 @@ function didDo(answer) {
 
 function countsLine(s) {
   return [
-    s.new && `${s.new} new`, s.versions && plural(s.versions, 'new version', 'new versions'),
+    s.moves && plural(s.moves, 'move', 'moves'), s.new && `${s.new} new`, s.versions && plural(s.versions, 'new version', 'new versions'),
     s.restored && `${s.restored} restored`, s.unchanged && `${s.unchanged} unchanged`,
     s.leftAlone && `${s.leftAlone} left alone`, s.skipped && `${s.skipped} skipped`,
     s.refused && `${s.refused} can't be sent`,
@@ -68,7 +72,7 @@ function countsLine(s) {
 
 function summaryLine(s) {
   const parts = [
-    s.created && `${s.created} new`, s.versions && plural(s.versions, 'new version', 'new versions'),
+    s.moved && `${s.moved} moved`, s.created && `${s.created} new`, s.versions && plural(s.versions, 'new version', 'new versions'),
     s.restored && `${s.restored} restored`, s.unchanged && `${s.unchanged} unchanged`,
     s.notFiled && `${s.notFiled} not filed`,
   ].filter(Boolean);
@@ -82,7 +86,7 @@ function Line({ theme, mark, name, children, aside }) {
     <li className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
       <span className="flex min-w-0 items-center gap-1 sm:w-48 sm:shrink-0">
         <span aria-hidden="true" className="w-3 shrink-0">{mark}</span>
-        <span className="truncate" title={name}>{name}</span>
+        <span className="wrap-anywhere" title={name}>{name}</span>
       </span>
       <span className={`min-w-0 flex-1 ${theme.textSecondary}`}>{children}</span>
       {aside}
@@ -96,11 +100,11 @@ function SentRows({ theme, rows, retry }) {
     <ul className="flex flex-col gap-1">
       {rows.map((r, i) => {
         if (!SENT_STATES.has(r.status) || r.status === 'waiting') return null;
-        if (r.status === 'done') return <Line key={r.path} theme={theme} mark="✓" name={r.name}>{didDo(r.answer)}</Line>;
-        if (r.status === 'sending') return <Line key={r.path} theme={theme} mark="…" name={r.name}>Sending ({r.percent ?? 0}%)</Line>;
-        if (r.status === 'stopped') return <Line key={r.path} theme={theme} mark="" name={r.name}>Not sent</Line>;
+        if (r.status === 'done') return <Line key={r.path} theme={theme} mark="✓" name={r.path}>{didDo(r.answer)}</Line>;
+        if (r.status === 'sending') return <Line key={r.path} theme={theme} mark="…" name={r.path}>Sending ({r.percent ?? 0}%)</Line>;
+        if (r.status === 'stopped') return <Line key={r.path} theme={theme} mark="" name={r.path}>Not sent</Line>;
         return (
-          <Line key={r.path} theme={theme} mark="!" name={r.name}
+          <Line key={r.path} theme={theme} mark="!" name={r.path}
             aside={<button onClick={() => retry(i)} aria-label={`Try ${r.name} again`} className="self-start underline">Try again</button>}>
             <span className="text-red-500">{r.error}</span>
           </Line>
@@ -111,6 +115,52 @@ function SentRows({ theme, rows, retry }) {
   );
 }
 
+/** Which file types of a mixed pick go up. Nothing has been hashed or named to the server yet. */
+function TypeSwitches({ theme, project, batch }) {
+  const { types } = batch;
+  const going = types.reduce((n, t) => n + (t.on ? t.count : 0), 0);
+  const all = (on) => (
+    <button onClick={() => batch.setAllTypes(on)} className="underline min-h-10 px-1">{on ? 'All on' : 'All off'}</button>
+  );
+  return (
+    <>
+      <span className="font-medium">Upload to &quot;{project.name}&quot;</span>
+      <fieldset className="min-w-0">
+        <legend>Which file types should go up?</legend>
+        <ul className="max-h-[50dvh] overflow-y-auto">
+          {types.map((t) => (
+            <li key={t.id}>
+              <label className="flex min-h-10 cursor-pointer items-center gap-2">
+                <input type="checkbox" checked={t.on} onChange={(e) => batch.setType(t.id, e.target.checked)}
+                  className="h-4 w-4 shrink-0"
+                  aria-label={[t.label, ...t.exts, plural(t.count, 'file', 'files')].join(' ')} />
+                <span className="min-w-0 flex-1 wrap-anywhere">
+                  {t.label} <span className={theme.textMuted}>{t.exts.join(' ')}</span>
+                </span>
+                <span className="shrink-0 tabular-nums">{t.count}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+      <div className="flex items-center gap-1">{all(true)}<span aria-hidden="true">·</span>{all(false)}</div>
+      <LeftOut theme={theme} count={batch.leftOut} />
+      <div className="flex justify-end gap-2">
+        <button onClick={batch.reset} className="underline min-h-10 px-1">Cancel</button>
+        <button onClick={batch.continueTypes} disabled={going === 0}
+          className="min-h-10 px-2 rounded bg-blue-500 text-white disabled:opacity-50">
+          Continue with {plural(going, 'file', 'files')}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function LeftOut({ theme, count }) {
+  if (!count) return null;
+  return <p className={theme.textMuted}>{plural(count, "file isn't", "files aren't")} supported: left out</p>;
+}
+
 export default function BulkUploadPanel({ theme, project, batch, helperOn = false }) {
   const { phase, rows, error } = batch;
   const [details, setDetails] = useState(null); // null: open when something failed
@@ -118,6 +168,7 @@ export default function BulkUploadPanel({ theme, project, batch, helperOn = fals
   const box = `flex flex-col gap-2 rounded border p-2 text-[11px] ${theme.border}`;
 
   if (phase === 'idle') return alert ? <div className={box}>{alert}</div> : null;
+  if (phase === 'types') return <div className={box}>{alert}<TypeSwitches theme={theme} project={project} batch={batch} /></div>;
   if (phase === 'reading') {
     return <div className={box}><span>Reading files · {batch.progress?.done ?? 0} of {batch.progress?.total ?? 0}</span></div>;
   }
@@ -132,8 +183,19 @@ export default function BulkUploadPanel({ theme, project, batch, helperOn = fals
             {plural(rows.length, 'file', 'files')} · {counts.toSend ? `${size(counts.bytesToSend)} to send` : 'nothing to send'}
           </span>
         </div>
+        {batch.offTypes?.length > 0 && (
+          <p className="flex flex-wrap items-center gap-x-2">
+            <span>{plural(batch.offTypes.reduce((n, t) => n + t.count, 0), 'file', 'files')} left out by type: {batch.offTypes.map((t) => t.label).join(', ')}</span>
+            <button onClick={batch.changeTypes} aria-label="Change file types" className="underline min-h-10">Change</button>
+          </p>
+        )}
+        {batch.missing?.length > 0 && <details>
+          <summary className="cursor-pointer py-2">{batch.missing.length} existing paths absent from this selection. Nothing will be deleted.</summary>
+          <ul className="max-h-40 overflow-auto">{batch.missing.map(d => <li key={d.id}>{d.name}</li>)}</ul>
+        </details>}
+        {rows.some(r => r.relativePath) && <p>Review the paths before uploading. Skip private configuration files, credentials and solutions that project members should not see.</p>}
         {!batch.hashed && <p className={theme.textMuted}>Unchanged files can&apos;t be detected before sending on this connection.</p>}
-        <ul className="flex flex-col gap-1">
+        <ul className="max-h-[50dvh] overflow-y-auto flex flex-col gap-1">
           {rows.map((r, i) => {
             const choices = choicesFor(r);
             return (
@@ -150,9 +212,7 @@ export default function BulkUploadPanel({ theme, project, batch, helperOn = fals
             );
           })}
         </ul>
-        {batch.leftOut > 0 && (
-          <p className={theme.textMuted}>{plural(batch.leftOut, "file isn't", "files aren't")} PDF, Markdown or text: left out</p>
-        )}
+        <LeftOut theme={theme} count={batch.leftOut} />
         {rows.some((r) => r.choice === 'separate') && (
           <p className={theme.textMuted}>
             A separate document shares its name with another here, so next time that file will ask which one it belongs to.

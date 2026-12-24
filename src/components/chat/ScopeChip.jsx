@@ -5,6 +5,7 @@ import { Check, ChevronDown, FileText, FileX, Folder, FolderOpen, Library } from
 const IDLE = { status: 'idle', projects: [] };
 
 const labelOf = (scope, openDocName) => {
+    if (scope.kind === 'projects' && scope.projectFiles) return `Filtered projects (${scope.projectIds.length})`;
     if (scope.kind === 'projects') return `Selected projects (${scope.projectIds.length})`;
     if (scope.kind === 'library') return 'All library documents';
     if (scope.kind === 'project') return scope.project?.name ? `Project: ${scope.project.name}` : 'Project unavailable';
@@ -35,7 +36,7 @@ const TITLES = {
  * `loadProjects()` (a promise of [{id, name}]) only when chosen, not on mount.
  */
 export default function ScopeChip({
-    theme, scope, allowLibrary = false, openDocName = null, openDocVersion = null, openDocProjects = [], onChange, loadProjects,
+    theme, scope, allowLibrary = false, openDocName = null, openDocVersion = null, openDocProjects = [], onChange, loadProjects, loadProjectFiles,
 }) {
     const [open, setOpen] = useState(false);
     const [choose, setChoose] = useState(IDLE);   // the "Choose a project…" list: idle | loading | ready | empty | error
@@ -79,7 +80,7 @@ export default function ScopeChip({
                 if (loadSeq.current !== seq) return;
                 const projects = Array.isArray(list) ? list : [];
                 const selected = projects.filter(p => scope.projectIds?.includes(p.id)).map(p => p.id);
-                setChoose({ status: projects.length ? 'ready' : 'empty', projects, multiple, selected });
+                setChoose({ status: projects.length ? 'ready' : 'empty', projects, multiple, selected, filters: Object.fromEntries(Object.entries(scope.projectFiles || {}).filter(([id]) => selected.includes(id))) });
             },
             () => { if (loadSeq.current === seq) setChoose({ status: 'error', projects: [] }); },
         );
@@ -126,7 +127,32 @@ export default function ScopeChip({
     const toggle = (ids) => {
         const current = ids.every(id => choose.selected.includes(id));
         const selected = current ? choose.selected.filter(id => !ids.includes(id)) : [...new Set([...choose.selected, ...ids])];
-        setChoose({ ...choose, selected });
+        const filters = { ...choose.filters };
+        if (current) for (const id of ids) delete filters[id];
+        setChoose({ ...choose, selected, filters });
+    };
+
+    const browse = async (project) => {
+        const seq = ++loadSeq.current;
+        setChoose(previous => ({ ...previous, browsing: project, files: null }));
+        try {
+            const rows = await loadProjectFiles(project.id);
+            if (seq === loadSeq.current) setChoose(previous => ({
+                ...previous, files: rows.filter(d => d.state !== 'attachment'),
+            }));
+        } catch {
+            if (seq === loadSeq.current) setChoose(previous => ({ ...previous, files: false }));
+        }
+    };
+    const filterFiles = (ids) => {
+        const pid = choose.browsing.id;
+        const held = choose.filters[pid] ?? (choose.selected.includes(pid) ? choose.files.map(d => d.id) : []);
+        const next = ids.every(id => held.includes(id)) ? held.filter(id => !ids.includes(id)) : [...new Set([...held, ...ids])];
+        const filters = { ...choose.filters, [pid]: next };
+        if (!next.length) delete filters[pid];
+        const selected = choose.selected.filter(id => id !== pid);
+        if (next.length) selected.push(pid);
+        setChoose({ ...choose, filters, selected });
     };
     const accent = ['projects', 'project', 'document', 'library'].includes(scope.kind) ? 'text-blue-500' : theme.textMuted;
     const Icon = scope.kind === 'library' ? Library : ['project', 'projects'].includes(scope.kind) ? Folder : scope.kind === 'document' ? FileText : FileX;
@@ -181,10 +207,17 @@ export default function ScopeChip({
                                     onSelect={() => toggle(ids)}>Group: {group.name} ({ids.length})</Item>;
                             })}
                             <div role="separator" className={`my-1 border-t ${theme.border}`} />
-                            {choose.projects.map(p => <Item key={p.id} theme={theme} checkbox current={choose.selected.includes(p.id)}
-                                onSelect={() => toggle([p.id])}>{p.name}</Item>)}
+                            {choose.projects.map(p => <div key={p.id}>
+                                <Item theme={theme} checkbox current={choose.selected.includes(p.id)}
+                                    onSelect={() => toggle([p.id])}>{p.name}{choose.filters[p.id] && ` · ${choose.filters[p.id].length} files`}</Item>
+                                {loadProjectFiles && <Item theme={theme} icon={<FolderOpen size={12} />}
+                                    onSelect={() => browse(p)}>Choose folders or files in {p.name}</Item>}
+                                {choose.browsing?.id === p.id && <FileChoices theme={theme} files={choose.files}
+                                    all={choose.selected.includes(p.id)} selected={choose.filters[p.id]} toggle={filterFiles} />}
+                            </div>)}
                             {choose.selected.length > 0 && <Item theme={theme} onSelect={() => pick({
                                 kind: 'projects', projectIds: choose.selected,
+                                ...(Object.keys(choose.filters).length && { projectFiles: choose.filters }),
                             })}>Use selected projects ({choose.selected.length})</Item>}
                         </>)}
                     </div>
@@ -209,7 +242,7 @@ function Item({ theme, radio = false, checkbox = false, current = false, icon = 
             className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11px] outline-none hover:bg-blue-500/10 focus:bg-blue-500/15 focus:ring-1 focus:ring-inset focus:ring-blue-500 ${theme.text} ${current ? 'font-bold' : ''}`}
         >
             {icon && <span aria-hidden="true" className={`shrink-0 ${theme.textMuted}`}>{icon}</span>}
-            <span className="flex-1 min-w-0 truncate">{children}</span>
+            <span className="flex-1 min-w-0 wrap-anywhere">{children}</span>
             {current && <Check size={12} aria-hidden="true" className="shrink-0 text-blue-500" />}
         </button>
     );
@@ -217,4 +250,25 @@ function Item({ theme, radio = false, checkbox = false, current = false, icon = 
 
 function Status({ theme, children }) {
     return <p role="status" className={`px-2.5 py-1.5 text-[11px] italic ${theme.textMuted}`}>{children}</p>;
+}
+
+function FileChoices({ theme, files, selected, all, toggle }) {
+    if (!files) return <Status theme={theme}>{files === false ? 'Files unavailable.' : 'Loading files…'}</Status>;
+    if (!files.length) return <Status theme={theme}>No readable files.</Status>;
+    const folders = new Map();
+    for (const file of files) {
+        const parts = file.name.split('/');
+        for (let i = 1; i < parts.length; i++) {
+            const path = parts.slice(0, i).join('/') + '/';
+            if (!folders.has(path)) folders.set(path, []);
+            folders.get(path).push(file.id);
+        }
+    }
+    const checked = id => selected ? selected.includes(id) : all;
+    return <div className={`ms-2 border-s wrap-anywhere ${theme.border}`}>
+        {[...folders].map(([path, ids]) => <Item key={path} theme={theme} checkbox
+            current={ids.every(checked)} onSelect={() => toggle(ids)}>{path}</Item>)}
+        {files.map(file => <Item key={file.id} theme={theme} checkbox
+            current={checked(file.id)} onSelect={() => toggle([file.id])}>{file.name}</Item>)}
+    </div>;
 }

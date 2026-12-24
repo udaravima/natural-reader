@@ -566,12 +566,42 @@ export default function App() {
   // and the view stays put).
   const openDocDeps = {
     fetchDocFile: (docId, name) => fetchDocFile(apiHost, apiPort, docId, name),
-    processFile,
+    processFile: async file => {
+      const opened = await processFile(file);
+      if (opened && workspace?.kind === 'project') {
+        setOwnedWorkspace(null);
+        setWorkspaceEntryPath(null);
+      }
+      return opened;
+    },
     showToast,
     showReader: () => setViewMode('reader'),
     goToPage,
   };
-  const handleOpenLibraryDoc = (doc) => openServerDoc(openDocDeps, doc.doc_id, doc.file_name);
+  const handleOpenLibraryDoc = async doc => {
+    if (doc.projectId && isMarkdownPath(doc.file_name)) {
+      try {
+        const rows = await projectApi.documents(doc.projectId);
+        const byPath = new Map(rows.map(row => [row.name, row]));
+        if (byPath.get(doc.file_name)?.doc_id !== doc.doc_id) throw new Error('The file changed. Reopen the project.');
+        const ws = {
+          kind: 'project', rootName: doc.file_name.split('/')[0],
+          hasFile: path => byPath.has(path),
+          listFiles: () => [...byPath.keys()],
+          readable: path => byPath.get(path)?.state !== 'attachment' && !/\.pdf$/i.test(path),
+          readBlob: path => projectApi.readFile(byPath.get(path).doc_id),
+        };
+        setOwnedWorkspace(ownedBy(signedInUserId, ws));
+        setWorkspaceEntryPath(doc.file_name);
+        setViewMode('reader');
+        return;
+      } catch (error) {
+        showToast(error.message, 5000);
+        return;
+      }
+    }
+    return openServerDoc(openDocDeps, doc.doc_id, doc.file_name);
+  };
   const handleOpenCitation = (docId, page, docName) => openCitation(openDocDeps, {
     docId, page, docName, openDocId: pdfFileName ? currentDocId : null, numPages,
   });
@@ -709,8 +739,9 @@ export default function App() {
   const handleGoHome = useCallback(() => {
     stopPlayback();
     stopChatPlayback();
+    if (workspace?.kind === 'project') { setOwnedWorkspace(null); setWorkspaceEntryPath(null); }
     closeDocument(); // pdfFileName '' → currentDocId null
-  }, [stopPlayback, stopChatPlayback, closeDocument]);
+  }, [stopPlayback, stopChatPlayback, closeDocument, workspace]);
 
   // ---------- WORKSPACE (folder open) ----------
   // Loads a workspace-relative file into the reader WITHOUT touching the
@@ -725,7 +756,7 @@ export default function App() {
       const name = path.split('/').pop();
       if (isMarkdownPath(path)) loadMarkdownDocument(text, name, { bytes });
       else loadTextDocument(text, name, { bytes });
-      saveWorkspaceState({ rootName: workspace.rootName, handle: workspace.handle || null, lastPath: path });
+      if (workspace.kind !== 'project') saveWorkspaceState({ rootName: workspace.rootName, handle: workspace.handle || null, lastPath: path });
       if (anchor) {
         setTimeout(() => {
           const el = document.getElementById(anchor);
@@ -1181,6 +1212,7 @@ export default function App() {
     scope: chatScope,
     setScope: chatSetScope,
     loadProjects: projectApi.list,
+    loadProjectFiles: projectApi.documents,
     talk: canTalk ? {
       status: speechStatus,
       synthesizeText: synthesizeChat,

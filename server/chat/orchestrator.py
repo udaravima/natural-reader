@@ -144,6 +144,7 @@ class TurnRequest:
     profile_id: str | None = None
     library: bool = False
     project_ids: tuple[str, ...] = ()
+    project_files: dict[str, frozenset[str]] | None = None
     interactive: bool = False
 
 
@@ -869,6 +870,7 @@ async def _setup(req: TurnRequest, *, router: Any, cfg: ChatConfig, options: cha
         user_ctx_text = await _load_user_context(
             session_id=session_id, user_id=req.user_id,
             project_id=req.project_id, profile_id=profile.id if profile else None,
+            chat_is_local=privacy.chat_is_local,
         )
     media = chat_media.Settings()
     profile_id = profile.id if profile else None
@@ -1111,11 +1113,12 @@ def _record_initial_exchanges(state: _State, messages: list[Message], turn_budge
 
 
 async def _load_user_context(*, session_id: str, user_id: str, project_id: str | None,
-                             profile_id: str | None) -> str:
+                             profile_id: str | None, chat_is_local: bool) -> str:
     try:
         async with get_pool().connection() as conn:
             return await user_memory.load_session_user_context(
                 conn, session_id=session_id, user_id=user_id, project_id=project_id, profile_id=profile_id,
+                chat_is_local=chat_is_local,
             )
     except Exception:  # noqa: BLE001 — fail-open with empty context
         logger.warning("User memory lookup failed for session=%s", session_id, exc_info=True)
@@ -1177,7 +1180,7 @@ async def _project_scope(req: TurnRequest) -> ProjectScope:
     answer as if the project were empty."""
     async with get_pool().connection() as conn:
         if req.project_ids:
-            return await load_selected_scope(conn, req.user_id, req.project_ids)
+            return await load_selected_scope(conn, req.user_id, req.project_ids, req.project_files)
         if req.library:
             return await load_library_scope(conn, req.user_id, open_doc_id=req.doc_id)
         return await load_project_scope(conn, req.user_id, req.project_id, open_doc_id=req.doc_id)

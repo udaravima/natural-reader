@@ -271,3 +271,143 @@ async def test_plan_and_upload_agree(db_conn, monkeypatch, store, roomy):
             sent = await c.post(f"/v1/projects/{pid}/uploads", files={"file": ("a.md", data, "text/markdown")})
         assert plan.json()["files"][0]["action"] == case, case
         assert sent.json()["result"] == result, (case, sent.text)
+
+
+async def test_folder_identity_survives_duplicate_bytes_and_reimport(db_conn, setup):
+    as_user, alice, pid, _ = setup
+    a, b = "course/starter/notes.txt", "course/solution/notes.txt"
+    for path in (a, b):
+        r = await _up(as_user, alice, pid, V1, relative_path=path)
+        assert r.status_code == 201, r.text
+        assert r.json()["document"]["name"] == path
+    assert (await _up(as_user, alice, pid, V1, relative_path=a)).json()["result"] == "unchanged"
+    updated = await _up(as_user, alice, pid, V2, relative_path=a)
+    assert updated.json()["document"]["version"] == 2
+    for path in ("/notes.txt", "../notes.txt", "C:/notes.txt", "a//notes.txt", "a/other.txt"):
+        assert (await _up(as_user, alice, pid, V2, relative_path=path)).status_code == 422
+    rows = await _rows(db_conn, "SELECT relative_path,version FROM project_documents "
+                                "WHERE project_id=%s AND is_current", pid)
+    assert set(rows) == {(None, 1), (a, 2), (b, 1)}
+
+
+async def test_project_support_files(setup, db_conn):
+    as_user, alice, pid, _ = setup
+    for name, data in (("demo.py", b"print('example')"), ("sample.bin", b"\x00\x01fixture")):
+        r = await _up(as_user, alice, pid, data, name, relative_path="labs/" + name)
+        assert r.status_code == 201, r.text
+        if name.endswith(".bin"):
+            assert r.json()["state"] == "attachment" and not r.json()["queued"]
+    assert (await _rows(db_conn, "SELECT file_type FROM documents WHERE doc_id=%s", _sha(b"print('example')"))) == [("text",)]
+
+
+# The same bytes under a document's name and a download-only name (2026-12-22): one stored copy has one type, and the
+# document's wins, whoever came first and in whichever project.
+
+async def _kind(conn, data):
+    return (await _rows(conn, "SELECT file_type, state, bytes_path FROM documents WHERE doc_id = %s", _sha(data)))[0]
+
+
+async def test_a_document_upload_turns_a_download_only_copy_into_a_document(db_conn, setup, store):
+    as_user, alice, pid, _ = setup
+    bob = await member(db_conn, "pu-bob", caps=("reader",))
+    theirs = await seed.make_project(db_conn, bob.user_id, "Bob's")
+    first = await _up(as_user, alice, pid, FRESH, "data.bin")
+    assert first.json()["state"] == "attachment"
+    r = await _up(as_user, bob, theirs, FRESH, "notes.md")
+    assert r.status_code == 201, r.text
+    assert (await _kind(db_conn, FRESH))[:2] == ("markdown", "indexed")
+    # one stored file, under the document's extension: nothing left for the cleanup to miss
+    assert sorted(p.name for p in store.glob(f"{_sha(FRESH)}*")) == [f"{_sha(FRESH)}.md"]
+    assert (await _kind(db_conn, FRESH))[2].endswith(".md")
+    # Alice's file keeps its name and its place, and still opens
+    async with as_user(alice) as c:
+        rows = (await c.get(f"/v1/projects/{pid}/documents")).json()
+        mine = next(d for d in rows if d["name"] == "data.bin")
+        got = await c.get(f"/v1/docs/{_sha(FRESH)}/file")
+    assert mine["state"] == "indexed"
+    assert got.status_code == 200 and got.content == FRESH
+
+
+async def test_a_download_only_upload_over_a_document_changes_nothing(db_conn, setup, store, monkeypatch):
+    as_user, alice, pid, _ = setup
+    await _up(as_user, alice, pid, FRESH, "notes.md", relative_path="course/notes.md")
+    before = await _kind(db_conn, FRESH)
+    monkeypatch.setattr("server.routers.project_uploads.queue_helper", lambda *_: pytest.fail("unexpected helper"))
+    r = await _up(as_user, alice, pid, FRESH, "data.bin", relative_path="course/data.bin")
+    assert r.status_code == 201, r.text
+    assert r.json()["state"] == "indexed" and not r.json()["queued"]
+    assert await _kind(db_conn, FRESH) == before
+    assert [p.name for p in store.glob(f"{_sha(FRESH)}*")] == [f"{_sha(FRESH)}.md"]
+
+
+async def test_missing_bytes_come_back_under_the_documents_extension(db_conn, setup, store):
+    as_user, alice, pid, _ = setup
+    await _up(as_user, alice, pid, FRESH, "notes.md", relative_path="course/notes.md")
+    (store / f"{_sha(FRESH)}.md").unlink()
+    r = await _up(as_user, alice, pid, FRESH, "data.bin", relative_path="course/data.bin")
+    assert r.status_code == 201, r.text
+    assert [p.name for p in store.glob(f"{_sha(FRESH)}*")] == [f"{_sha(FRESH)}.md"]
+
+
+async def test_a_new_version_of_the_other_kind_is_accepted(db_conn, setup):
+    as_user, alice, pid, x = setup
+    await _up(as_user, alice, pid, FRESH, "data.bin")
+    async with as_user(alice) as c:
+        r = await c.post(f"/v1/projects/{pid}/documents/{x}/versions",
+                         files={"file": ("notes.txt", FRESH, "text/plain")})
+    # current in this project already, as data.bin: the usual version rule answers, not the file's format
+    assert r.status_code == 409 and r.json()["detail"]["error"] == "current_elsewhere"
+
+
+async def test_the_library_takes_bytes_a_project_holds_as_download_only(db_conn, setup):
+    as_user, alice, pid, _ = setup
+    await _up(as_user, alice, pid, FRESH, "data.bin")
+    async with as_user(alice) as c:
+        r = await c.post("/v1/docs", files={"file": ("notes.md", FRESH, "text/markdown")})
+    assert r.status_code == 202, r.text
+    assert (await _kind(db_conn, FRESH))[0] == "markdown"
+
+
+async def test_a_download_only_file_placed_after_the_row_became_a_document_leaves_no_copy(db_conn, setup, store,
+                                                                                         monkeypatch):
+    """Two uploads of the same bytes at once: the document's upload changes the row between the download-only upload's
+    insert and its file reaching the store. The late file must go: cleanup deletes only the path the row names."""
+    from server.routers import docs as docs_router
+    as_user, alice, pid, _ = setup
+    real = docs_router.doc_storage.place
+
+    def late(staged, doc_id):
+        (store / f"{doc_id}.md").write_bytes(FRESH)  # what the other upload stored
+        path = real(staged, doc_id)
+        assert path.suffix == ".bin"
+        return path
+
+    real_set = docs_router._store_and_hold
+
+    async def then_a_document(*args, **kwargs):
+        out = await real_set(*args, **kwargs)
+        await db_conn.execute("UPDATE documents SET file_type = 'markdown', state = 'stored', bytes_path = %s "
+                              "WHERE doc_id = %s", (str(store / f"{_sha(FRESH)}.md"), _sha(FRESH)))
+        return out
+
+    monkeypatch.setattr(docs_router.doc_storage, "place", late)
+    monkeypatch.setattr(docs_router, "_store_and_hold", then_a_document)
+    r = await _up(as_user, alice, pid, FRESH, "data.bin")
+    assert r.status_code == 201, r.text
+    assert [p.name for p in store.glob(f"{_sha(FRESH)}*")] == [f"{_sha(FRESH)}.md"]
+    assert (await _kind(db_conn, FRESH))[2].endswith(".md")
+
+
+async def test_late_storage_failure_preserves_successful_upload(db_conn, setup, monkeypatch):
+    from server.routers import docs
+
+    async def fail(*args):
+        raise OSError("storage unavailable")
+
+    api, alice, pid, _ = setup
+    await _up(api, alice, pid, FRESH, "notes.md")
+    monkeypatch.setattr(docs, "_place", fail)
+    with pytest.raises(OSError):
+        await docs._after_upload(_sha(FRESH), None, True, None)
+    assert await _rows(db_conn, "SELECT state,error_message FROM documents WHERE doc_id=%s",
+                       _sha(FRESH)) == [("indexed", None)]

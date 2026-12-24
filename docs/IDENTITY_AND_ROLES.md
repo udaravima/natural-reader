@@ -96,8 +96,8 @@ see the next section for how one is derived from the other.
 | Branch | Condition | Action | Security rationale |
 |---|---|---|---|
 | 1. Known identity | `(oidc_iss, oidc_sub)` row exists | Refresh cached email/display_name, and overwrite `users.capabilities` with the token's `realm_access.roles` (intersected with the known vocabulary) | The happy path; `(iss, sub)` is the only fully-trusted key. This is also why capabilities are **self-healing on next login**: fix a role in Keycloak and the app row catches up without an admin-console edit. **It heals *down* too** — a token whose `realm_access.roles` is empty zeroes the mirror. There is no floor here; a user with no assigned realm roles is wiped to zero capabilities on every login (see the founder-lockout note under [Special identities](#special-identities)) |
-| 2. Email claim | No identity match, but a row carries this email **and** `oidc_sub IS NULL` (pre-provisioned) | If `email_verified` → link the identity to that row and apply the token's capabilities the same way; else **409** | An *unverified* email must never claim a pre-provisioned account — anyone who can mint a token with the admin's email string would otherwise win. Also 409 if the email is already linked to a *different* identity (`email already linked to another identity`). **When the row is the seed admin** (its email pinned by `BOOTSTRAP_ADMIN_EMAIL`), the claim gets branch 3's force-grant of `{admin, reader, chat}` and the same best-effort Keycloak role assignment; every other pre-provisioned row mirrors exactly the token's roles. (Up to 2.10 the seed got no floor here, so a founder with no realm roles was left with zero capabilities on the first login.) |
-| 3. Brand-new | Neither | **First-user-admin race**, only while the seed still carries its sentinel email `admin@localhost` (no `BOOTSTRAP_ADMIN_EMAIL`): atomic `UPDATE ... WHERE id = seed AND oidc_sub IS NULL AND email = 'admin@localhost'` — exactly one concurrent first login wins (row lock serializes), inherits the seed admin row, and is force-granted `{admin, reader, chat}` (`BOOTSTRAP_ADMIN_CAPABILITIES`) regardless of what roles that Keycloak user happened to hold — the callback also best-effort-assigns those three realm roles to the winner in Keycloak so the *next* login's sync (row above) doesn't demote them (**only when the `natural-reader-admin` service account is configured** — else that assign is skipped and the *next* login zeroes them via branch 1); everyone else INSERTs as `role='member', status='pending'`, **zero capabilities** | Bootstrap without a provisioning UI: the first person to log in to a fresh install is the admin, and the conditional UPDATE makes it race-safe. **A pinned seed is never claimed here** (up to 2.10 it was: with `BOOTSTRAP_ADMIN_EMAIL` set, whoever signed in first still became admin), so anyone else signing in first lands as a pending member |
+| 2. Email claim | No identity match, but a row carries this email **and** `oidc_sub IS NULL` (pre-provisioned) | If `email_verified` → link the identity to that row and apply the token's capabilities the same way; else **409** | An *unverified* email must never claim a pre-provisioned account — anyone who can mint a token with the admin's email string would otherwise win. Also 409 if the email is already linked to a *different* identity (`email already linked to another identity`). **When the row is the seed admin** (its email pinned by `BOOTSTRAP_ADMIN_EMAIL`), the claim gets branch 3's force-grant of `{admin, reader, chat}`; every other pre-provisioned row mirrors exactly the token's roles. (Up to 2.10 the seed got no floor here, so a founder with no realm roles was left with zero capabilities on the first login.) |
+| 3. Brand-new | Neither | **First-user-admin race**, only while the seed still carries its sentinel email `admin@localhost` (no `BOOTSTRAP_ADMIN_EMAIL`): atomic `UPDATE ... WHERE id = seed AND oidc_sub IS NULL AND email = 'admin@localhost'` — exactly one concurrent first login wins (row lock serializes), inherits the seed admin row, and is force-granted `{admin, reader, chat}` (`BOOTSTRAP_ADMIN_CAPABILITIES`) regardless of what roles that Keycloak user happened to hold — on **every** sign-in of the seed admin the callback also best-effort-assigns those three realm roles in Keycloak, so the *next* login's sync (row above) doesn't demote them, and so taking them away from that one account in Keycloak doesn't last (**only when the `natural-reader-admin` service account is configured** — else that assign is skipped and the *next* login zeroes them via branch 1); everyone else INSERTs as `role='member', status='pending'`, **zero capabilities** | Bootstrap without a provisioning UI: the first person to log in to a fresh install is the admin, and the conditional UPDATE makes it race-safe. **A pinned seed is never claimed here** (up to 2.10 it was: with `BOOTSTRAP_ADMIN_EMAIL` set, whoever signed in first still became admin), so anyone else signing in first lands as a pending member |
 
 Why branch 2 only links `oidc_sub IS NULL` rows: pre-provisioned accounts
 (seed admin, or rows an admin pre-created for onboarding) wait *unlinked* for
@@ -174,8 +174,9 @@ Keycloak is the **source of truth**; the app keeps a **mirror**:
   endpoints (`POST /v1/synthesize`, `/v1/batch_synthesize`) need `reader`;
   chat/inference/web-search endpoints need `chat`; speech (`/v1/speech/*`) needs
   `chat`, and the chat's voice (`POST /v1/chat/voice`) needs `chat` plus
-  read-aloud access (403 `missing_capability`, `capability: reader`); `require_admin` is
-  effectively `require_capability("admin")` for `/v1/admin/*`. A 403 carries
+  read-aloud access (403 `missing_capability`, `capability: reader`); `require_admin` guards
+  `/v1/admin/*` and answers a plain 403 `Admin only`. A 403 from
+  `require_capability` carries
   `{"error": "missing_capability", "capability": "<name>"}` so the SPA can
   render a specific message instead of a generic "forbidden".
 - **A personal access token narrows its owner; it never widens them.** A
@@ -201,7 +202,7 @@ nothing. It grants nothing else: no route other than the conversion checks it.
 
 - **Where to give it.** Tick **docling** beside the person under **People** (or when
   enrolling them), or give them the `docling` realm role in Keycloak. A tick under
-  **People** applies at once; a role granted in Keycloak applies at the person's next
+  **People** applies when you press **Confirm permissions**; a role granted in Keycloak applies at the person's next
   login (login sync, above).
 - **A personal access token** carries it through the `documents` scope (conversion is
   document work), not through `read_aloud`, `chat` or `admin`. A full-access token
@@ -240,8 +241,8 @@ sees the no-access screen. The server checks it too: a turn sent with
 `{"error": "missing_capability", "capability": "talk"}`**, before anything is stored.
 
 - **Where to give it.** Tick **talk** beside the person under **People** (or when
-  enrolling them), or give them the `talk` realm role in Keycloak. A tick applies at
-  once; a role granted in Keycloak applies at the person's next login (login sync,
+  enrolling them), or give them the `talk` realm role in Keycloak. A tick applies when you
+  press **Confirm permissions**; a role granted in Keycloak applies at the person's next login (login sync,
   above), not on a reload.
 - **A personal access token** carries it through the `chat` scope, since a spoken turn
   is a chat turn. A token never widens its owner.
@@ -316,7 +317,7 @@ truth for the running session.
 | Works on chat routes (`/v1/chat/*`, `/v1/inference/*`, needs `chat` capability) | yes | only with the `chat` scope (or a full-access token) |
 | Works on `/v1/synthesize*` (needs `reader` capability) | yes | with `read_aloud` or `documents` (or full access): **this is how the browser extension reads pages aloud**; the owner must hold `reader` |
 | Works on the chat's voice (`POST /v1/chat/voice`, needs `chat` and read-aloud) | yes | only with `chat` plus `read_aloud` or `documents` (or full access); the owner must hold `chat` and `reader` |
-| Manages tokens (`/v1/auth/tokens`) | yes | only a full-access (pre-2.3.0) token; scoped tokens get 403 `token_scope` |
+| Manages tokens (`/v1/auth/tokens`) | yes | only a full-access token (one made without scopes: before 2.3.0, or through the API); scoped tokens get 403 `token_scope` |
 
 A DB leak yields no usable credentials (hashes only). Resolution order in
 `get_current_user`: Bearer first, then cookie — a PAT and a session can
@@ -345,9 +346,14 @@ capabilities narrowed by the token's scopes.
   service account so the branch-3 self-heal can run. See the recovery runbook
   below and [DEPLOYMENT.md Trap 4](DEPLOYMENT.md).
 - **Dev bypass** — `AUTH_ENABLED=false` **and** loopback bind → every request
-  is the seed admin, no credential at all (`dev_bypass_allowed`). Never
-  possible on a non-loopback bind; `startup_guard()` refuses to boot that
-  combination.
+  is the seed admin, no credential at all (`dev_bypass_allowed`), as long as it
+  is addressed to a loopback name and carries no proxy header; anything else is
+  403 `sign_in_off_local_only`. Never possible on a non-loopback bind;
+  `startup_guard()` refuses to boot that combination.
+- **Phone-line service users** — each [phone line](PHONE_LINES.md) owns a
+  `users` row with `kind = 'line'`, so its calls have an owner. It never signs
+  in, is hidden from the people lists, and is changed only through its line:
+  editing or deleting it as a person is `409 {"reason": "phone_line"}`.
 
 ### Runbook: bootstrapping (or recovering) the first admin
 
@@ -359,7 +365,7 @@ not in the `users` table. Pick by situation:
 
 | Situation | Do this |
 |---|---|
-| **Fresh install, nothing precious in the DB** | Re-import the corrected export: `podman compose down -v && … up -d`. The export assigns `admin-user` the three realm roles, so the first login lands as full admin. |
+| **Fresh install, nothing precious in the DB** | Re-import the corrected export: `podman compose down -v && … up -d`. **`-v` erases the app's whole database too**: users, chats and document records. The export assigns `admin-user` the three realm roles, so the first login lands as full admin. |
 | **Live realm, must not lose data** | Admin console → realm `natural-reader` → **Users** → your user → **Role mapping** → **Assign role** → filter *realm roles* → `admin`, `reader`, `chat` → Assign. **Log out and back in** (roles enter the token only at issue time). |
 | **Service account is wired (`KC_ADMIN_*` set)** | Once any admin exists, use this app's admin console capability editor — it writes the realm-role assignment through the Admin API *first*, then the mirror, so it's durable. |
 | **Locked out with no admin at all and no console access** | `UPDATE users SET capabilities='{admin,reader,chat}', role='admin' WHERE id='00000000-0000-0000-0000-000000000001';` gets you in **for one session** to fix Keycloak — it is reverted on your next login. Not a fix, a crowbar. |
@@ -385,9 +391,11 @@ What the frontend knows: `GET /v1/auth/me` → `{id, email, role, capabilities}`
 `first_name`, `last_name`, `username`, `avatar_url`, `account_url`),
 held in `useAuth`'s `user` state (`capabilities` defaults to `[]` if the
 backend omits it). The SPA has no router — `viewMode` state *is* the routing —
-and it has four values: `'reader' | 'chat' | 'admin'`, each gated on its
+and it has five values: `'reader' | 'chat' | 'admin'`, each gated on its
 matching capability (`App.jsx`: `canReader`/`canChat`/`canAdmin` derived from
-`auth.user.capabilities`), plus `'library'`, which any active user may open.
+`auth.user.capabilities`), plus `'library'` and `'phone'`, which any active user may
+open (the Phone lines page lists only the lines that person manages; `/v1/auth/me`
+says in `manages_lines` whether to show it).
 
 - **Zero capabilities, `status: active`:** `AuthGate` (`src/components/auth/
   AuthGate.jsx`) renders `NoAccessScreen` instead of the app shell — "your
@@ -405,19 +413,25 @@ matching capability (`App.jsx`: `canReader`/`canChat`/`canAdmin` derived from
   view, not a sidebar block — entry point is an icon in the view switcher,
   rendered only when `canAdmin` (`App.jsx`: `inAdmin` suppresses the reader
   `Sidebar` entirely while this view is active). Its **People** section holds the user list
-  (activate/disable/delete, the capability editor — a per-user checkbox strip
+  (activate/disable/delete, which also disables or deletes the Keycloak user
+  when the service account is configured, on a best-effort basis; the capability editor — a per-user checkbox strip
   for reader/chat/admin/docling/talk — enroll with capabilities, one-time temp
   password display when SMTP isn't configured); the other sections are in
   [USER_GUIDE.md](USER_GUIDE.md#admin-console-admins-only). The self-row hides Disable/Delete and
   disables your own `admin` checkbox — UI-only convenience (the server's real
-  guard is `other_active_admins(target) == 0`, which fires for *any* row,
-  self or not, so this only pre-empts the common case).
+  guard is `other_active_admins(target) == 0`, a 409 `last_active_admin`, which
+  fires for *any* row, self or not, so this only pre-empts the common case).
 - `require_capability`'s 403 shape (`{"error": "missing_capability",
   "capability": "<name>"}`, previous section) is what `apiFetch`'s
   forbidden-handler watches for to **re-probe** `/v1/auth/me` — if an admin
   changes your capabilities while your tab is open and your next request
   needs the one that was removed, that 403 triggers a refresh instead of a
-  stuck error.
+  stuck error. Admin routes answer a plain `Admin only` instead, which doesn't
+  trigger it: someone who loses `admin` keeps seeing the console, and every
+  action in it refused, until they reload.
+- **How long a sign-in lasts.** `SESSION_TTL_HOURS` (168) counts from the sign-in
+  and `SESSION_IDLE_HOURS` (12; 0 for no idle limit) from the browser's last
+  request. Whichever comes first ends the session. Both are in hours.
 
 One caveat still worth carrying forward: **`useAuth` otherwise only refreshes
 `user` on mount** — a capability change made by another admin won't appear in

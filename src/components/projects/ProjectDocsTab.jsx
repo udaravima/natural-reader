@@ -1,3 +1,5 @@
+import FolderTree from './FolderTree';
+import { Folder } from 'lucide-react';
 import ProjectHistory from './ProjectHistory';
 import { SearchableSelect } from '../SearchableList';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -68,16 +70,33 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
   const [activeTag, setActiveTag] = useState(null);
 
   const onLanded = useCallback(() => { load(); onChanged?.(); }, [load, onChanged]);
+  const [folder, setFolder] = useState('');
+  const [newFolder, setNewFolder] = useState(null);
+  const [textMatches, setTextMatches] = useState(null);
+  const search = async () => {
+    const query = filterText.trim();
+    setTextMatches({ query, pending: true });
+    try {
+      const ids = await api.findText(project.id, query);
+      setTextMatches(previous => previous?.query === query ? { query, ids: new Set(ids) } : previous);
+    } catch {
+      setTextMatches(previous => previous?.query === query ? { query, error: true } : previous);
+    }
+  };
+  const [flat, setFlat] = useState(false);
   const batch = useBulkUpload({ api, projectId: project.id, onLanded });
   const canPick = can.file_docs && batch.phase !== 'reading' && batch.phase !== 'sending';
   const filesInput = useRef(null);
   const folderInput = useRef(null);
   // React passes no boolean for an attribute it doesn't know; the folder picker needs webkitdirectory present.
   useEffect(() => { folderInput.current?.setAttribute('webkitdirectory', ''); }, [can.file_docs]);
+  const pickIntoFolder = items => batch.pick(items.map(item => ({
+    ...item, path: (flat ? '' : folder) + item.path,
+  })), docs || [], can.remove_docs, project.upload_max_files);
   const picked = (e) => {
     const items = filesFromInput(e.target.files); // copied before the input is cleared, so the same pick works twice
     e.target.value = '';
-    if (items.length) batch.pick(items);
+    if (items.length) pickIntoFolder(items);
   };
   const [dragging, setDragging] = useState(false);
   const carriesFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
@@ -87,7 +106,7 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
     onDrop: (e) => {
       e.preventDefault();
       setDragging(false);
-      filesFromDataTransfer(e.dataTransfer).then((items) => { if (items.length) batch.pick(items); });
+      filesFromDataTransfer(e.dataTransfer).then((items) => { if (items.length) pickIntoFolder(items); });
     },
   } : {};
 
@@ -150,8 +169,17 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
   }
   const unfiled = mine.filter((d) => !(d.projects || []).some((p) => p.id === project.id));
   const needle = filterText.trim().toLowerCase();
-  const shown = (docs || []).filter((d) => (!activeTag || (d.tags || []).includes(activeTag))
-    && (!needle || [d.name, d.description || '', ...(d.tags || [])].some((x) => x.toLowerCase().includes(needle))));
+  const allFiles = docs || [];
+  const directory = flat || needle || activeTag ? null : folder;
+  const folders = new Map();
+  for (const d of allFiles) {
+    if (directory === null || !d.name.startsWith(directory)) continue;
+    const next = d.name.slice(directory.length).split('/');
+    if (next.length > 1) folders.set(next[0], (folders.get(next[0]) || 0) + 1);
+  }
+  const shown = allFiles.filter(d => directory === null || (d.name.startsWith(directory)
+    && !d.name.slice(directory.length).includes('/'))).filter((d) => (!activeTag || (d.tags || []).includes(activeTag))
+    && (!needle || textMatches?.ids?.has(d.id) || [d.name, d.description || '', ...(d.tags || [])].some((x) => x.toLowerCase().includes(needle))));
   const untagged = (docs || []).filter((d) => d.state === 'indexed' && !d.generated && !d.describing).length;
   const docsWord = (n) => (n === 1 ? '1 document' : `${n} documents`);
   const writeTags = () => run(() => api.describeMissing(project.id), (out) => `Writing tags for ${docsWord(out.queued)}.`);
@@ -180,15 +208,28 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
                 className={`min-w-0 max-w-full px-3 py-2 text-sm rounded-lg border ${theme.border} ${theme.bg}`}
               />
             )}
+            <button className={pickButton} disabled={!canPick} onClick={() => setNewFolder('')}>New folder</button>
             <button onClick={() => filesInput.current?.click()} disabled={!canPick} className={pickButton}>Upload files</button>
             <button onClick={() => folderInput.current?.click()} disabled={!canPick} className={pickButton}>Upload folder</button>
-            <input ref={filesInput} type="file" multiple accept=".pdf,.md,.markdown,.txt" hidden
+            <input ref={filesInput} type="file" multiple hidden
               aria-label="Files to upload" onChange={picked} />
             <input ref={folderInput} type="file" multiple hidden aria-label="Folder to upload" onChange={picked} />
           </div>
-          <span className={`text-xs ${theme.textMuted}`}>You can also drop files or a folder here.</span>
+          {newFolder !== null && <form className="flex flex-wrap gap-2 text-sm" onSubmit={e => {
+            e.preventDefault();
+            setFolder((flat ? '' : folder) + newFolder.trim() + '/');
+            setFlat(false); setFilterText(''); setNewFolder(null);
+          }}>
+            <input aria-label="Folder name" placeholder="Folder name" value={newFolder} maxLength={255}
+              className={`border rounded p-2 ${theme.bg} ${theme.border}`} onChange={e => setNewFolder(e.target.value)} />
+            <button className="underline" disabled={!newFolder.trim() || /^[.]|[/:\\]|^node_modules$/.test(newFolder.trim())}>Use folder</button>
+            <button type="button" onClick={() => setNewFolder(null)}>Cancel</button>
+            <p className="w-full">The folder appears for everyone after the first file is uploaded.</p>
+          </form>}
+          <span className={`text-xs wrap-anywhere ${theme.textMuted}`}>Upload destination · {flat || !folder ? 'Project root' : folder}</span>
         </div>
       )}
+      {folder && !docs?.length && <button onClick={() => setFolder('')}>Project root</button>}
       {api.history && member && (
         <ProjectHistory key={project.id} {...{ theme, api, project, busy, run, onOpenDoc }} />
       )}
@@ -206,9 +247,14 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <input type="search" value={filterText} onChange={(e) => setFilterText(e.target.value)}
+            <input type="search" value={filterText} maxLength={200} onChange={e => { setFilterText(e.target.value); setTextMatches(null); }}
               placeholder="Filter by name, tag or description" aria-label="Filter documents"
               className={`min-w-0 flex-1 px-2 py-1 text-xs rounded border ${theme.border} ${theme.bg}`} />
+            {api.findText && needle && <button disabled={textMatches?.pending} onClick={search} className="underline text-xs min-h-10">
+              {textMatches?.pending ? 'Searching…' : 'Include indexed text'}
+            </button>}
+            {textMatches?.error && <span role="alert">Text search unavailable.</span>}
+            {textMatches?.ids && needle && <span role="status" className="text-xs">{textMatches.ids.size} content matches</span>}
             {activeTag && (
               <button onClick={() => setActiveTag(null)} aria-label={`Stop showing only ${activeTag}`}
                 className="px-1.5 py-0.5 text-xs rounded bg-blue-500 text-white">{activeTag} ×</button>
@@ -217,7 +263,28 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
               <button onClick={writeTags} disabled={busy} className={pickButton}>Write tags for {docsWord(untagged)}</button>
             )}
           </div>
-          {shown.length === 0 && <p className={`text-xs ${theme.textMuted}`}>No documents match.</p>}
+          {(folder || allFiles.some(d => d.name.includes('/'))) && <nav aria-label="Project folders" className="grid gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="underline min-h-10" onClick={() => { setFlat(false); setFolder(''); setFilterText(''); setActiveTag(null); }}>Project root</button>
+              {!flat && folder.split('/').filter(Boolean).map((part, i, parts) =>
+                <button key={i} className="min-h-10 wrap-anywhere" onClick={() => {
+                  setFilterText(''); setActiveTag(null); setFolder(parts.slice(0, i+1).join('/') + '/');
+                }}>› {part}</button>)}
+              <button className="ms-auto underline min-h-10" aria-pressed={flat} onClick={() => setFlat(!flat)}>{flat ? 'Browse folders' : 'List all files'}</button>
+            </div>
+            <FolderTree docs={allFiles} current={folder} select={path => {
+              setFolder(path); setFlat(false); setFilterText(''); setActiveTag(null);
+            }} />
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {[...folders].sort(([a],[b]) => a.localeCompare(b, undefined, { numeric: true })).map(([part, count]) =>
+                <button key={part} onClick={() => setFolder(folder + part + '/')}
+                  className={`flex min-w-0 items-center gap-2 rounded-lg border p-3 text-left ${theme.border} ${theme.bgSecondary}`}>
+                  <Folder size={18} className="shrink-0 text-blue-500" aria-hidden="true" />
+                  <span className="truncate" title={part}>{part}</span><span className="ms-auto">{count}</span>
+                </button>)}
+            </div>
+          </nav>}
+          {shown.length === 0 && !folders.size && <p className={`text-xs ${theme.textMuted}`}>No documents match.</p>}
           {shown.map((d) => (
             <ProjectDocRow key={d.id} theme={theme} api={api} project={project} doc={d}
               documents={docs} sameNames={sameNames} mine={mine} busy={busy} run={run} onOpenDoc={onOpenDoc}

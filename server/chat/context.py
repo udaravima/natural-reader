@@ -265,6 +265,35 @@ class _Item:
     tool_tier: str = "none"    # "hot" (verbatim bounded result) | "cold" (~20-token digest) | "none"
 
 
+def _without_old_notes(call: Any) -> Any:
+    """A saved `remember_about_user` call without the text of notes it replaced or pushed out: `replaces` quotes the
+    old note word for word, and results stored before the per-note marks (migration 046) listed old notes too.
+    A result that was cut short can't be read back, so it says only that the note was saved."""
+    if not isinstance(call, dict) or call.get("name") != "remember_about_user":
+        return call
+    out = dict(call, arguments={k: v for k, v in (call.get("arguments") or {}).items() if k != "replaces"})
+    try:
+        result = json.loads(call.get("hot_result") or "{}")
+    except ValueError:
+        result = None
+    if not isinstance(result, dict):
+        out["hot_result"] = '{"saved": true}'
+    elif "replaced" in result or "archived" in result:
+        out["hot_result"] = json.dumps({k: v for k, v in result.items() if k not in ("replaced", "archived")},
+                                       ensure_ascii=False)
+    return out
+
+
+def _calls_for(m: StoredMessage, model: str) -> StoredMessage:
+    """The reply as `model` may read it. A note another model updated may be one learned on the person's own server
+    in another chat, so its old text stays with the model that wrote the reply (the rule _is_held uses). That model
+    gets its own calls back unchanged: its prefix cache holds them. No model recorded means another one."""
+    if not m.tool_exchanges or (m.model and m.model == model):
+        return m
+    return replace(m, tool_exchanges=[
+        dict(r, calls=[_without_old_notes(c) for c in r.get("calls") or ()]) for r in m.tool_exchanges])
+
+
 def _exchange_chars(exchanges: list[dict[str, Any]], tier: str) -> int:
     if tier == "none" or not exchanges:
         return 0
@@ -338,6 +367,7 @@ def _fit_history(history: list[StoredMessage], fixed_chars: int, fixed_attachmen
     items: list[_Item] = []
     held_ids = held_replies(history, model)
     for m in history:
+        m = _calls_for(m, model)
         held = [a for a in m.attachments if _is_held(m, a, model)]
         reply_held = m.id in held_ids
         has_tools = bool(tools_supported and not reply_held and m.role == "assistant" and m.tool_exchanges)

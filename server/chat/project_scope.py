@@ -118,6 +118,12 @@ async def load_library_scope(conn, user_id: str, *, open_doc_id: str | None) -> 
 
 
 async def _build_scope(conn, project_id, scope_name, listed, content, open_doc_id) -> ProjectScope:
+    # Multiple paths may point at identical bytes. Search the content once.
+    distinct = {}
+    for item in listed:
+        if content[item["doc_id"]][1] != "attachment":
+            distinct.setdefault(item["doc_id"], item)
+    listed = list(distinct.values())
     names = unique_names([display_name(d["name"]) for d in listed])
     embedder = await embedding_state.current(conn)   # once for the scope, not per document
     docs = []
@@ -131,11 +137,13 @@ async def _build_scope(conn, project_id, scope_name, listed, content, open_doc_i
     return ProjectScope(project_id, scope_name, tuple(docs))
 
 
-async def load_selected_scope(conn, user_id: str, project_ids: tuple[str, ...]) -> ProjectScope:
+async def load_selected_scope(conn, user_id: str, project_ids: tuple[str, ...],
+                              project_files: dict[str, frozenset[str]] | None = None) -> ProjectScope:
     """Check every membership and read current files in the same snapshot, including empty projects."""
     cur = await conn.execute(
-        "SELECT m.project_id, d.doc_id, d.state, d.page_count, d.embedding_profile, d.embedding_model, v.file_name "
-        "FROM project_members m LEFT JOIN project_documents v ON v.project_id=m.project_id "  # CURRENT
+        "SELECT m.project_id, d.doc_id, d.state, d.page_count, d.embedding_profile, d.embedding_model, "
+        "COALESCE(v.relative_path,v.file_name), v.project_doc_id, p.name "
+        "FROM project_members m JOIN projects p ON p.id=m.project_id LEFT JOIN project_documents v ON v.project_id=m.project_id "  # CURRENT
         "AND v.is_current AND v.verified LEFT JOIN documents d ON d.doc_id=v.doc_id "
         "WHERE m.user_id=%s AND m.project_id=ANY(%s::uuid[]) ORDER BY lower(v.file_name), m.project_id, v.project_doc_id",
         (user_id, list(project_ids)))
@@ -144,7 +152,11 @@ async def load_selected_scope(conn, user_id: str, project_ids: tuple[str, ...]) 
         raise LookupError("project not visible")
     content = {}
     listed = []
-    for _, doc_id, state, count, profile, model, name in rows:
+    for pid, doc_id, state, count, profile, model, name, document_id, project_name in rows:
+        if project_files and str(pid) in project_files and str(document_id) not in project_files[str(pid)]:
+            continue
+        if name and "/" in name and len(project_ids) > 1:
+            name = f"{project_name}/{name}"
         if doc_id and doc_id not in content:
             content[doc_id] = (doc_id, state, count, profile, model)
             listed.append({"doc_id": doc_id, "name": name})

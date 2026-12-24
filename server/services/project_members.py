@@ -13,7 +13,7 @@ import uuid
 
 from ..auth.authz import insufficient_role, project_role, require_project_role, role_at_least
 from ..http_errors import refusal
-from . import people, project_events
+from . import admin_activity, people, project_events
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +108,9 @@ async def put_member(conn, principal, project_id, user_id: str, role: str, *,
             await project_events.record(conn, project_id, principal.user_id,
                                         "member.role_changed", subject_user_id=user_id,
                                         details={"from": current, "to": role})
+        if principal.role == "admin":
+            await admin_activity.record(conn, principal.user_id, "Project access", {"role": [current, role]},
+                                        subject=user_id, project=project_id)
     return (await list_members(conn, project_id, show_email=show_email, user_id=user_id))[0]
 
 
@@ -132,6 +135,9 @@ async def remove_member(conn, principal, project_id, user_id: str) -> None:
         raise _last_owner(project_id, target)
     await conn.execute("DELETE FROM project_members WHERE project_id = %s AND user_id = %s",
                        (project_id, target))
+    if principal.role == "admin":
+        await admin_activity.record(conn, principal.user_id, "Project access", {"role": [current, None]},
+                                    subject=target, project=project_id)
     await project_events.record(conn, project_id, principal.user_id,
                                 "member.left" if leaving else "member.removed",
                                 subject_user_id=None if leaving else target,

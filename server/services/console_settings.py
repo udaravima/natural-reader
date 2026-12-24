@@ -24,6 +24,7 @@ from typing import Any, Callable, Mapping
 from psycopg.types.json import Jsonb
 
 from ..audit import audit
+from . import admin_activity
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +167,7 @@ async def save(conn, section: Section, changes: Mapping[str, Any], *, updated_by
     for name, new in {**sets, **dict.fromkeys(resets)}.items():
         if (name in stored and stored[name] == new) or (name not in stored and new is None):
             continue   # the row already said this: nothing changed, nothing to audit
+        await admin_activity.setting(conn, updated_by, section.key, name, before[name].value, new)
         audit(f"settings.{section.key}.{name}", by=updated_by, old=before[name].value, new=new)
     return await load(conn, section, env)
 

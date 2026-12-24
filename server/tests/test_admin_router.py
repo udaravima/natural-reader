@@ -943,3 +943,32 @@ async def test_delete_refuses_a_line_user(db_conn):
     assert r.status_code == 409 and r.json()["detail"]["reason"] == "phone_line"
     cur = await db_conn.execute("SELECT count(*) FROM users WHERE id = %s", (line_id,))
     assert (await cur.fetchone())[0] == 1
+
+
+async def test_activity_history_and_member_privacy(db_conn):
+    actor = await resolve_or_provision_user(db_conn, iss="i", sub="a", email="admin@example.com")
+    target = await resolve_or_provision_user(db_conn, iss="i", sub="b", email="reader@example.com")
+    uid = target["id"]
+    path = f"/v1/admin/users/{uid}"
+    activity = "/v1/admin/activity"
+    p = deps.Principal(user_id=actor["id"], email=actor["email"], role="admin")
+    async with _client(_app(db_conn, p)) as client:
+        assert (await client.patch(path, json={"status": "active"})).status_code == 200
+        assert (await client.patch(path, json={"project_limit": 3})).status_code == 200
+        details = (await client.get(path + "/details")).json()
+        assert details["entries"] == details["exclusive"] == 0
+        assert details["memberships"] == []
+        latest = details["activity"][0]
+        assert latest["actor"] == actor["email"]
+        assert latest["changes"] == {"project_limit": [None, 3]}
+        older = (await client.get(activity, params={"before": latest["id"]})).json()
+        assert older[0]["changes"] == {"status": ["pending", "active"]}
+        assert (await client.delete(path)).status_code == 204
+        events = (await client.get(activity)).json()
+        assert events[0]["action"] == "Account deleted"
+        assert events[0]["subject"] == uid
+        assert target["email"] not in str(events)
+    member = deps.Principal(user_id=actor["id"], email=actor["email"], role="member")
+    async with _client(_app(db_conn, member)) as client:
+        assert (await client.get(activity)).status_code == 403
+        assert (await client.get(path + "/details")).status_code == 403

@@ -1,3 +1,4 @@
+import ProjectPreview from './ProjectPreview';
 import { SearchableSelect } from '../SearchableList';
 import { useRef, useState } from 'react';
 import { BookOpen, ChevronDown, ChevronRight, MoreHorizontal, X } from 'lucide-react';
@@ -44,7 +45,9 @@ export default function ProjectDocRow({ theme, api, project, doc, documents, sam
   const fileInput = useRef(null);
   // A document with no job that isn't indexed: nothing will index it by itself (an upload interrupted before the
   // queue existed, or a failure). Queuing it again changes no content.
-  const canRetry = can.file_docs && !doc.queued && doc.state !== 'indexed';
+  const [preview, setPreview] = useState(false);
+  const attachment = doc.state === 'attachment';
+  const canRetry = !attachment && can.file_docs && !doc.queued && doc.state !== 'indexed';
   const retry = () => run(() => api.reindex(doc.doc_id), `${doc.name} is queued for indexing.`);
   const target = others.find((o) => o.id === mergeInto);
 
@@ -82,8 +85,14 @@ export default function ProjectDocRow({ theme, api, project, doc, documents, sam
               Retry index
             </button>
           )}
-          {onOpenDoc && (
-            <button onClick={() => onOpenDoc({ doc_id: doc.doc_id, file_name: doc.name })} aria-label={`Open ${label}`}
+          {api.readFile && (attachment ? /\.(png|jpe?g|webp)$/i.test(doc.name) : !/\.(pdf|md|markdown|txt)$/i.test(doc.name)) &&
+            <button className="underline text-xs min-h-10" aria-expanded={preview} onClick={() => setPreview(!preview)}>
+              {preview ? 'Close preview' : 'Preview'}
+            </button>}
+          {attachment && <button className="underline text-xs min-h-10" disabled={busy}
+            onClick={() => run(() => api.downloadFile(doc.doc_id, doc.name), 'Downloaded file.')}>Download</button>}
+          {!attachment && onOpenDoc && (
+            <button onClick={() => onOpenDoc({ doc_id: doc.doc_id, file_name: doc.name, ...(doc.name.includes('/') && { projectId: project.id }) })} aria-label={`Open ${label}`}
               className="flex items-center gap-1 px-2 py-0.5 text-xs rounded bg-blue-500 text-white hover:bg-blue-600">
               <BookOpen size={10} /> Open
             </button>
@@ -118,6 +127,7 @@ export default function ProjectDocRow({ theme, api, project, doc, documents, sam
         </span>
       </div>
 
+      {preview && <ProjectPreview key={doc.doc_id} api={api} doc={doc} />}
       <DocTags theme={theme} doc={doc} canEdit={can.file_docs} helperOn={helperOn} busy={busy} activeTag={activeTag}
         onTag={onTag}
         onSave={(body) => run(() => api.setDescribed(project.id, doc.id, body), `Saved the tags of ${doc.name}.`)}
@@ -128,8 +138,9 @@ export default function ProjectDocRow({ theme, api, project, doc, documents, sam
           e.preventDefault();
           after(await run(() => api.renameDocument(project.id, doc.id, newName.trim(), doc.version), 'Document renamed.'));
         }}>
+          <span className="w-full text-xs">Move or rename using a project path, for example modules/lesson.md</span>
           <input aria-label="New file name" className={`flex-1 min-w-0 rounded border p-2 ${theme.bg}`}
-            maxLength={255} required value={newName} onChange={(e) => setNewName(e.target.value)} />
+            maxLength={1024} required value={newName} onChange={(e) => setNewName(e.target.value)} />
           <button disabled={busy || !newName.trim()} className="underline py-2">Save name</button>
           <button type="button" onClick={close}>Cancel</button>
         </form>
@@ -138,7 +149,7 @@ export default function ProjectDocRow({ theme, api, project, doc, documents, sam
       {panel === 'upload' && (
         <div className="flex flex-col gap-1 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <input ref={fileInput} type="file" accept=".pdf,.txt,.md,.markdown" aria-label={`Choose a file for the new version of ${label}`}
+            <input ref={fileInput} type="file"  aria-label={`Choose a file for the new version of ${label}`}
               onChange={(e) => { setFile(e.target.files?.[0] || null); setFromLibrary(''); }} className="max-w-full text-xs" />
             {libraryChoices.length > 0 && (
               <SearchableSelect theme={theme} value={fromLibrary} aria-label="New version from my library"

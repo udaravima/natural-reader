@@ -38,8 +38,8 @@ To move to newer versions: upgrade the venv (`pip install -U -r requirements.txt
 run the tests, then regenerate the file from that venv and commit it with the
 change. `pip freeze` lists more than the image needs (Docling's packages, tools);
 keep only the lines for packages already in `constraints.txt`, plus any new
-dependency. A bare-metal install (`./startup.sh init`, Windows) uses
-`requirements.txt` alone, so it stays inside the ranges but isn't pinned.
+dependency. A bare-metal install (`./startup.sh init`, Windows) installs
+`requirements.txt` and `requirements-docling.txt` without the constraints, so it stays inside the ranges but isn't pinned.
 
 Not pinned yet: the Docling extra's own packages (`requirements-docling.txt`),
 the Kokoro model download (no checksum), and the SearXNG image (`:latest`).
@@ -111,15 +111,16 @@ files written there belong to the user who ran it. Running compose by hand? Set
 `NR_DATA_DIR`, `NR_LOG_DIR` and (optionally) `NR_PROFILE_FILE` and
 `NR_SPEECH_MODELS_FILE` to those host paths (absolute), and add
 `-f compose.profile.yml` for the profile and `-f compose.speech.yml` for the
-speech list; otherwise the defaults
+speech list. A Google key works the same way: `NR_GOOGLE_CREDENTIALS` and
+`-f compose.google.yml`. Otherwise the defaults
 `./data/pdfs` and `./logs` are used. On podman also add `-f compose.podman.yml`:
 without its keep-id mapping the container can't write those folders, and
 without its `in_pod: false` podman refuses to create the backend.
 `LOG_AUDIT_FILE` is ignored in the container: `audit.log` is written under
 `LOG_DIR`.
 
-Only `.env` reaches the backend container, plus `HOST`, `PORT` and `WORKERS`,
-which also pass through from the shell. A key exported only in your shell
+Only `.env` reaches the backend container, plus `HOST`, `PORT`, `WORKERS` and
+`AUTH_ENABLED`, which also pass through from the shell. A key exported only in your shell
 profile (as the bare-metal backend would have seen it) must move into `.env`.
 
 Documents keep working across the switch, in both directions: the database
@@ -249,7 +250,7 @@ users live in Postgres, not the container. After changing `.env`:
 
 ```bash
 env -u XDG_DATA_HOME podman rm -f natural-reader-keycloak
-env -u XDG_DATA_HOME .venv/bin/podman-compose up -d keycloak
+env -u XDG_DATA_HOME podman-compose up -d keycloak
 ```
 
 ### Trap 2 — the live realm ≠ the export ("Invalid parameter: redirect_uri")
@@ -362,8 +363,10 @@ Two independent causes, both about the cookie being set but not stored/sent:
 **Symptom:** login fully succeeds — Keycloak redirects back, the session cookie
 sticks, `/v1/auth/me` returns your user — but the app shows *"Your account is
 active but has no access yet. Ask an administrator to grant Reader or Chat
-access."* On a freshly-imported realm this hits the **admin too**, and then
-nobody can grant anything because the would-be admin is the one locked out.
+access."* A founder whose Keycloak user has no realm roles hits this too, from
+the **second** login on, and then nobody can grant anything because the
+would-be admin is the one locked out. (The first login that claims the admin
+account is always given all three permissions.)
 
 **Cause (the counterintuitive part):** capabilities are Keycloak **realm roles**
 (`reader`/`chat`/`admin`) mirrored into `users.capabilities`, and **Keycloak is
@@ -385,9 +388,10 @@ to disarm all three at once:
   entry in [`../deploy/keycloak/realm-export.json`](../deploy/keycloak/realm-export.json)
   now carries `"realmRoles": ["admin","reader","chat"]` — but only a **fresh
   import** applies it (same `--import-realm` trap as Trap 2).
-- **The app self-heals via the Keycloak Admin API** — on founder bootstrap it
-  best-effort-assigns those three realm roles back into Keycloak so the next
-  login's sync doesn't demote the founder — **but only when `KC_ADMIN_CLIENT_ID`
+- **The app self-heals via the Keycloak Admin API** — at every sign-in of the
+  founder's account it best-effort-assigns those three realm roles in Keycloak,
+  so the next login's sync doesn't demote them. It also means that removing
+  those roles from that one account in Keycloak doesn't last. This happens **only when `KC_ADMIN_CLIENT_ID`
   / `KC_ADMIN_CLIENT_SECRET` are set** (row 6 above). Unset → it silently no-ops.
 
 **Fix — any one durably unlocks; do the first two for a working system:**
@@ -406,9 +410,11 @@ to disarm all three at once:
   KC_ADMIN_CLIENT_SECRET=<the natural-reader-admin client secret>
   ```
 
-- **Fresh install shortcut:** because the corrected export assigns the founder the
-  roles, a clean re-import (`podman compose down -v && … up -d`) makes the very
-  first login land as full admin with no console step.
+- **Only on an install with no data you want to keep:** a clean re-import
+  (`podman compose down -v && … up -d`) applies the corrected export. **`-v`
+  erases the whole database: every user, chat and document record, not just the
+  Keycloak realm.** The export gives the roles to the seeded `admin-user`, not
+  to an account you made yourself.
 
 A DB-only `UPDATE users SET capabilities='{admin,reader,chat}'` lets you in this
 instant but is **reverted on the next login** (login sync is authoritative) —
@@ -423,7 +429,9 @@ Too Large`.
 go through `POST /v1/docs` and are often much larger.
 
 **Fix:** the `chat.example.com.sample` sets `client_max_body_size 100m;` inside
-the `/v1/` block. Raise it if you expect bigger files.
+the `/v1/` block. Raise it if you expect bigger files, and raise the app's own
+limits with it: `PDF_UPLOAD_MAX_MB` (50) and `TEXT_UPLOAD_MAX_MB` (10) answer 413
+too.
 
 ### Trap 6 (minor) — stale `ERR_QUIC_PROTOCOL_ERROR` in Chrome
 
@@ -708,7 +716,7 @@ server ceiling permits it before switching clients. An existing administrator
 setting continues to work. Check available memory first. Larger windows
 reserve more memory, and changing a loaded size can cause a reload.
 
-**Admin → Defaults → Thinking** applies to typed chats. Talk requests
+**Admin → Defaults for users → Thinking** applies to typed chats. Talk requests
 thinking off. Chat leaves keep-alive and reply length to the provider.
 Phone line keep-alive and internal task output limits remain separate.
 
@@ -730,7 +738,7 @@ It applies from the next message, on every worker.
 [USER_GUIDE.md](USER_GUIDE.md#models-the-reader-context-sizes-and-which-models-people-get)
 has the screen.
 
-**Upgrading to this release changes three defaults** (no migration):
+**Upgrading to this release changes two defaults** (no migration):
 - The reader moves to the chat model on a deployment that sets none of
   `READER_MODEL`, `SUMMARIZE_MODEL` or `WEB_SEARCH_SUMMARY_MODEL`. It used to be
   `llama3.2:3b`. With a cloud chat model, reader calls count against its quota;
@@ -905,10 +913,10 @@ reply (each cut to 2,000 characters) and charged to the chat's owner.
   about 3 s after a reply.
 
 **Assistant profile drafts.** In **Admin → Chat → Assistant**, an admin can
-have the helper write a first draft of the profile from a description of at
-most 2,000 characters. One call per press, charged to that admin; nothing is
-saved until they press Save. With a cloud helper, the description is sent to
-that provider. On the same CPU a draft took about 5 s.
+have the helper, or a chat model they pick, write a first draft of the profile
+from notes of at most 6,000 characters. One call per press, charged to that
+admin; nothing is saved until they press Save. With a cloud model, the notes
+are sent to that provider. On the same CPU a draft took about 5 s.
 
 **The profile library.** **Admin → Chat → Assistant** holds house rules
 (one text for every chat) and named profiles; people pick a profile per chat.
@@ -1119,7 +1127,7 @@ stream.
 | `auto` | The assistant searches the web itself and reads the pages it picks. |
 | `off` | No web tool at all, and `POST /v1/tools/web_search` answers 403 "Web search is off on this server." without searching. |
 
-The deployment default uses the first available setting from **Admin → Chat options → Web search**, `CHAT_WEB_SEARCH`, then `ask`. The
+The deployment default uses the first available setting from **Admin → Chat → Chat options → Web search**, `CHAT_WEB_SEARCH`, then `ask`. The
 database is read once per message, so a change applies from the next message on
 every worker. **Use the server setting** in the same section deletes the
 admin's choice, so `CHAT_WEB_SEARCH` (or `ask`) applies again, and the section
@@ -1159,6 +1167,131 @@ its result.
   (`{id, name}` or `null`); `name` is `null` when the caller can no longer see
   the project.
 
+### Learning memory
+
+Adaptive profiles can keep short notes about each person
+([what people see and control](USER_GUIDE.md#what-the-assistant-remembers-about-you)).
+Nothing is learned or sent to a model until an admin ticks **Learn and adapt
+to each person** on a profile other than The Librarian, which can't be
+adaptive. Notes people type in Settings are stored either way. Each person's own
+**Learn from my conversations** switch is on by default (migration 037).
+
+Six settings bound the notes. Each limit applies **per card**: one global card
+per person, plus one per project and one per profile. A chat receives at most
+two cards: the global card and the project card, or the profile card when the
+chat has no single project. Chats over several projects, groups or the whole
+Library count as having no single project. A value that isn't a whole number, or is outside its range,
+logs a warning and the default applies. It is not clamped to the nearest end.
+
+| Variable | Default | Range | Meaning and unit |
+|---|---|---|---|
+| `USER_MEMORY_MAX_NOTES` | `8` | 1–40 | Active notes per card. |
+| `USER_MEMORY_NOTE_MAX_CHARS` | `150` | 40–500 | Characters per note. A longer note is cut at a word boundary and ends with "…". |
+| `USER_MEMORY_SCOPE_MAX_CHARS` | `1200` | 200–16000 | Characters in one card's bullet list as sent to the model, about 300 tokens at the default. Characters, not tokens. |
+| `USER_MEMORY_ARCHIVED_MAX_NOTES` | `24` | 0–100 | Inactive notes kept per card. They are never sent to a model. `0` keeps none: a note pushed out of a full card is discarded. |
+| `USER_MEMORY_SESSION_TTL_S` | `1800` | 0–86400 | Seconds a chat must sit idle before it reloads the notes. `0` reloads them on every message. |
+| `USER_MEMORY_CONSOLIDATE_TURNS` | `4` | 1–50 | Completed user turns between background reviews of a conversation. Messages under 40 characters are skipped. |
+
+**Which limit wins.** A card drops its oldest unpinned notes to Inactive until
+both the note count and the character total fit. A review that can't see the
+local notes (a cloud chat's review) is the exception: it keeps them and adds
+them after its own notes, so its own notes are dropped first, and on a full
+card whose active notes are all local, every note it writes goes straight to
+Inactive. At the maximums, 40 notes of
+500 characters would be 20,000 characters, so `USER_MEMORY_SCOPE_MAX_CHARS`
+cuts first. The prompt cost per chat is two cards: at the defaults at most
+2,400 characters (about 600 tokens), at the maximums 32,000.
+
+**Lowering a limit.** Startup doesn't trim existing cards. A card is trimmed
+the next time it changes, and until then it is sent at its old length. If a
+person pinned more than the new limit allows, their oldest pinned notes move
+to Inactive too and lose the pin.
+
+**Why the idle reload exists.** A chat stores a snapshot of the notes so the
+start of its prompt stays identical from message to message, which keeps a
+provider's prompt cache useful. A person's edits in Settings clear every
+snapshot they own, so edits apply from the next message. A lower
+`USER_MEMORY_SESSION_TTL_S` brings the assistant's own notes in sooner at the
+cost of more cache misses.
+
+**Which model reads the notes.** The background review and **Compact** use the
+[helper model](#embeddings-provider-model-and-re-embedding). A card that
+overflows during a chat is also compacted in the background, and a local chat
+may use its own model for that. With no helper, the **Compact** button is unavailable, and chats on a cloud model get no background
+review (the model's own `remember_about_user` calls still save notes).
+
+Each note learned in a chat on a model that runs on your own server is marked
+local (`user_memories.local_notes`, matched by note text). A model counts as
+local by the same rule as the Models view's **Local** tag, and when the app
+can't tell, the note is marked local. When `remember_about_user` or the
+background review in such a chat rewords a note that is not local, the result
+stays unmarked only if it differs from that note in case, ordinary sentence punctuation or
+spacing alone. Any other change, even dropping or reordering words, makes it
+local. Symbols count like words: changing `<` to `>`, `$` to `€`, `C++` to
+`C` or one emoji to another makes the note local. Signs and units such as `-` and `%` count too.
+The comparison ignores `!` and `?`, and ignores commas and periods unless
+a digit follows immediately. Local
+notes never reach a cloud model, except through a switched chat's own history
+(below):
+
+- **The prompt.** A turn on a cloud model gets the card without its local
+  notes. A chat's memory snapshot records which kind of turn it was built for,
+  so switching a chat from a local model to a cloud one rebuilds it rather
+  than reusing the local version.
+- **The tool result.** `remember_about_user` never echoes a local note it
+  pushed out or replaced, in any turn; it reports only a count
+  (`hiddenLocalNotes`). The result is replayed to the chat's next turns,
+  whichever model they use. In a cloud turn the tool also never overwrites a
+  local note: it adds the new note instead.
+- **The background review.** The review is local if the chat's current model
+  is local, or if any of the messages it reads (the last eight) was written
+  on a local model or has no model recorded. That includes a chat switched
+  from a local model to a cloud one. A local review uses the helper only if it
+  runs on your own server too, otherwise the chat's current model if that is
+  local; with neither, it is skipped. It reads every note and marks its new
+  notes local. Any other review gets the cards without their local notes and
+  carries those notes through unchanged, so any helper may run it and its
+  notes aren't marked.
+- **Compact.** Local notes and other notes are compacted in separate helper
+  calls, never merged with each other. Local notes need a helper on your own
+  server; the others may use a cloud helper.
+- **One at a time.** Memory helper calls (reviews and **Compact**) run one at a
+  time per server process, whatever the model server could run in parallel. A
+  person can have one **Compact** running; a second gets 409 `compacting`. A
+  waiting request holds no database connection.
+- **Races.** The review and **Compact** write nothing if the card changed
+  while the helper was working. The next run tries again, and Settings asks
+  the person to retry **Compact**.
+
+A person can remove the mark from one note with **Allow in cloud chats** in
+Settings. `user_memories.local_only` is kept and means "this card has at least
+one local note". Phone calls and turns that carry a text file's real values
+never read or write notes. Switching a chat between models still sends its
+earlier messages to the new model, as it always has, and with them the notes
+the assistant saved in that chat, in their new wording. An earlier reply can
+quote a local note, so a local note can still reach a cloud model that way.
+The old wording of a note the assistant changed is left out when a different
+model wrote that reply: the remember tool's `replaces`, and the old notes that
+results saved before migration 046 listed. The model that wrote the reply gets
+its own calls back unchanged, so its prefix cache still matches.
+
+**Migration 045** adds `pinned_notes`, `archived_notes` and `local_only` to
+`user_memories` and raises the stored-length check from 1,200 to 16,000
+characters. Its Down steps are in the file header and are run by hand. They
+fail if any card is longer than 1,200 characters, which can happen only after
+raising `USER_MEMORY_SCOPE_MAX_CHARS`.
+
+**Migration 046** adds `user_memories.local_notes` and
+`chat_sessions.user_context_local`. Cards already flagged `local_only` get
+every note, active and inactive, marked local, because 045 didn't record which
+note came from the local chat. The app reads any card flagged `local_only`
+with no marks the same way, since only a build from before 046 can write one,
+and stores the marks on the card's next write. People can release notes one
+by one with **Allow in cloud chats**. Its Down steps are in the file header
+and are run by hand. A build from before 046 sends every note, local ones
+included, to cloud models: see [Maintenance](MAINTENANCE.md#backup-and-restore)
+before downgrading.
+
 ## Voice input
 
 The microphone button in the chat message box. A person speaks, the server turns
@@ -1166,7 +1299,7 @@ the recording into text, and the text lands in the message box for them to edit
 and send. Nothing is sent for them. **It is off by default**: until an admin turns
 it on, nobody sees the button, nothing is downloaded and no CPU is used.
 
-**Turning it on.** **Admin console → Chat options → Voice input → On**, or
+**Turning it on.** **Admin → Chat → Chat options → Voice input → On**, or
 `CHAT_VOICE_INPUT=on` in `.env` as the starting value. The console's choice wins
 over `.env`, and **Use the server setting** in that section hands control back.
 Switching it on starts the engine loading in the background, without making the
@@ -1180,7 +1313,7 @@ when the first person's button asks.
 
 ### The settings
 
-All six are in [`../.env.example`](../.env.example). The **Deployment** page of the
+All of them are in [`../.env.example`](../.env.example). The **Deployment** page of the
 admin console lists four of them read-only (engine, model, server and key), under
 the labels in the first column; the switch has its own control, and
 `SPEECH_CPU_THREADS` isn't listed. It prints a variable's name only when the value
@@ -1190,7 +1323,7 @@ reads **set** or **not set**.
 | Variable (Deployment label) | Default | What it does, and when it applies |
 |---|---|---|
 | `CHAT_VOICE_INPUT` (none: its switch is **Chat options → Voice input**) | `off` | `on` or `off`, the starting value for the switch. Anything else is ignored with a warning, and off applies. |
-| `SPEECH_ENGINE` (**Voice input engine**) | `local` | `local` runs [faster-whisper](https://github.com/SYSTRAN/faster-whisper) inside the backend, on the CPU: nothing leaves the server. `openai` calls a remote server that speaks `POST {SPEECH_URL}/audio/transcriptions`. `google` uses Google Cloud ([Google Cloud speech](#google-cloud-speech)). Anything else logs a warning and means `local`. Since v2.7.0 it is the starting choice: **Admin → Chat options → Speech recognition** wins over it, with no restart, while the engine it names is configured. |
+| `SPEECH_ENGINE` (**Voice input engine**) | `local` | `local` runs [faster-whisper](https://github.com/SYSTRAN/faster-whisper) inside the backend, on the CPU: nothing leaves the server. `openai` calls a remote server that speaks `POST {SPEECH_URL}/audio/transcriptions`. `google` uses Google Cloud ([Google Cloud speech](#google-cloud-speech)). Anything else logs a warning and means `local`. Since v2.7.0 it is the starting choice: **Admin → Chat → Chat options → Speech recognition** wins over it, with no restart, while the engine it names is configured. |
 | `SPEECH_MODELS_FILE` (none) | none | `local` only: a YAML file on the host, of extra speech models for **Chat options → Speech model**. See [Choosing a model](#choosing-a-model). |
 | `SPEECH_MODEL` (**Voice input model (server setting)**) | `small` for `local`; none for `openai` | The starting model: **Chat options → Speech model** wins over it for `local`. `local`: an id from that list, a size (`tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo`), a Hugging Face repo id of a CTranslate2 model, or a directory on the server (see [Choosing a model](#choosing-a-model)). `openai`: the server's model name (`whisper-1` for OpenAI itself); required, and the Overview says "SPEECH_MODEL is not set" without it. |
 | `SPEECH_URL` (**Voice input server**) | none | `openai` only: the base **including `/v1`**, like `INFERENCE_<NAME>_URL`. Without it the Overview says "SPEECH_URL is not set". |
@@ -1236,7 +1369,7 @@ narration running alongside. One sentence of narration took 2.1 s alone and
 
 ### Choosing a model
 
-**Admin console → Chat options → Voice input → Speech model** lists the models and
+**Admin → Chat → Chat options → Voice input → Speech model** lists the models and
 switches between them with no restart. One model runs for the whole server. The
 change saves at once, and with voice on the new model starts loading: **Overview →
 Voice input** shows **Warning** "Getting ready…" and then **OK** with the model's
@@ -1379,7 +1512,7 @@ things to know about fine-tunes:
 
 ### Offering models to people
 
-One model no longer has to hear everyone. Under **Admin → Chat options → Speech model**,
+One model no longer has to hear everyone. Under **Admin → Chat → Chat options → Speech model**,
 **Offered to people** has a tick for each model made for particular languages (the
 Sinhala and Tamil fine-tunes, the English-only sizes). A ticked model hears its language
 whenever a person says they speak it: the **Speaking** chip beside the microphone and in
@@ -1614,7 +1747,7 @@ JavaScript; a Content-Security-Policy needs `'wasm-unsafe-eval'` in `script-src`
 
 | Change | Why |
 |---|---|
-| **Speech model `base.en`** (**Admin → Chat options → Speech model**) | 0.4 s for a short clip against 1.0 s for `small`, at about 9% word errors against 7%. `small.en` is the choice if accuracy matters more. It applies to the whole deployment, the microphone included, so don't use an English-only model if people dictate in other languages |
+| **Speech model `base.en`** (**Admin → Chat → Chat options → Speech model**) | 0.4 s for a short clip against 1.0 s for `small`, at about 9% word errors against 7%. `small.en` is the choice if accuracy matters more. It applies to the whole deployment, the microphone included, so don't use an English-only model if people dictate in other languages |
 | **A cloud chat model** | A local model on the same CPU added about 1.4 s, because it competes with Kokoro for cores |
 | `TTS_CPU_THREADS` (default 6) | Kokoro was slower on all 24 cores than on 6, and about twice as slow again with 32 threads |
 | `TTS_LANES` (default 1) | Renders at once, each in its own Kokoro session (about 370 MB each). Keep 1 unless the machine has cores to spare: it serves several readers, callers and batches together but makes no single render faster. On 24 cores / 32 threads at 6 threads each: 2 lanes 1.37x the throughput, 3 lanes 1.59x, 4 lanes 1.73x, while one render among 3 busy lanes took 4.4 s instead of 2.5 s. Keep `TTS_LANES × TTS_CPU_THREADS` well under the CPU threads (hyper-threads count); the server warns at start only when it is over, so leave room yourself. On a GPU, each lane is its own session with its own GPU memory, and the start-up line lists each lane's provider |
@@ -1807,7 +1940,7 @@ back to the default follows the variable again when an admin changes it.
 | `SPEECH_WINDOW_GATE` | `off` | Ignore voices much quieter than the person's ([Talk in a busy room](#talk-in-a-busy-room)). `on` or `off`. Each person can switch it for their own device |
 | `SPEECH_WINDOW_GATE_DB` | `9` | With the gate on: decibels below the person's voice at which another stops counting as theirs, to start a turn and to stay in it. 3 to 30. Lower keeps a nearer voice out; higher lets the person's softer words through |
 
-**Limits.** Whisper and Kokoro each run one job at a time per worker, so two people
+**Limits.** Whisper runs one job at a time per worker and Kokoro `TTS_LANES` jobs (1 by default), so two people
 talking at once queue, and read-aloud shares Kokoro with them. A remote speech engine
 gives no scores, so any text counts as speech. On speakers the microphone may hear the
 reply: a clip that began during a reply is dropped when 60% of its words are that
@@ -1848,7 +1981,7 @@ tells each person when Google reads the replies.
      can't tell them apart, though: asked for no language, it hears only the first in its
      list, so English and Tamil come out as Sinhala. The app says so in **Settings → Chat**
      ("Auto hears only Sinhala") and on the Overview, and offers only the recognizer's
-     languages. Set **Admin → Defaults → Speech language** to the one most people speak.
+     languages. Set **Admin → Defaults for users → Speech language** to the one most people speak.
    - **`chirp_3` with the language `auto`** (tested in `us`). It tells English, Sinhala
      and Tamil apart on its own and adds punctuation, about 1 s slower than `long`.
 
@@ -1905,7 +2038,7 @@ tells each person when Google reads the replies.
 | `GOOGLE_TIMEOUT_S` | `30` | Seconds before "Google didn't answer" |
 | `GOOGLE_CLOUD_PROJECT` | (unset) | The project billed for the voice when the credentials don't name one (gcloud's own login, say). A service-account key names its own |
 
-Then **Admin → Chat options**: **Speech recognition** offers every engine, and one that
+Then **Admin → Chat → Chat options**: **Speech recognition** offers every engine, and one that
 isn't configured says what it needs; **Google recognizers**, shown once
 `GOOGLE_APPLICATION_CREDENTIALS` or `GOOGLE_SPEECH_RECOGNIZER` is set, lists every
 recognizer in the key's project, read from Google (each region is its own address, so
@@ -2035,15 +2168,32 @@ start: Keycloak's realm is in the app's database, so one dump holds both.
    from [`../.env.example`](../.env.example)). **Before the first start**, set
    your own `OIDC_CLIENT_SECRET`, `KC_ADMIN_CLIENT_SECRET`,
    `KC_BOOTSTRAP_ADMIN_PASSWORD` and `KC_SEED_USER_PASSWORD` (`openssl rand -hex 32`
-   each): Keycloak reads them once, when it creates the realm.
+   each): Keycloak reads them once, when it creates the realm. Also set
+   - **`BOOTSTRAP_ADMIN_EMAIL`** to your own address. Without it, **the first
+     person to sign in on a fresh database becomes the admin**. With it, only
+     that verified address can.
+   - **`SESSION_SECRET`** (`openssl rand -hex 32`). Without it each process makes
+     its own at start, so sign-ins under way fail across a restart or with
+     `WORKERS` above 1.
+   - **`POSTGRES_PASSWORD`**, because the default is published in this repository.
+     Put the same password in `DATABASE_URL`. Postgres reads it once, when it
+     creates the database.
 6. **Bring up services:** `./startup.sh start` (Postgres, Keycloak, SearXNG and
    the backend container, which stays bound to the loopback nginx proxies to),
    then `./startup.sh enable-autostart` so it survives reboots.
 7. **Fix the live realm** (Trap 2) — add the https redirect URI + web origin.
-8. **Grant the founder their realm roles** (Trap 4) — either re-import the
-   corrected export into a fresh DB, or assign `admin`/`reader`/`chat` to your
-   user in the admin console and re-login. Skip and you log in to "no access yet".
+8. **Grant the founder their realm roles** (Trap 4): assign
+   `admin`/`reader`/`chat` to your user in the Keycloak admin console. Skip it,
+   with `KC_ADMIN_*` unset too, and your second login lands on "no access yet".
 9. **Verify the issuer** is `https://…` (Trap 1 curl), then log in.
+10. **Delete the seeded `admin-user`** in Keycloak once your own account is an
+    admin. It has admin rights and a password that sits in `.env`.
+
+Settings this guide doesn't cover are explained beside each value in
+[`../.env.example`](../.env.example): session length (`SESSION_*`), finding people
+(`USER_DIRECTORY_*`), project limits (`PROJECT_*`), the daily token budget
+(`INFERENCE_DAILY_TOKEN_BUDGET`), Docling limits (`DOCLING_*`), and logs and
+timezone (`LOG_*`, `TZ`).
 
 ## See also
 
@@ -2066,7 +2216,7 @@ The media switches and provider choices apply to eligible text profiles. The def
 
 Generation starts disabled. The server runs the queue using PostgreSQL migration
 `040_chat_media.sql`. For local English narration, select the built-in
-`kokoro` provider (voice `af_heart`) in **Admin → Chat options → Media generation**.
+`kokoro` provider (voice `af_heart`) in **Admin → Chat → Chat options → Media generation**.
 
 For Unsloth Studio, load the desired image model in Studio. Copy the
 `CHAT_MEDIA_PROVIDERS` example from `.env.example` into the server environment.

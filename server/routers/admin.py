@@ -28,6 +28,7 @@ from ..speech import catalogue as speech_catalogue, convert as speech_convert, d
 from ..speech import google_names
 from ..speech.languages import WHISPER_LANGUAGES
 from ..chat import profile_text
+from ..services import admin_activity
 from ..services import (app_identity, assistant_profile, chat_options, console_overview, console_settings, deployment_info, deployment_settings,
                         doc_content, docling_limits, embedding_console, embedding_migration, helper,
                         inference_budget, inference_limits, model_router, model_settings, people, profile_draft, profile_library, profile_sample,
@@ -140,7 +141,7 @@ def _capabilities_after(data: dict, current: set[str]) -> list[str] | None:
 async def patch_user(
     user_id: str,
     body: UserPatchIn,
-    _: deps.Principal = Depends(deps.require_admin),
+    principal: deps.Principal = Depends(deps.require_admin),
     conn=Depends(deps.get_conn, scope="function"),
     kc=Depends(deps.get_kc_admin),
 ):
@@ -148,6 +149,8 @@ async def patch_user(
     # null" (clear back to the deployment default) — required for the budget.
     data = body.model_dump(exclude_unset=True)
 
+    # Serialize admin mutations before reading the target and counting other admins.
+    await conn.execute("SELECT pg_advisory_xact_lock(73102, 43)")
     target = await users.get_user(conn, user_id)  # need oidc_sub for KC calls
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -218,7 +221,34 @@ async def patch_user(
     updated = await users.get_user(conn, user_id)
     if updated is None:
         raise HTTPException(status_code=404, detail="User not found")
+    await admin_activity.account(conn, principal.user_id, target, updated)
     return updated
+
+
+@router.get("/activity")
+async def activity(before: int | None = Query(None, ge=1, le=2**63-1),
+                   _: deps.Principal = Depends(deps.require_admin),
+                   conn=Depends(deps.get_conn, scope="function")):
+    return await admin_activity.recent(conn, before=before)
+
+
+@router.get("/users/{user_id}/details")
+async def account_details(user_id: uuid.UUID, _: deps.Principal = Depends(deps.require_admin),
+                          conn=Depends(deps.get_conn, scope="function")):
+    rows = await conn.execute(
+        "SELECT p.name,m.role, m.role='owner' AND NOT EXISTS (SELECT 1 FROM project_members o "
+        "WHERE o.project_id=p.id AND o.role='owner' AND o.user_id<>m.user_id) "
+        "FROM project_members m JOIN projects p ON p.id=m.project_id WHERE m.user_id=%s ORDER BY p.name",
+        (user_id,))
+    memberships = [dict(name=n, role=r, sole_owner=sole) for n, r, sole in await rows.fetchall()]
+    impact = await conn.execute(
+        "SELECT count(*), count(*) FILTER (WHERE NOT EXISTS "
+        "(SELECT 1 FROM library_entries e WHERE e.doc_id=l.doc_id AND e.user_id<>l.user_id) "
+        "AND NOT EXISTS (SELECT 1 FROM project_documents p WHERE p.doc_id=l.doc_id)) "
+        "FROM library_entries l WHERE l.user_id=%s", (user_id,))
+    entries, exclusive = await impact.fetchone()
+    return {"memberships": memberships, "entries": entries, "exclusive": exclusive,
+            "activity": await admin_activity.recent(conn, subject=user_id, limit=5)}
 
 
 @router.get("/projects")
@@ -255,7 +285,7 @@ async def list_projects(ownerless: bool = False,
 @router.post("/users", status_code=201)
 async def enroll_user(
     body: UserEnrollIn,
-    _: deps.Principal = Depends(deps.require_admin),
+    principal: deps.Principal = Depends(deps.require_admin),
     conn=Depends(deps.get_conn, scope="function"),
     kc=Depends(deps.get_kc_admin),
 ):
@@ -283,6 +313,7 @@ async def enroll_user(
                 username=body.username, first_name=body.first_name, last_name=body.last_name)
         except ValueError:
             raise HTTPException(status_code=409, detail="email already exists")
+        await admin_activity.account(conn, principal.user_id, after=user)
         return {"user": user, "onboarding": "manual"}
 
     try:
@@ -322,6 +353,7 @@ async def enroll_user(
         if isinstance(e, KCRoleMissing):
             raise HTTPException(status_code=409, detail=_role_missing(e))
         raise HTTPException(status_code=502, detail=f"enroll failed: {e}")
+    await admin_activity.account(conn, principal.user_id, after=user)
     out = {"user": user, "onboarding": onboarding}
     if temp:
         out["temp_password"] = temp
@@ -344,6 +376,8 @@ async def delete_user(
         uuid.UUID(user_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="User not found")
+    # Serialize admin mutations before reading the target and counting other admins.
+    await conn.execute("SELECT pg_advisory_xact_lock(73102, 43)")
     target = await users.get_user(conn, user_id)
     if target is None:
         # 404 for never-existed == already-deleted: no enumeration signal.
@@ -369,6 +403,7 @@ async def delete_user(
     # after — a cascade never runs app code.
     doc_ids = await doc_content.docs_referenced_by_user(conn, user_id)
     await users.delete_user(conn, user_id)
+    await admin_activity.account(conn, principal.user_id, before=target)
     if kc is not None and target["oidc_sub"]:
         try:
             await kc.delete_user(target["oidc_sub"])
@@ -386,7 +421,17 @@ async def overview(
 ):
     """The Overview page's health checks: each part of the deployment, one line, never a hang."""
     checks = await console_overview.run_checks(conn, get_router())
-    return {"checks": [c.to_json() for c in checks]}
+    row = await (await conn.execute("""
+        SELECT (SELECT count(*) FROM users WHERE kind='person' AND status='active'),
+               (SELECT count(*) FROM users WHERE kind='person' AND status='pending'),
+               (SELECT count(*) FROM projects), count(*), coalesce(sum(size_bytes),0),
+               count(*) FILTER (WHERE state='failed'),
+               (SELECT coalesce(sum(prompt_tokens+eval_tokens),0) FROM inference_usage
+                WHERE day=(now() AT TIME ZONE 'UTC')::date)
+        FROM documents
+    """)).fetchone()
+    totals = dict(zip(("active", "pending", "projects", "documents", "bytes", "failed", "tokens"), map(int, row)))
+    return {"checks": [c.to_json() for c in checks], "totals": totals}
 
 
 @router.get("/models")

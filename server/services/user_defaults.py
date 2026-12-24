@@ -21,6 +21,7 @@ from typing import Any, Callable
 from psycopg.types.json import Jsonb
 
 from ..speech.languages import WHISPER_LANGUAGES
+from . import admin_activity
 
 logger = logging.getLogger(__name__)
 
@@ -112,10 +113,15 @@ async def save(conn, values: dict[str, Any], *, updated_by: str | None) -> None:
     admin's override, so the built-in applies again."""
     values = validate(values)
     stored = await _stored(conn)
-    merged = {**stored["values"], **values}
+    previous = stored["values"]
+    merged = {**previous, **values}
     builtins = built_in()
     stored["values"] = {k: v for k, v in merged.items() if v != builtins[k]}
     await _write(conn, stored, updated_by)
+    for name, value in values.items():
+        old = previous.get(name, builtins[name])
+        if old != value:
+            await admin_activity.setting(conn, updated_by, "defaults", name, old, value)
     logger.info("user defaults set by %s: %s", updated_by or "-", sorted(values))
 
 
@@ -125,6 +131,9 @@ async def apply_to_everyone(conn, name: str, *, updated_by: str | None) -> int:
     stored = await _stored(conn)
     stored["epochs"][name] = stored["epochs"].get(name, 0) + 1
     await _write(conn, stored, updated_by)
+    if updated_by:
+        epoch = stored["epochs"][name]
+        await admin_activity.record(conn, updated_by, "Default applied to everyone", {name + " revision": [epoch - 1, epoch]})
     logger.info("user default %s applied to everyone by %s (epoch %d)",
                 name, updated_by or "-", stored["epochs"][name])
     return stored["epochs"][name]
