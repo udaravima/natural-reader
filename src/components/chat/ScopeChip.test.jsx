@@ -280,3 +280,23 @@ it('expands overlapping groups into explicit projects that can be adjusted', asy
     fireEvent.click(screen.getByText('Use selected projects (2)'));
     expect(props.onChange).toHaveBeenCalledWith({ kind: 'projects', projectIds: ['2', '3'] });
 });
+
+it('keeps a folder filter when an overlapping group adds another project', async () => {
+    const a = { id: 'a', name: 'Labs' }, b = { id: 'b', name: 'Courses' };
+    const { props } = mount({ allowLibrary: true, loadProjects: async () => [
+        { id: '1', name: 'North', personal_groups: [a, b] },
+        { id: '2', name: 'South', personal_groups: [b] },
+    ], loadProjectFiles: async () => [
+        { id: 'guide', name: 'labs/Guide.md' }, { id: 'old', name: 'archive/Guide.md' },
+    ] });
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByText(/Select projects or groups/));
+    fireEvent.click(await screen.findByText(/Group: Labs/));
+    fireEvent.click(screen.getByText('Choose folders or files in North'));
+    fireEvent.click(await screen.findByText('archive/'));
+    fireEvent.click(screen.getByText(/Group: Courses/));
+    fireEvent.click(screen.getByText('Use selected projects (2)'));
+    expect(props.onChange).toHaveBeenCalledWith({
+        kind: 'projects', projectIds: ['1', '2'], projectFiles: { '1': ['guide'] },
+    });
+});

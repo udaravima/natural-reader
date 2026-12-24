@@ -438,14 +438,18 @@ describe('useChatEngine — chat scope (C2.1 Task 17)', () => {
 
     it('keeps selected projects for follow-ups and clears them on scope change', async () => {
         const { result } = renderHook(() => useChatEngine(baseProps({ userId: 'u1' })));
-        act(() => result.current.setScope({ kind: 'projects', projectIds: ['a', 'b'] }));
-        await sendOk(result);
-        await sendOk(result);
-        expect(lastContext()).toMatchObject({ project_ids: ['a', 'b'], project_id: null, doc_id: null });
-        expect(lastContext()).not.toHaveProperty('library');
+        act(() => result.current.setScope({ kind: 'projects', projectIds: ['a', 'b'], projectFiles: { a: ['guide'] } }));
+        for (const text of ['What does North require?', 'And South?']) {
+            await sendOk(result, text);
+            expect(lastContext()).toMatchObject({
+                project_ids: ['a', 'b'], project_files: { a: ['guide'] }, project_id: null, doc_id: null,
+            });
+            expect(lastContext()).not.toHaveProperty('library');
+        }
         act(() => result.current.setScope({ kind: 'none' }));
         await sendOk(result);
         expect(lastContext()).not.toHaveProperty('project_ids');
+        expect(lastContext()).not.toHaveProperty('project_files');
     });
 
     it('requires an explicit library choice and clears it when leaving that scope', async () => {
