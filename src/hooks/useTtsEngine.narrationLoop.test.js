@@ -74,6 +74,45 @@ describe('the narration loop keeps going', () => {
         expect(h.state.index).toBe(0);
     };
 
+    it('replaces the sleep deadline and resumes the same clip after expiry', async () => {
+        const h = start();
+        await play(h);
+        const [clip] = playing;
+        clip.currentTime = 2;
+        vi.useFakeTimers();
+        act(() => h.result.current.sleepTimer.setMinutes(15));
+        act(() => h.result.current.sleepTimer.setMinutes(30));
+        act(() => vi.advanceTimersByTime(15 * 60000));
+        expect(playing.has(clip)).toBe(true);
+        act(() => vi.advanceTimersByTime(15 * 60000));
+        expect(playing.size).toBe(0);
+        expect(h.result.current.narrationHeld).toBe(true);
+        expect(h.result.current.sleepTimer.endsAt).toBeUndefined();
+        act(() => h.result.current.handlePlayPause());
+        expect(playing.has(clip)).toBe(true);
+        expect(clip.currentTime).toBe(2);
+    });
+
+    it('leaves a manual pause alone when the sleep timer expires', async () => {
+        const h = start();
+        await play(h);
+        vi.useFakeTimers();
+        act(() => h.result.current.sleepTimer.setMinutes(15));
+        act(() => h.result.current.handlePlayPause());
+        window.speechSynthesis.cancel.mockClear();
+        act(() => vi.advanceTimersByTime(15 * 60000));
+        expect(plays).toBe(1);
+        expect(window.speechSynthesis.cancel).not.toHaveBeenCalled();
+        expect(h.result.current.sleepTimer.endsAt).toBeUndefined();
+    });
+
+    it.each(['stopPlayback', 'pauseNarration', 'off'])('clears the timer on %s', action => {
+        const h = start();
+        act(() => h.result.current.sleepTimer.setMinutes(15));
+        act(() => action === 'off' ? h.result.current.sleepTimer.setMinutes(0) : h.result.current[action]());
+        expect(h.result.current.sleepTimer.endsAt).toBeUndefined();
+    });
+
     it('holds a native interruption at the same playhead until the reader resumes', async () => {
         const h = start();
         await play(h);

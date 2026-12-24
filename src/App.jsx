@@ -1473,6 +1473,7 @@ export default function App() {
             textLayerRef={textLayerRef}
             pdfContainerRef={pdfContainerRef}
             playbackSpeed={playbackSpeed}
+            sleepTimer={ttsEngine.sleepTimer}
             onSpeed={speed => { setPlaybackSpeed(speed); clearCache(); }}
             fileInputRef={fileInputRef}
             recentBooks={recentBooks}

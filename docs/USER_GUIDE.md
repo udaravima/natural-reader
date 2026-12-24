@@ -139,6 +139,13 @@ document and page with **pause**, **stop**, and the name, which takes you back
 to the page being read. Pause keeps the control there; Stop removes it.
 Opening a different document pauses the narration.
 
+**Sleep timer.** In Reading preferences, choose 15, 30, 45 or 60 minutes.
+The clock starts immediately and keeps counting while paused. A moon marks
+the preferences button until the timer ends. Open it to check the end time
+or choose **Off**. At the deadline, active narration pauses. Press Read aloud
+to resume. If your browser suspends the tab, the pause can happen late.
+Stop, opening another document or reloading the tab clears the timer.
+
 **Phone media controls.** Start a document with a server voice. On supported
 browsers, look for **Natural Reader** in the system media controls. The app
 leaves the document name out of the media title. Use **Pause** and **Play**

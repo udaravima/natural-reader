@@ -29,7 +29,7 @@ export default function PdfViewer({
     canvasRef,
     textLayerRef,
     pdfContainerRef,
-    playbackSpeed, onSpeed,
+    playbackSpeed, onSpeed, sleepTimer,
     fileInputRef,
     recentBooks,
     openFromLibrary,
@@ -170,7 +170,7 @@ export default function PdfViewer({
                     </div>
 
                     {onSpeed && <ReadingControls theme={theme} reflow={isText || isMarkdown}
-                        style={reading} setStyle={setReading} speed={playbackSpeed} onSpeed={onSpeed}
+                        style={reading} setStyle={setReading} speed={playbackSpeed} onSpeed={onSpeed} sleepTimer={sleepTimer}
                         scale={scale} setScale={setScale} />}
                     <button className={`md:hidden ml-auto px-2 font-semibold rounded-lg ${theme.bgTertiary}`}
                         aria-expanded={toolsOpen} onClick={() => setToolsOpen(open => !open)}>

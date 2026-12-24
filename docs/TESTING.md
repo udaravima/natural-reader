@@ -57,9 +57,15 @@ repeated actions and handing control back when narration ends.
 4. Check the in-app fallback when the platform omits or ignores an action.
 
 An Android 13 Chrome trial with a silent synthetic clip verified background
-Play and Pause with the tab hidden. A dispatched Stop left the sample playing.
+Play and Pause with the tab hidden and with the screen off. A dispatched
+Stop left the sample playing.
 The test used system media commands and a simulated audio-element pause.
-Screen-off behavior and real call interruptions need separate checks.
+Visible lock-screen controls and real call interruptions need separate checks.
+
+The mobile Chromium sleep timer test advances the clock past the deadline
+and simulates a visibility change. On a phone, also run a 15-minute timer
+with a longer synthetic document and the screen off. Record any delay,
+then resume and check the reading position.
 
 ## Chat resource review
 

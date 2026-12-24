@@ -1,16 +1,20 @@
 import { useRef } from 'react';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { Moon, SlidersHorizontal, X } from 'lucide-react';
 
-export default function ReadingControls({ theme, reflow, style, setStyle, speed, onSpeed, scale, setScale }) {
+export default function ReadingControls({ theme, reflow, style, setStyle, speed, onSpeed, sleepTimer, scale, setScale }) {
     const dialog = useRef(null);
+    const endTime = sleepTimer?.endsAt && new Date(sleepTimer.endsAt).toLocaleTimeString([], {
+        hour: 'numeric', minute: '2-digit',
+    });
     const update = patch => setStyle({ ...style, ...patch });
     const field = `p-2 rounded-lg border ${theme.border} ${theme.bgTertiary}`;
     return (
         <>
             <button type="button" title="Reading preferences" aria-haspopup="dialog"
+                aria-label={endTime ? `Reading preferences, sleep timer ends at ${endTime}` : 'Reading preferences'}
                 className={`flex gap-2 items-center justify-center p-2 rounded-lg ${theme.hover}`}
                 onClick={() => dialog.current.showModal()}>
-                <SlidersHorizontal size={17} aria-hidden="true" />
+                {endTime ? <Moon size={17} aria-hidden="true" /> : <SlidersHorizontal size={17} aria-hidden="true" />}
                 <span className="hidden lg:inline text-sm">Reading</span>
             </button>
             <dialog ref={dialog} aria-label="Reading preferences" data-own-keys
@@ -26,6 +30,19 @@ export default function ReadingControls({ theme, reflow, style, setStyle, speed,
                         <input type="range" aria-label="Playback speed" aria-valuetext={`${speed} times`}
                             min="0.5" max="2" step="0.05" value={speed} onChange={e => onSpeed(Number(e.target.value))} />
                     </label>
+                    {sleepTimer && <div className="grid gap-1">
+                        <label className="flex items-center justify-between gap-2">
+                            Sleep timer
+                            <select className={field} value={sleepTimer.minutes || 0}
+                                onChange={e => sleepTimer.setMinutes(Number(e.target.value))}>
+                                <option value={0}>Off</option>
+                                {[15, 30, 45, 60].map(m => <option key={m} value={m}>{m} minutes</option>)}
+                            </select>
+                        </label>
+                        <p role="status" className="text-xs">
+                            {endTime ? `Narration will pause at ${endTime}.` : 'Pause narration after a set time.'}
+                        </p>
+                    </div>}
                     <label className="grid gap-2">
                         <span>{reflow ? 'Text size' : 'Page zoom'} · {Math.round(scale * 100)}%</span>
                         <input type="range" aria-label={reflow ? 'Text size' : 'Page zoom'} aria-valuetext={`${Math.round(scale * 100)} percent`}
