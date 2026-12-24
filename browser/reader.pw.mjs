@@ -52,6 +52,9 @@ async function start(page, signedIn = true, citedPage = 2, admin = false, pdf = 
         if (pdf && path === '/v1/docs/' + source.docId + '/file') {
             return route.fulfill({ contentType: 'application/pdf', body: pdf });
         }
+        if (path.endsWith('/position')) {
+            return route.fulfill({ json: { owner: 'test', page: 1, sentence_index: -1, revision: 0 } });
+        }
         const file = projects.find(doc => path === '/v1/docs/' + doc.doc_id + '/file');
         if (file) return route.fulfill({ contentType: 'text/markdown', body: file.body });
         return route.fulfill({ json: routes[path] ?? [] });
@@ -91,7 +94,11 @@ async function trackPlayback(page) {
 }
 
 test('local file progress survives reopening only in the original browser profile', async ({ page, browser }) => {
+    const requests = [];
     const open = async target => {
+        target.on('request', request => {
+            if (request.url().endsWith('/position')) requests.push(request.method());
+        });
         await target.locator('input[type=file]').first().setInputFiles({
             name: 'local.txt', mimeType: 'text/plain', buffer: Buffer.from('A short sentence. '.repeat(80)),
         });
@@ -109,6 +116,7 @@ test('local file progress survives reopening only in the original browser profil
     try {
         await start(other);
         await expect(await open(other)).toHaveValue('1');
+        expect(requests).toEqual([]);
     } finally {
         await other.close();
     }
@@ -207,6 +215,49 @@ for (const width of [360, 1280]) {
         await audit(page);
     });
 }
+
+test('Library position follows the reader across profiles and rejects a stale tab', async ({ page, browser }) => {
+    let saved = { owner: 'test', page: 1, sentence_index: -1, revision: 0 };
+    const open = async target => {
+        await start(target);
+        await target.route('**/v1/docs/' + projects[1].doc_id + '/position', route => {
+            if (route.request().method() === 'PUT') {
+                const body = route.request().postDataJSON();
+                if (body.revision !== saved.revision) return route.fulfill({ status: 409, json: {} });
+                saved = { ...body, revision: saved.revision + 1 };
+            }
+            return route.fulfill({ json: saved });
+        });
+        await target.getByText('From Library', { exact: true }).click();
+        await target.getByText('Harbor collection', { exact: true }).click();
+        await target.getByText('Harbor', { exact: true }).click();
+        await target.getByText('README.md', { exact: true }).click();
+        return target.getByLabel('Page number', { exact: true });
+    };
+    const flush = target => target.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    const first = await open(page);
+    await expect(first).toHaveValue('1');
+    await page.getByTitle('Next Page', { exact: true }).click();
+    await expect(first).toHaveValue('2');
+    await flush(page);
+    await expect.poll(() => saved.page).toBe(2);
+    const other = await browser.newPage();
+    try {
+        const second = await open(other);
+        await expect(second).toHaveValue('2');
+        await other.getByTitle('Previous Page', { exact: true }).click();
+        await expect(second).toHaveValue('1');
+        await flush(other);
+        await expect.poll(() => saved.revision).toBe(2);
+        await page.getByTitle('Previous Page', { exact: true }).click();
+        await expect(first).toHaveValue('1');
+        await flush(page);
+        await expect(page.getByText(/Reading position changed elsewhere/).first()).toBeVisible();
+        expect(saved.revision).toBe(2);
+    } finally {
+        await other.close();
+    }
+});
 
 async function askAboutLighthouse(page, citedPage = 2, pdf = null) {
     await start(page, true, citedPage, false, pdf);

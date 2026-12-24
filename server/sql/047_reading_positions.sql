@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS reading_positions (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+    page INTEGER NOT NULL CHECK (page > 0),
+    sentence_index INTEGER NOT NULL CHECK (sentence_index >= -1),
+    revision BIGINT NOT NULL CHECK (revision > 0),
+    PRIMARY KEY (user_id, doc_id)
+);

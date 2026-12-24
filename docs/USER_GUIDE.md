@@ -139,10 +139,23 @@ document and page with **pause**, **stop**, and the name, which takes you back
 to the page being read. Pause keeps the control there; Stop removes it.
 Opening a different document pauses the narration.
 
-**Resuming a document.** This browser remembers your page and sentence
-for up to seven days under your account and the file name. Two files with
-the same name can share a position. Opening a Library file on another
-device does not transfer your reading position yet.
+**Resuming across devices.** Open the same file from **From Library** on
+both devices using the same account. The reader saves your page and
+sentence on the server about every five seconds while you move through
+the document. It also tries to save when you hide or close the document.
+Wait a few seconds before switching devices. Reopen the document to pick
+up the latest position. Read aloud starts the saved sentence again.
+
+A chat citation takes you to the cited page. If another device has already
+saved a newer position, the older tab stops syncing and shows a notice.
+Reopen from the Library to resume syncing. A connection failure can leave
+your last few changes unsaved.
+
+**Local files and recent copies.** Picking a file from your device, a local
+folder or the browser's recent files keeps reading progress in that browser.
+These positions last up to seven days and use your account and the file
+name, so identically named local files can share a position. The first
+Library open starts on page one if there is no server position yet.
 
 **Sleep timer.** In Reading preferences, choose 15, 30, 45 or 60 minutes.
 The clock starts immediately and keeps counting while paused. A moon marks
