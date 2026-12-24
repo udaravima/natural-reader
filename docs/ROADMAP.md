@@ -25,8 +25,28 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 
 ## P2 · Make sources easy to follow
 
-- **P2.1 Document intelligence.** Run the existing document and project QA evaluations first. Check exact passage navigation, unsupported questions and access boundaries. Prototype a spoken briefing with linked evidence and pause/resume. Compare retained versions only when both sources are available.
-- **P2.2 Mobile.** Test lock-screen controls, interruptions, sleep timer and synchronized progress on a low-memory phone and a tall display. Document platform limits. Prototype opt-in audio downloads with storage limits, deletion and sign-out tests before expanding offline access.
+### P2.1 Document intelligence · in progress
+
+- [x] Establish document and project QA baselines. Add course fixtures and trace
+  which passages reach the router ([#28](https://github.com/udaravima/natural-reader/pull/28) through [#31](https://github.com/udaravima/natural-reader/pull/31)).
+- [x] Test partial answers, conflicting sources and unsupported guesses
+  ([#32](https://github.com/udaravima/natural-reader/pull/32), [#33](https://github.com/udaravima/natural-reader/pull/33)). These controlled cases do not
+  establish general answer accuracy.
+- [x] Verify overlapping group selection, folder filters, duplicate paths,
+  follow-up citations and membership removal ([#34](https://github.com/udaravima/natural-reader/pull/34)).
+- [x] Verify source labels and exact passage navigation with sample PDF and
+  Markdown files, including ambiguous and missing quotes in the
+  [Chromium tests](../browser/reader.pw.mjs).
+- [x] Prototype a [spoken project briefing](USER_GUIDE.md#asking-a-whole-project)
+  with linked evidence and pause/resume. Chromium exercises playback using
+  synthetic audio and a scripted reply.
+- [x] Verify retained-version comparisons, missing text, removed versions
+  and nonmember access in the [route tests](../server/tests/test_project_documents_routes.py).
+- [ ] Review context size, latency and memory before release preparation.
+
+### P2.2 Mobile
+
+Test lock-screen controls, interruptions, sleep timer and synchronized progress on a low-memory phone and a tall display. Document platform limits. Prototype opt-in audio downloads with storage limits, deletion and sign-out tests before expanding offline access.
 
 ## P3 · Community and sustainability
 

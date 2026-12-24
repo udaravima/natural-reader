@@ -23,13 +23,16 @@ const projects = ['Hill', 'Harbor'].map(name => {
     return { id, name, body, doc_id: createHash('sha256').update(body).digest('hex') };
 });
 
-async function start(page, signedIn = true, citedPage = 2, admin = false) {
+async function start(page, signedIn = true, citedPage = 2, admin = false, pdf = null) {
+    const source = pdf ? { docId: createHash('sha256').update(pdf).digest('hex'), docName: 'Harbor.pdf' }
+        : { docId: projects[1].doc_id, docName: 'README.md' };
     const routes = {
         '/v1/auth/me': { id: 'test', role: admin ? 'admin' : 'member', email: 'reader@example.org', capabilities: admin ? ['reader', 'admin'] : ['reader', 'chat'] },
         '/v1/health': { status: 'ok', database: 'ok', model_loaded: true },
         '/v1/projects': projects.map(({ id, name }) => ({ id, name, member_count: 3, doc_count: 1, my_role: 'reader',
             personal_group: { id, name: name + ' collection', position: 1 } })),
         '/v1/synthesize': { audio_base64: wav() },
+        '/v1/chat/voice': { audio_base64: wav() },
         '/v1/inference/models': { models: [{ id: 'ollama:test', name: 'test', provider: 'ollama', capabilities: {} }] },
     };
     for (const { id, doc_id } of projects) {
@@ -41,8 +44,13 @@ async function start(page, signedIn = true, citedPage = 2, admin = false) {
         if (path.endsWith('/turns')) {
             const events = loadFixture('context');
             events.find(e => e.type === 'text-delta').delta = `Twice every 30 seconds. “The harbor lighthouse flashes twice every 30 seconds.” (page ${citedPage}).`;
-            Object.assign(events[1].items[0], { docId: projects[1].doc_id, docName: 'README.md', pages: [citedPage] });
+            Object.assign(events[1].items[0], source, { pages: [citedPage] });
+            events.splice(-1, 0, { type: 'data-sources', ...source, pages: [citedPage], used: true });
+            events.forEach((event, i) => { event.seq = i + 1; });
             return route.fulfill({ contentType: 'text/event-stream', body: sseText(events) });
+        }
+        if (pdf && path === '/v1/docs/' + source.docId + '/file') {
+            return route.fulfill({ contentType: 'application/pdf', body: pdf });
         }
         const file = projects.find(doc => path === '/v1/docs/' + doc.doc_id + '/file');
         if (file) return route.fulfill({ contentType: 'text/markdown', body: file.body });
@@ -72,7 +80,7 @@ test('sign in again and reach the reader by keyboard', async ({ page }) => {
     await expect(page.locator('#reader-main')).toBeFocused();
 });
 
-test('open a local file, pause mid-sentence and resume the same clip', async ({ page }) => {
+async function trackPlayback(page) {
     await page.addInitScript(() => {
         const play = HTMLMediaElement.prototype.play;
         HTMLMediaElement.prototype.play = function (...args) {
@@ -80,6 +88,10 @@ test('open a local file, pause mid-sentence and resume the same clip', async ({ 
             return play.apply(this, args);
         };
     });
+}
+
+test('open a local file, pause mid-sentence and resume the same clip', async ({ page }) => {
+    await trackPlayback(page);
     await start(page);
     const chooser = page.waitForEvent('filechooser');
     await page.getByText('Choose file', { exact: true }).click();
@@ -116,13 +128,13 @@ for (const width of [360, 1280]) {
         await expect(page.getByText('Harbor', { exact: true })).toHaveCount(0);
         await page.getByText('Hill', { exact: true }).click();
         await page.getByText('README.md', { exact: true }).click();
-        await expect(page.getByText(/observatory beacon flashes/).first()).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Document pages' }).getByText(/observatory beacon flashes/)).toBeVisible();
         await audit(page);
     });
 }
 
-async function askAboutLighthouse(page, citedPage = 2) {
-    await start(page, true, citedPage);
+async function askAboutLighthouse(page, citedPage = 2, pdf = null) {
+    await start(page, true, citedPage, false, pdf);
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
     await page.locator('textarea:visible').fill('Find the lighthouse');
@@ -143,14 +155,14 @@ test('out-of-range citation warns before the fallback page can be mistaken for e
     const citation = await askAboutLighthouse(page, 42);
     await citation.click();
     await expect(page.getByText('Cited page 42 is unavailable. Showing page 2 instead.').first()).toBeVisible();
-    await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Document pages' }).getByText(/harbor lighthouse flashes/)).toBeVisible();
     expect(await page.evaluate(() => CSS.highlights.has('cited-quote'))).toBe(false);
 });
 
 test('chat citation opens the cited passage on page two', async ({ page }) => {
     const citation = await askAboutLighthouse(page);
     await citation.click();
-    await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Document pages' }).getByText(/harbor lighthouse flashes/)).toBeVisible();
 });
 
 test('an exact quote highlights only on the cited page', async ({ page }) => {
@@ -160,8 +172,27 @@ test('an exact quote highlights only on the cited page', async ({ page }) => {
         .toEqual(['The harbor lighthouse flashes twice every 30 seconds.']);
 });
 
+for (const kind of ['Markdown', 'PDF', 'PDF with duplicate text', 'PDF without the quote']) {
+    test('cited page chip opens the correct passage in ' + kind, async ({ page }) => {
+        const quote = 'The harbor lighthouse flashes twice every 30 seconds.';
+        let pdf = null;
+        if (kind.startsWith('PDF')) {
+            const second = kind === 'PDF' ? quote : kind.includes('duplicate') ? quote + '<br>' + quote : 'Other text.';
+            await page.setContent(`<p>First page</p><p style="break-before: page">${second}</p>`);
+            pdf = await page.pdf();
+        }
+        await askAboutLighthouse(page, 2, pdf);
+        const chip = page.getByRole('group', { name: 'Cited' }).getByRole('button', { name: /Source: page 2/ });
+        await chip.click();
+        if (pdf) await expect(page.locator('.textLayer[data-page="2"] span').first()).toBeAttached();
+        const highlights = () => page.evaluate(() => [...(CSS.highlights.get('cited-quote') || [])].map(String));
+        await expect.poll(highlights).toEqual(kind === 'Markdown' || kind === 'PDF' ? [quote] : []);
+    });
+}
+
 test('extension toolbar pauses, resumes and stops playback', async ({ page }) => {
     await page.addInitScript(audio => {
+        window.chrome ??= {}; // Some headless shells omit the extension namespace.
         window.chrome.runtime = {
             async sendMessage({ type }) {
                 if (type === 'read-aloud:session') return { chunks: [['sample']] };
@@ -225,7 +256,8 @@ test('Talk interrupts an audible reply on a second utterance', async ({ page }) 
     })).toEqual([true, true, 'Wait a moment', 'reply']);
 });
 
-test('chat combines a personal group and a project without enabling library search', async ({ page }) => {
+test('project briefing keeps group scope, pauses, resumes and opens its evidence', async ({ page }) => {
+    await trackPlayback(page);
     await start(page);
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
@@ -234,13 +266,33 @@ test('chat combines a personal group and a project without enabling library sear
     await page.getByRole('menuitemcheckbox', { name: /Group: Hill collection/ }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Harbor', exact: true }).click();
     await page.getByText('Use selected projects (2)').click();
-    await page.locator('textarea:visible').fill('Compare the two beacons');
+    const draft = page.getByRole('button', { name: 'Draft a project briefing' });
+    const editor = page.getByRole('textbox', { name: 'Message' });
+    await editor.fill('Existing question');
+    await expect(draft).toHaveCount(0);
+    await editor.clear();
+    await draft.click();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue(/Cite each finding/);
+    await expect(draft).toHaveCount(0);
+    await editor.fill((await editor.inputValue()) + ' Focus on the lighthouse.');
     const sent = page.waitForRequest(request => request.url().endsWith('/turns'));
     await page.getByTitle('Send (Enter)').click();
-    const { context } = (await sent).postDataJSON();
+    const { context, message } = (await sent).postDataJSON();
+    expect(message.content).toContain('Focus on the lighthouse.');
     expect(context.project_ids).toEqual(['hill', 'harbor']);
     expect(context.library).toBeFalsy();
     expect(context.doc_id).toBeNull();
+    await page.getByTitle('Read aloud', { exact: true }).click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    await page.getByTitle('Pause reading').click();
+    await page.waitForFunction(() => window.clip.paused);
+    const paused = await page.evaluate(() => window.clip.currentTime);
+    await page.getByTitle('Resume reading').click();
+    await page.waitForFunction(time => !window.clip.paused && window.clip.currentTime > time, paused);
+    await page.getByTitle('Stop reading').click();
+    await page.getByRole('group', { name: 'Cited' }).getByRole('button').click();
+    await expect.poll(() => page.evaluate(() => CSS.highlights.has('cited-quote'))).toBe(true);
 });
 
 test('many groups stay inside the picker and cancel leaves filings alone', async ({ page }) => {

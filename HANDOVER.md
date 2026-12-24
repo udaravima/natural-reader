@@ -6,6 +6,18 @@
 
 ---
 
+## 2026-12-24 · P2.1 source transparency
+
+Development includes the retrieval and evaluation work through #34.
+The [roadmap](docs/ROADMAP.md) lists evidence and remaining checks.
+The [source labels](docs/USER_GUIDE.md) use saved page evidence and
+tool results. The Chromium suite checks navigation from both inline
+citations and source chips. Keep the page fallback for ambiguous quotes.
+A project chat can draft an editable request for a spoken briefing.
+The browser test covers linked evidence and pause/resume with synthetic
+audio. Retained-version tests cover missing files and text. Review resource
+use on representative workloads before release preparation. The latest published release is v2.24.0.
+
 ## 2026-12-22: unreleased work after v2.23.0
 
 **On `development`:** upload a whole folder with its paths (044), scope a chat to

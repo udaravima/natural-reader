@@ -1330,13 +1330,22 @@ each message, and citations in earlier replies still open their documents, even
 after you change what the chat is about. See [Asking a whole
 project](#asking-a-whole-project) for what a project chat does.
 
-**Sources:** under a reply that used your document, chips such as
-**Sources: p. 3 · p. 8** open the pages the answer came from, even when the
-reply doesn't cite them itself. When nothing in the reply matches a page
-(for example "the document doesn't cover this"), the chips read
-**Searched (not cited)** and list the pages that were looked at. In a project
-chat each document gets its own chip (**Guide.md · p. 3 · p. 6**), and pages
-from the web show as links under **Web sources**.
+**Check the sources under an answer.** Select a page number to open it.
+For a project, the filename beside the page identifies the document.
+Each displayed page appears under one label, in this order of priority.
+
+- **Cited** means the answer links to the page. If the same page has two
+  different quotations, select the inline link beside the one you want.
+- **Read** means the page reader or extraction tool returned evidence from
+  the page without an inline citation.
+- **Matched** means the saved answer matched a source page, for example
+  through shared wording, without a linked citation.
+- **Searched** means a search returned a passage without a recorded read,
+  match or linked citation.
+
+These labels describe the saved evidence. A citation alone cannot confirm
+that the claim is correct. Expand the tool lines to inspect more search
+results. Older chats can lack tool details. Web links remain under **Web sources**.
 
 **Citations:** when a reply used your document, the page numbers it cites
 ("page 4", "(page 4)") are links. Clicking one opens that document in the
@@ -1811,6 +1820,20 @@ previous version, open it from history and choose **This document** in Chat.
 To ask across every document you can open, choose **All library documents**. To
 ask a few projects at once, choose **Select projects or groups…**.
 
+**Listen to a project briefing**
+
+1. Start an empty chat and select a project or a group of projects. Leave
+   the message box empty and remove any pins or attachments.
+2. Select **Draft a project briefing**. This fills the message box with an
+   editable request for a short summary with file and page citations.
+   Add a topic if you want to narrow the briefing, then press **Send**.
+3. Choose **Read aloud** on the answer. Use **Pause**, **Resume** or
+   **Stop** to control playback. Open a cited page to check a finding.
+
+The request asks for up to 120 words and for gaps or disagreements to be
+mentioned. The model may miss details. Check the linked evidence before
+using the summary.
+
 **Start one**
 
 1. Open **Library** and its **Projects** tab, and click a project.
@@ -1843,10 +1866,9 @@ all on a slow model.
 - Each fact from a document is followed by its document and page, such as
   **(Guide.md, page 7)**. Click it and that document opens at that page in the
   reader. A document name that isn't in the project is plain text, not a link.
-- Under the answer, **Sources** has a chip per document with the pages the
-  answer used (**Guide.md · p. 3 · p. 6**); click a page to open it.
-  **Searched (not cited)** lists documents and pages that were looked at but
-  not used.
+- Under the answer, select a page beside a document name to open it.
+  **Cited**, **Read**, **Matched** and **Searched** distinguish the evidence
+  for each displayed page.
 - When the project's documents don't cover part of your question, the
   assistant says so. It may add what it knows in general, introduced as not
   from the documents and never with a page. If it needs current or outside

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import ChatView from './ChatView';
 
 const theme = { bg: '', bgSecondary: '', bgTertiary: '', border: '', borderSecondary: '', text: '', textSecondary: '', textMuted: '', hover: '' };
@@ -115,20 +115,20 @@ describe('ChatView — source chips (v2.4 Task D)', () => {
 
     it('shows the pages an answer used as chips that open them', () => {
         const onOpen = renderReply(reply('It uses ZEPHYR-9, collected by Aldermoor.', sources(true)));
-        expect(screen.getByText('Sources')).toBeInTheDocument();
+        expect(screen.getByText('Matched')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Source: page 8 of Thesis.pdf' }));
         expect(onOpen).toHaveBeenCalledWith(DOC, 8, 'Thesis.pdf');
     });
 
     it('labels pages only searched as not cited', () => {
         renderReply(reply('The document does not seem to cover it.', sources(false)));
-        expect(screen.getByText('Searched (not cited)')).toBeInTheDocument();
+        expect(screen.getByText('Searched')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Source: page 3 of Thesis.pdf' })).toBeInTheDocument();
     });
 
     it('shows no chips without an open handler', () => {
         render(<ChatView {...baseProps({ messages: [q, reply('x', sources(true))] })} />);
-        expect(screen.queryByText('Sources')).toBeNull();
+        expect(screen.queryByText('Matched')).toBeNull();
     });
 });
 
@@ -233,7 +233,7 @@ describe('ChatView — project source chips (C2.1)', () => {
 
     it('project source chips group by document', () => {
         const onOpen = renderReply(reply('Answer.', docs(true)));
-        expect(screen.getByText('Sources')).toBeInTheDocument();
+        expect(screen.getByText('Matched')).toBeInTheDocument();
         expect(screen.getByText('README.md').parentElement.textContent).toBe('README.md · p. 1 · p. 3');
         expect(screen.getByText('Notes.txt').parentElement.textContent).toBe('Notes.txt · p. 2');
         fireEvent.click(screen.getByRole('button', { name: 'Source: page 3 of README.md' }));
@@ -246,18 +246,18 @@ describe('ChatView — project source chips (C2.1)', () => {
         renderReply(reply('Answer.', { docContext: { notes: [{ kind: 'sources', documents: [
             { docId: DOC, docName: 'README.md', pages: [1], used: true },
             { docId: B, docName: 'Notes.txt', pages: [2], used: false }] }] } }));
-        expect(screen.getByText('Sources')).toBeInTheDocument();
-        expect(screen.getByText('Searched (not cited)')).toBeInTheDocument();
+        expect(screen.getByText('Matched')).toBeInTheDocument();
+        expect(screen.getByText('Searched')).toBeInTheDocument();
     });
 
     it('skips a document with no pages, and shows nothing when none has any', () => {
         renderReply(reply('Answer.', { docContext: { notes: [{ kind: 'sources', documents: [{ docId: DOC, docName: 'README.md', pages: [], used: true }] }] } }));
-        expect(screen.queryByText('Sources')).toBeNull();
+        expect(screen.queryByText('Matched')).toBeNull();
     });
 
     it('shows no document chips without an open handler', () => {
         render(<ChatView {...baseProps({ messages: [q, reply('x', docs(true))] })} />);
-        expect(screen.queryByText('Sources')).toBeNull();
+        expect(screen.queryByText('Matched')).toBeNull();
     });
 });
 
@@ -432,4 +432,56 @@ it('keeps a web lookup visible during an independent step and settles only its o
     rerender(current({ error: 'Timeout' }));
     expect(screen.getByRole('button', { name: /Web search.*Failed/ })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /Time check.*Done/ })).toBeInTheDocument();
+});
+
+describe('source evidence by page', () => {
+    const B = 'b'.repeat(64);
+    const name = 'North/labs/Guide.md';
+    const notes = [
+        { kind: 'scope', documents: [{ docId: DOC, name }, { docId: B, name: 'South/labs/Guide.md' }] },
+        { kind: 'sources', documents: [
+            { docId: DOC, docName: name, pages: [1, 2], used: true },
+            { docId: B, docName: 'South/labs/Guide.md', pages: [1, 3], used: false },
+        ] },
+    ];
+    const row = label => within(screen.getByRole('group', { name: label }));
+
+    it('distinguishes same-numbered pages and carries the quotation through either navigation path', () => {
+        const quote = 'Submit the timing diagram.';
+        const onOpen = renderReply(reply(`“${quote}” (${name}, page 1)`, {
+            docContext: { notes },
+            toolCalls: [{ name: 'read_document_pages', result_summary: { ok: true, document: { docId: B }, pages: [1] } }],
+        }));
+        fireEvent.click(row('Cited').getByText('p. 1'));
+        fireEvent.click(screen.getByRole('button', { name: `Open ${name} at page 1` }));
+        expect(onOpen.mock.calls).toEqual([[DOC, 1, name, quote], [DOC, 1, name, quote]]);
+        expect(row('Matched').getByText('p. 2')).toBeInTheDocument();
+        fireEvent.click(row('Read').getByText('p. 1'));
+        expect(onOpen).toHaveBeenLastCalledWith(B, 1, 'South/labs/Guide.md');
+        expect(row('Searched').getByText('p. 3')).toBeInTheDocument();
+    });
+
+    it('ignores code, ambiguous filenames, failed reads and pages outside the saved evidence', () => {
+        renderReply(reply(`\`(${name}, page 1)\` (Guide.md, page 1) (${name}, page 99)`, {
+            docContext: { notes },
+            toolCalls: [
+                { name: 'read_document_pages', result_summary: { ok: false, docId: DOC, pages: [1] } },
+                { name: 'extract_from_documents', result_summary: { ok: true, documents: [{ docId: B, pages: [3] }] } },
+            ],
+        }));
+        expect(screen.queryByRole('group', { name: 'Cited' })).toBeNull();
+        expect(row('Read').getByText('p. 3')).toBeInTheDocument();
+        expect(row('Matched').getByText('p. 1')).toBeInTheDocument();
+        expect(screen.queryByText('p. 99')).toBeNull();
+    });
+
+    it('does not choose between two different quotes on the same page', () => {
+        const onOpen = renderReply(reply('"First distinct passage" (page 1) and "Second distinct passage" (page 1)', {
+            docContext: { notes: [{ kind: 'sources', docId: DOC, docName: name, pages: [1, 2], used: true }] },
+            toolCalls: [{ name: 'read_document_pages', result_summary: { ok: true, docId: DOC, pages: [1, 2] } }],
+        }));
+        fireEvent.click(row('Cited').getByText('p. 1'));
+        expect(onOpen).toHaveBeenCalledWith(DOC, 1, name);
+        expect(row('Read').getByText('p. 2')).toBeInTheDocument();
+    });
 });
