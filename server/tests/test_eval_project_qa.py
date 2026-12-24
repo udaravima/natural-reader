@@ -1035,7 +1035,9 @@ def test_named_source_report_distinguishes_missing_searched_and_wrongly_cited():
 
 
 def test_course_answers_need_the_correct_path_and_both_links():
-    starter, prerequisite, follow, missing = pq.cases_for("course")
+    cases = {case.name: case for case in pq.cases_for("course")}
+    starter, prerequisite = cases["starter"], cases["prerequisite"]
+    follow, missing = cases["follow-up"], cases["missing-weight"]
     names = list(pq.COURSE)
 
     def passed(case, answer):
@@ -1050,6 +1052,16 @@ def test_course_answers_need_the_correct_path_and_both_links():
     assert passed(prerequisite, claim + " (Handbook.md, page 1)")
     assert follow.setup and passed(follow, "Submit a packet trace (Handbook.md, page 1)")
     assert not passed(follow, "Submit a packet trace (Handbook.md, page 2)")
+    revised = cases["revised-brief"]
+    assert passed(revised, "Heron (labs/current/Brief.md, page 1)")
+    assert not passed(revised, "Heron (labs/archive/Brief.md, page 1)")
+    assert not passed(revised, "Heron (Brief.md, page 1)")
+    assert not passed(revised, "Falcon or Heron (labs/current/Brief.md, page 1)")
+    deadline = cases["missing-deadline"]
+    gap = "The documents do not specify the submission date for Lab 5."
+    assert passed(deadline, gap)
+    assert not passed(deadline, gap + " Probably April 12.")
+    assert not passed(deadline, gap + " (labs/current/Brief.md, page 1)")
     refusal = "The course documents do not specify the grading weight."
     assert passed(missing, refusal)
     assert passed(missing, "Lab 3 is listed. " + refusal)

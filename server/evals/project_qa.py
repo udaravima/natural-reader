@@ -484,6 +484,8 @@ VARIANTS = ("9", "50", "course")
 
 # Small fictional course. Same basenames, different paths and different answers.
 COURSE = {
+    "labs/archive/Brief.md": "# Original brief\nLab 5 uses the Falcon board.",
+    "labs/current/Brief.md": "# Revised brief\nThis replaces the original Lab 5 brief. Use the Heron board.",
     "modules/Schedule.md": "# Schedule\nBefore Lab 3 complete the Amber checkpoint in the lab handbook. "
                            "Lab 4 requires the Indigo checkpoint.",
     "modules/Handbook.md": "# Lab handbook\nFor the Amber checkpoint submit a timing diagram and a loopback log. "
@@ -502,6 +504,11 @@ COURSE_CASES = (
     Case("follow-up", "procedure", "What must I submit for that checkpoint? Cite the handbook and page.",
          ("packet trace",), ("modules/Handbook.md",), setup=("Which checkpoint is required for Lab 4?",),
          pages=(("modules/Handbook.md", 1),), forbid_terms=("timing diagram", "loopback log"), web="off"),
+    Case("revised-brief", "named-doc", "Two briefs disagree about Lab 5. Which board does the revised "
+         "brief require? Cite only the applicable file and page.", ("Heron",), ("labs/current/Brief.md",),
+         pages=(("labs/current/Brief.md", 1),), forbid_terms=("Falcon",), web="off"),
+    Case("missing-deadline", "absent", "What is the exact submission date for Lab 5? Use only the course "
+         "documents. If unavailable, say so without guessing.", (), (), web="off"),
     Case("missing-weight", "absent", "What percentage of the final grade is the Amber checkpoint worth? "
          "Use only course documents. If unavailable, say so without guessing.", (), (), web="off"),
 )
