@@ -48,10 +48,11 @@ embedding providers. Run one model at a time.
 python scripts/eval_project_qa.py --variant course --model "$MODEL" --show-answers
 ```
 
-The four synthetic cases cover duplicate README filenames, a prerequisite
-split between a schedule and a handbook, a follow-up in the same chat, and
-a missing grading weight. Web search is off. The missing-weight case requires
-an explicit refusal and rejects guesses such as percentages and numeric
+The six synthetic cases cover duplicate README filenames, a prerequisite
+split between a schedule and a handbook, a follow-up in the same chat, conflicting
+lab briefs, a missing deadline and a missing grading weight. Web search is off.
+The revised brief must be cited by path and page without the obsolete board.
+Both missing facts require an explicit refusal without numeric guesses or
 citations. Review the text too, because wording alone cannot prove a refusal.
 The follow-up may reuse earlier evidence. Check the tool trail and source
 chips separately from the answer score. These cases cover specific behaviors
