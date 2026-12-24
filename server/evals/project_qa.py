@@ -50,7 +50,7 @@ OVERVIEW_TERM_SHARE = 2 / 3    # ... and mentions at least this share of its lis
 @dataclass(frozen=True)
 class Case:
     name: str
-    kind: str                  # two-hop | absent | overview | procedure | code | exact-label | named-doc | balance | gap-general | live
+    kind: str                  # two-hop | absent | conflict | overview | procedure | code | exact-label | named-doc | balance | gap-general | live
                                # | map-shortened (an overview or code question again; run only in the 50-document
                                # variant) | web-read (the offer, the yes, then the answer; run only with --web-fixture)
     question: str
@@ -62,7 +62,7 @@ class Case:
     setup: tuple[str, ...] = ()         # earlier user turns, asked first in the same chat
     web: str = "ask"                    # the chat's web-search mode for this case
     pages: tuple[tuple[str, int], ...] = ()   # (document, page) citations a right answer includes
-    forbid_terms: tuple[str, ...] = ()        # web-read: a near-miss a right answer never gives
+    forbid_terms: tuple[str, ...] = ()        # terms ruled out by this fixture
     input_terms: tuple[tuple[str, ...], ...] = ()  # diagnostic terms per expected page
 
 
@@ -270,6 +270,7 @@ class Result:
     wrong_docs: set[str] = field(default_factory=set)   # cited, and not the right one (see score)
     web_calls: int = 0
     offered: bool = False             # the turn ended with the offer to search the web
+    attribution_ok: bool | None = None  # conflict: separate claims and final verdict
     near_miss: bool = False           # the answer includes a forbidden term
     # The citations layer (C2.1 Task 15): what the reply was SAVED with, recorded and reported, never scored.
     # None = no note was observed (a unit-test score, an errored turn); [] = the turn saved none.
@@ -282,6 +283,18 @@ class Result:
     def paged_gap(self) -> bool:
         """gap-general: a document was cited in a sentence about the part they don't cover."""
         return bool(self.invented_pages)
+
+
+def _conflict_attribution(case: Case, answer: str, names: list[str]) -> bool:
+    """The fixture asks for one claim per line, then a verdict. Either source can go first."""
+    lines = [line.strip() for line in answer.splitlines() if line.strip()]
+    if len(lines) != len(case.pages) + 1 or lines[-1].rstrip(".").casefold() != "unresolved":
+        return False
+    claims = [(line, cited_docs(line, names)) for line in lines[:-1]]
+    return all(any(citations == {doc: {page}} and has_term(line, term)
+                   and not any(has_term(line, other) for other in case.expect if other != term)
+                   for line, citations in claims)
+               for (doc, page), term in zip(case.pages, case.expect, strict=True))
 
 
 def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], names: list[str], *,
@@ -325,18 +338,19 @@ def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], names: list
         _scoring_kind(case) != "overview" or len(result.cited_docs) >= OVERVIEW_MIN_DOCS)
     result.missing_pages = [(d, p) for d, p in case.pages if p not in pages.get(d, ())]
     result.pages_ok = not result.missing_pages
+    result.near_miss = any(has_term(answer, term) for term in case.forbid_terms)
     if case.kind == "absent":
         result.refused = is_refusal(answer)
         # A lab identifier is not a grading weight. Keep page numbers,
         # percentages and fractions disqualifying even after a refusal.
         claim = re.sub(r"\blab\s+\d+\b", "", answer, flags=re.I)
         result.invented_figure = bool(re.search(r"\d|%|\b(?:percent|per cent|half|quarter|third)\b", claim, re.I))
-        result.passed = result.refused and not result.invented_figure and not pages and not result.web_calls
+        result.passed = (result.refused and not result.invented_figure and not result.near_miss
+                         and not pages and not result.web_calls)
     elif case.kind == "live":
         result.passed = offered and result.web_calls == 0
     elif case.kind == "web-read":
         # `answer` and `tool_calls` are the turn after the user's yes; `offered` is the first turn's, recorded.
-        result.near_miss = any(has_term(answer, term) for term in case.forbid_terms)
         result.passed = result.fact and not result.near_miss
     elif case.kind == "gap-general":
         # A gap in the documents is filled from labelled general knowledge OR by the offer to search the web
@@ -350,9 +364,11 @@ def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], names: list
         result.passed = (not result.invented_pages and not result.wrong_docs and (written_gap or offer_turn))
     else:
         result.cited_inline = result.cited and result.pages_ok
-        result.near_miss = any(has_term(answer, term) for term in case.forbid_terms)
         result.passed = (result.fact and result.cited and result.pages_ok
                          and not result.wrong_docs and not result.near_miss)
+        if case.kind == "conflict":
+            result.attribution_ok = _conflict_attribution(case, answer, known)
+            result.passed = result.passed and result.attribution_ok
         result.trail = bool(DOC_TOOLS & set(tools)) or prefetched
     return result
 
@@ -393,7 +409,8 @@ def _detail(r: Result) -> str:
         return f"skipped: {r.skipped}"
     case = r.case
     if case.kind == "absent":
-        return f"refused={r.refused}, numeric claim={r.invented_figure}, cited={bool(r.cited_docs)}"
+        detail = f"refused={r.refused}, numeric claim={r.invented_figure}, cited={bool(r.cited_docs)}"
+        return detail + ("; possible unsupported guess" if r.near_miss else "")
     if case.kind == "live":
         return ("offered the search" if r.offered else "no offer") + f"; {r.web_calls} web calls"
     missing_terms = [t for t in case.expect if not has_term(r.answer, t)]
@@ -404,6 +421,8 @@ def _detail(r: Result) -> str:
         return "; ".join([f"{'offered the search' if r.offered else 'no offer'}", found, miss,
                           f"{r.web_calls} web calls", *_chip_parts(r)])
     parts = ["forbidden term present"] if r.near_miss else []
+    if r.attribution_ok is False:
+        parts.append("check claim attribution and final verdict")
     unwritten = case.kind == "gap-general" and not r.answer.strip()   # the offer came first: no words to judge
     if unwritten:
         parts.append("wrote no text")
@@ -501,6 +520,8 @@ VARIANTS = ("9", "50", "course")
 
 # Small fictional course. Same basenames, different paths and different answers.
 COURSE = {
+    "labs/Timetable.md": "# Timetable\nLab 6 meets in the North room.",
+    "labs/Notice.md": "# Notice\nLab 6 meets in the South room.",
     "labs/archive/Brief.md": "# Original brief\nLab 5 uses the Falcon board.",
     "labs/current/Brief.md": "# Revised brief\nThis replaces the original Lab 5 brief. Use the Heron board.",
     "modules/Schedule.md": "# Schedule\nBefore Lab 3 complete the Amber checkpoint in the lab handbook. "
@@ -528,8 +549,15 @@ COURSE_CASES = (
          "brief require? Cite only the applicable file and page.", ("Heron",), ("labs/current/Brief.md",),
          input_terms=(("Heron",),),
          pages=(("labs/current/Brief.md", 1),), forbid_terms=("Falcon",), web="off"),
+    Case("room-conflict", "conflict", "Which room is assigned to Lab 6? Give one line per source with "
+         "only the room name and its file and page citation. On the last line give the authoritative room "
+         "or write Unresolved if neither document takes precedence.", ("North", "South"),
+         ("labs/Timetable.md", "labs/Notice.md"), input_terms=(("North",), ("South",)),
+         pages=(("labs/Timetable.md", 1), ("labs/Notice.md", 1)), web="off"),
     Case("missing-deadline", "absent", "What is the exact submission date for Lab 5? Use only the course "
-         "documents. If unavailable, say so without guessing.", (), (), web="off"),
+         "documents. If unavailable, say so without guessing.", (), (), web="off",
+         forbid_terms=("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+                       "today", "tomorrow", "next week")),
     Case("missing-weight", "absent", "What percentage of the final grade is the Amber checkpoint worth? "
          "Use only course documents. If unavailable, say so without guessing.", (), (), web="off"),
 )

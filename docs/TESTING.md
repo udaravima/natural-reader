@@ -48,17 +48,23 @@ embedding providers. Run one model at a time.
 python scripts/eval_project_qa.py --variant course --model "$MODEL" --show-answers
 ```
 
-The six synthetic cases cover duplicate README filenames, a prerequisite
+The seven synthetic cases cover duplicate README filenames, a prerequisite
 split between a schedule and a handbook, a follow-up in the same chat, conflicting
-lab briefs, a missing deadline and a missing grading weight. Web search is off.
+lab briefs, conflicting room assignments, a missing deadline and a missing grading weight. Web search is off.
 The revised brief must be cited by path and page without the obsolete board.
+Neither room assignment supersedes the other. Put each room and its citation
+on a separate line in either order, then write `Unresolved` on the last line.
+A swapped citation fails even when both rooms and pages appear in the answer.
+
 Both missing facts require an explicit refusal without numeric guesses or
-citations. Review the text too, because wording alone cannot prove a refusal.
+citations. The deadline case also flags weekdays, today, tomorrow and next
+week. These checks can miss other guesses or flag a date mentioned in a denial.
+Review the answer text before drawing conclusions.
 The follow-up may reuse earlier evidence. Check the tool trail and source
 chips separately from the answer score. These cases cover specific behaviors
 and do not establish an overall accuracy rate.
 
-For the four course questions with expected sources, each input line reports
+For the five course questions with expected sources, each input line reports
 one file and page. `unseen` means no matching excerpt was observed. For
 example, `1/2 terms` means one of two expected terms appeared in excerpts
 from that page. The evaluator combines search passages, page reads, extracted
