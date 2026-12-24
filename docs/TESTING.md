@@ -67,6 +67,22 @@ and simulates a visibility change. On a phone, also run a 15-minute timer
 with a longer synthetic document and the screen off. Record any delay,
 then resume and check the reading position.
 
+## Offline page audio
+
+Chromium saves two synthetic sentences, disconnects the browser context
+and checks that the second clip starts without another synthesis request.
+Confirmed deletion must stop the player and detach its source. Hook tests
+cover the memory cap, account changes, sign-out during synthesis, sign-out
+from another tab and leaving the page.
+
+On a phone, save two consecutive short pages and leave the third unsaved.
+Disconnect after both appear in the list. Start near the end of the first
+page, verify the transition to the second and check that playback pauses
+before the third. Reconnect and confirm the third page can play. Test
+cancellation and deletion while paused. Check the list again after changing
+accounts. This prototype requires an open tab and cannot start from a
+closed browser without a connection.
+
 ## Reading positions
 
 Migration 047 stores one page, sentence and revision per account and

@@ -157,6 +157,19 @@ These positions last up to seven days and use your account and the file
 name, so identically named local files can share a position. The first
 Library open starts on page one if there is no server position yet.
 
+**Offline listening (prototype).** While connected, choose a server voice,
+pause narration and open **Reading preferences → Save page offline**.
+Wait until the page appears under **Saved pages**. Repeat for the next
+pages you want, up to 24 MiB of audio per tab. Use **Read aloud** as usual.
+If the device reports it is offline, narration pauses before an unsaved
+page. Keep this tab open. A suspended or discarded tab can lose its audio.
+
+**Delete saved audio** stops playback and removes the saved pages after
+confirmation. Changing document, voice or speed, reloading, leaving the
+site or signing out also clears the saved pages. The browser keeps them
+in memory only. The separate WAV export saves a file on your device
+that you manage yourself.
+
 **Sleep timer.** In Reading preferences, choose 15, 30, 45 or 60 minutes.
 The clock starts immediately and keeps counting while paused. A moon marks
 the preferences button until the timer ends. Open it to check the end time

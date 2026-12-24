@@ -148,6 +148,41 @@ test('open a local file, pause mid-sentence and resume the same clip', async ({ 
     await page.waitForFunction(() => window.clip.src !== window.firstUrl && !window.clip.paused);
 });
 
+test('saved audio plays through a network outage and can be deleted', async ({ page, context }) => {
+    await page.setViewportSize({ width: 384, height: 800 });
+    await trackPlayback(page);
+    await start(page);
+    let calls = 0;
+    page.on('request', request => {
+        if (request.url().endsWith('/synthesize')) calls++;
+    });
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('Listen to the first sentence. Here is another.'),
+    });
+    const preferences = page.getByTitle('Reading preferences');
+    await preferences.click();
+    const save = page.getByRole('button', { name: 'Save page 1 offline' });
+    await save.click();
+    await expect(page.getByText('Saved pages · 1')).toBeVisible();
+    expect(calls).toBe(2);
+    await page.getByRole('button', { name: 'Close preferences' }).click();
+    await context.setOffline(true);
+    const controls = page.getByRole('navigation', { name: 'Reading controls' });
+    await controls.getByRole('button', { name: 'Read aloud' }).click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    const first = await page.evaluate(() => {
+        window.clip.currentTime = window.clip.duration - 0.1;
+        return window.clip.src;
+    });
+    await page.waitForFunction(src => window.clip.src !== src && window.clip.currentTime > 0.2, first);
+    expect(calls).toBe(2);
+    await preferences.click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Delete saved audio' }).click();
+    await expect(save).toBeVisible();
+    expect(await page.evaluate(() => window.clip.paused && !window.clip.hasAttribute('src'))).toBe(true);
+});
+
 test('mobile sleep timer catches up after the tab wakes', async ({ page }) => {
     await page.setViewportSize({ width: 384, height: 800 });
     await trackPlayback(page);

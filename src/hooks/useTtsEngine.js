@@ -1,4 +1,5 @@
 import { useState, useEffect, useEffectEvent, useRef, useCallback } from 'react';
+import { useOfflinePages } from './useOfflinePages';
 import { KOKORO_VOICES } from '../constants';
 import { apiFetch } from '../utils/apiFetch';
 import { refusalMessage } from '../lib/apiErrors';
@@ -22,7 +23,7 @@ export function useTtsEngine({
     textItemsPage,
     currentSentenceIndex, setCurrentSentenceIndex,
     playbackIndexRef,
-    currentPage, setCurrentPage, docLoadId,
+    currentPage, setCurrentPage, docLoadId, readerId,
     numPages,
     selectedVoice,
     playbackSpeed,
@@ -91,7 +92,7 @@ export function useTtsEngine({
     // selection read and voice preview. `synthesizeChat` is the chat's voice, for its replies and Talk: the server
     // answers it with Kokoro, in this person's voice, or with Google, when an admin chose that.
     const voiceToastAtRef = useRef(0);
-    const synthesizeAt = useCallback(async (path, text, { voice, speed, signal, onMeta } = {}) => {
+    const synthesizeAt = useCallback(async (path, text, { voice, speed, signal, onMeta, asBlob } = {}) => {
         try {
             const response = await apiFetch(apiHost, apiPort, path, {
                 method: 'POST',
@@ -122,7 +123,7 @@ export function useTtsEngine({
             }
             const b64 = data.audio_base64 || data.audio;
             const blob = await (await fetch(`data:audio/wav;base64,${b64}`)).blob();
-            return URL.createObjectURL(blob);
+            return asBlob ? blob : URL.createObjectURL(blob);
         } catch (err) {
             if (err.name !== 'AbortError') console.error('Synthesis error:', err);
             return null;
@@ -274,9 +275,39 @@ export function useTtsEngine({
         clearCache();
     }, [textItems, clearCache]);
 
+    const pausedReaderUrl = useRef(null);
+    const releaseOffline = useCallback(() => {
+        clearCache();
+        pausedReaderUrl.current = null;
+        if (!loadedUrlRef.current) return;
+        const player = audioRef.current;
+        player.pause();
+        player.removeAttribute('src');
+        player.load();
+        URL.revokeObjectURL(loadedUrlRef.current);
+        loadedUrlRef.current = null;
+        setIsPlaying(false);
+        setUserPaused(false);
+    }, [clearCache]);
+
+    const offline = useOfflinePages({
+        owner: readerId, docLoadId, fileName: pdfFileName, voice: selectedVoice, speed: playbackSpeed,
+        server: isLocalhost, page: currentPage, sentences: textItems,
+        ready: textItemsPage === currentPage && !isPlaying && !isDownloading && !bookProgress && backendAvailable !== false,
+        synthesize: synthesizeText, timeout: requestTimeout, release: releaseOffline,
+    });
+    const { getPage } = offline;
+
     const fetchAudio = async (index) => {
         if (index < 0 || index >= textItems.length) return null;
         if (audioCache.current.has(index)) return audioCache.current.get(index);
+
+        const clip = getPage(currentPage)?.[index];
+        if (clip) {
+            const url = URL.createObjectURL(clip);
+            audioCache.current.set(index, url);
+            return url;
+        }
 
         // If there's already a request in flight for this index, wait for it
         if (pendingRequests.current.has(index)) {
@@ -314,7 +345,7 @@ export function useTtsEngine({
 
     // The reader's voice: the server's (Kokoro) when it is chosen and answering, else the browser's own. The
     // start-up check found it unreachable (backendAvailable false), or it failed three times mid-read.
-    const usesServerVoice = () => isLocalhost && backendAvailable !== false && !kokoroDownRef.current;
+    const usesServerVoice = () => isLocalhost && (getPage(currentPage) || (backendAvailable !== false && !kokoroDownRef.current));
 
     const prefetchBuffer = useCallback(async (currentIndex) => {
         if (!usesServerVoice()) return;
@@ -325,10 +356,9 @@ export function useTtsEngine({
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [textItems, selectedVoice, playbackSpeed, isLocalhost, backendAvailable]);
+    }, [textItems, selectedVoice, playbackSpeed, isLocalhost, backendAvailable, currentPage, getPage]);
 
     // --- PLAYBACK CONTROLS ---
-    const pausedReaderUrl = useRef(null);
     const handlePlayPause = () => {
         setPausedForChat(false);
         setUserPaused(isPlaying);
@@ -488,6 +518,11 @@ export function useTtsEngine({
                     // the reader could never get past it while reading.
                     setStatus("Changing Page...");
                     setCurrentPage(p => p - 1);
+                } else if (currentPage < numPages && getPage(currentPage) && !getPage(currentPage + 1)
+                        && (navigator.onLine === false || backendAvailable === false)) {
+                    setIsPlaying(false);
+                    setUserPaused(true);
+                    setStatus('Next page is not saved for offline listening');
                 } else if (currentPage < numPages) {
                     setStatus("Changing Page...");
                     // Stop any ongoing audio so the guard condition passes
@@ -1085,6 +1120,7 @@ export function useTtsEngine({
         isPreviewingVoice,
 
         // Actions
+        offline,
         sleepTimer: { ...timer, setMinutes },
         handlePlayPause,
         pauseNarration,
