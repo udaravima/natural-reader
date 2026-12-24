@@ -710,3 +710,45 @@ async def test_follow_link_into_selected_handbook_without_reading_another_course
     denied = await _call(ctx, "read_document_pages", {"document": "second/Handbook.md", "first_page": 1})
     assert not denied.ok
     embed.assert_awaited_once()
+
+
+@pytest.mark.parametrize("search", [False, True])
+async def test_course_second_hop_reaches_router_only_after_lexical_search(db_conn, monkeypatch, tmp_path, search):
+    """Hold the answer fixed while changing which evidence reaches the router."""
+    from server import db
+    from server.evals import project_qa as pq
+
+    shim_pool(monkeypatch, db_conn, db, store, orchestrator, ctx_mod, sd_tool)
+    monkeypatch.setenv("DOC_STORAGE_DIR", str(tmp_path))
+    alice = await member(db_conn, "course")
+    docs = pq.project_documents("course")
+    pid, ids = await pq.seed_project(db_conn, alice.user_id, docs, name="Course")
+    case = next(c for c in pq.COURSE_CASES if c.name == "prerequisite")
+    schedule, handbook = case.pages
+    for (name, data), doc_id in zip(docs, ids, strict=True):
+        await db_conn.execute("UPDATE documents SET state='indexed', page_count=1, embedding_profile=%s "
+                              "WHERE doc_id=%s", (current_profile(), doc_id))
+        # Only the schedule matches by vector. The handbook must be found by words.
+        vec = _vec(1) if name == schedule[0] else _vec(0, 1)
+        await _chunk(db_conn, doc_id, 0, 1, data.decode(), vec)
+
+    async def embed(text):
+        return [1.0] + [0.0] * (EMBEDDING_DIM - 1)
+
+    monkeypatch.setattr(ctx_mod, "embed_query", embed)
+    monkeypatch.setattr(sd_tool, "embed_query", embed)
+    steps = []
+    if search:
+        steps.append([ToolCallReady(ToolCall("lookup", "search_documents", {"query": "Amber"})),
+                      Usage(5, 5), Finish("tool_calls")])
+    steps.append(reply("I do not know."))
+    router = FakeRouter(steps=steps)
+    result = await pq._ask(case, names=list(pq.COURSE), web_offered=False, user_id=alice.user_id,
+                           project_id=pid, model="ollama:m", think="off", router=router,
+                           cfg=ChatConfig(prefetch="on"), budget=None)
+    assert not result.error and not result.passed
+    assert result.evidence[schedule] == {"Amber"}
+    if search:
+        assert result.evidence[handbook] == {"timing diagram", "loopback log"}
+    else:
+        assert handbook not in result.evidence
