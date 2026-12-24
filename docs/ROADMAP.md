@@ -46,7 +46,13 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 
 ### P2.2 Mobile
 
-Test lock-screen controls, interruptions, sleep timer and synchronized progress on a low-memory phone and a tall display. Document platform limits. Prototype opt-in audio downloads with storage limits, deletion and sign-out tests before expanding offline access.
+- [x] Verify system Play and Pause on a hidden Android tab and document
+  [playback limits](TESTING.md#mobile-narration-checks).
+- [ ] Check the lock screen, real interruptions and sentence transitions
+  on a low-memory phone and a tall display.
+- [ ] Add a sleep timer and verify synchronized progress.
+- [ ] Prototype opt-in audio downloads with storage limits, deletion and
+  sign-out tests before expanding offline access.
 
 ## P3 · Community and sustainability
 

@@ -8,6 +8,7 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { usePageTurns } from './hooks/usePageTurns';
 import { useTheme } from './hooks/useTheme';
 import { usePdfEngine } from './hooks/usePdfEngine';
+import { useReaderMediaSession } from './hooks/useReaderMediaSession';
 import { useTtsEngine } from './hooks/useTtsEngine';
 import { useChatEngine } from './hooks/useChatEngine';
 import { useAuth } from './hooks/useAuth';
@@ -449,6 +450,12 @@ export default function App() {
     if (!isPlaying) stopSpeaking();
     handlePlayPause();
   };
+
+  useReaderMediaSession({
+    active: narrationHeld && !pausedForChat && !speakingMessageId && !isReadingSelection &&
+      !isPreviewingVoice && isLocalhost && backendAvailable !== false,
+    playing: isPlaying, toggle: narrationPlayPause, stop: stopPlayback,
+  });
 
   // Opening another document pauses the narration. It used to stop on its
   // own, because the Library (where most opens start) switched it off; now

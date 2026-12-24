@@ -39,6 +39,28 @@ spot a feature that shipped without coverage.
 
 ---
 
+## Mobile narration checks
+
+Use a fictional text file with several sentences. The Chromium journey
+checks that a native pause updates the mobile controls and the same clip
+resumes. Hook tests cover unsupported media actions, a blocked first play,
+repeated actions and handing control back when narration ends.
+
+1. Start server narration and check for the generic Natural Reader media
+   title. Hide the tab and try system Pause and Play twice. Confirm the
+   playhead advances only during playback.
+2. Repeat with the display off, then check the visible lock-screen controls.
+   Record the browser and Android versions, supported actions and whether
+   playback crosses a sentence boundary.
+3. Interrupt a synthetic sample with another audio source. Check that a
+   pause keeps the same clip and that a deliberate Stop releases the session.
+4. Check the in-app fallback when the platform omits or ignores an action.
+
+An Android 13 Chrome trial with a silent synthetic clip verified background
+Play and Pause with the tab hidden. A dispatched Stop left the sample playing.
+The test used system media commands and a simulated audio-element pause.
+Screen-off behavior and real call interruptions need separate checks.
+
 ## Chat resource review
 
 Run `python -m scripts.bench_chat_context` from the repository root. It

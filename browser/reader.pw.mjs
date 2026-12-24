@@ -116,6 +116,31 @@ test('open a local file, pause mid-sentence and resume the same clip', async ({ 
     await page.waitForFunction(() => window.clip.src !== window.firstUrl && !window.clip.paused);
 });
 
+test('mobile narration holds the playhead after an external pause', async ({ page }) => {
+    await page.setViewportSize({ width: 384, height: 800 });
+    await trackPlayback(page);
+    await start(page);
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('Listen to the first sentence. Here is another.'),
+    });
+    const controls = page.getByRole('navigation', { name: 'Reading controls' });
+    const read = controls.getByRole('button', { name: 'Read aloud' });
+    await read.click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    expect(await page.evaluate(() => navigator.mediaSession.metadata.title)).toBe('Natural Reader');
+    const paused = await page.evaluate(() => {
+        window.original = window.clip;
+        window.clip.pause();
+        return window.clip.currentTime;
+    });
+    await expect(read).toBeVisible();
+    await expect.poll(() => page.evaluate(() => navigator.mediaSession.playbackState)).toBe('paused');
+    await read.click();
+    await page.waitForFunction(time => window.clip.currentTime > time + 0.2, paused);
+    expect(await page.evaluate(() => window.clip === window.original &&
+        navigator.mediaSession.playbackState === 'playing')).toBe(true);
+});
+
 for (const width of [360, 1280]) {
     test('project picker and accessibility at ' + width, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });

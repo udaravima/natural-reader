@@ -139,6 +139,18 @@ document and page with **pause**, **stop**, and the name, which takes you back
 to the page being read. Pause keeps the control there; Stop removes it.
 Opening a different document pauses the narration.
 
+**Phone media controls.** Start a document with a server voice. On supported
+browsers, look for **Natural Reader** in the system media controls. The app
+leaves the document name out of the media title. Use **Pause** and **Play**
+to hold and resume the current sentence. If the phone interrupts the audio,
+return to the reader and press **Read aloud** to continue. The position is
+kept while the same audio clip is loaded.
+
+Available buttons vary by phone and browser. If the system ignores Stop,
+use the app's Stop button. Browser voices and suspended tabs may require
+returning to the app. Background playback still needs a connection to
+generate new sentences.
+
 A reply you asked for keeps being written when you leave Chat, and is there
 when you come back.
 

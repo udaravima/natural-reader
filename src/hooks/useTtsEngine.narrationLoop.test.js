@@ -74,6 +74,36 @@ describe('the narration loop keeps going', () => {
         expect(h.state.index).toBe(0);
     };
 
+    it('holds a native interruption at the same playhead until the reader resumes', async () => {
+        const h = start();
+        await play(h);
+        const [clip] = playing;
+        clip.currentTime = 1.25;
+        act(() => {
+            clip.pause();
+            clip.dispatchEvent(new Event('pause'));
+        });
+        expect(h.result.current.isPlaying).toBe(false);
+        expect(h.result.current.narrationHeld).toBe(true);
+        act(() => h.result.current.handlePlayPause());
+        await waitFor(() => expect(playing.has(clip)).toBe(true));
+        expect(clip.currentTime).toBe(1.25);
+        expect(h.state.index).toBe(0);
+        act(() => clip.dispatchEvent(new Event('pause')));
+        expect(h.result.current.isPlaying).toBe(true);
+    });
+
+    it('retains the first sentence if the browser blocks playback', async () => {
+        HTMLMediaElement.prototype.play.mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'));
+        const h = start();
+        act(() => h.result.current.handlePlayPause());
+        await waitFor(() => expect(h.result.current.isPlaying).toBe(false));
+        expect(h.result.current.narrationHeld).toBe(true);
+        act(() => h.result.current.handlePlayPause());
+        await waitFor(() => expect(plays).toBe(1));
+        expect(h.state.index).toBe(0);
+    });
+
     it('Skip plays the next sentence', async () => {
         const h = await (async () => { const x = start(); await play(x); return x; })();
         h.rerender(h.props({ currentSentenceIndex: 0 }));
