@@ -223,7 +223,10 @@ export default function App() {
   useEffect(() => { workspaceRef.current = workspace; }, [workspace]);
 
   // --- HOOKS ---
-  const theme = useTheme(darkMode);
+  const [storedLook, setLook] = usePersistedState('appearance', 'classic');
+  const look = ['blackforest', 'polarbear', 'both'].includes(storedLook) ? storedLook : 'classic';
+  const [showForest, setShowForest] = usePersistedState('showForest', true);
+  const theme = useTheme(darkMode, look, showForest);
 
   const { effectiveIsMobile, sidebarOpen, setSidebarOpen } = useMobileDetect(mobileBreakpoint, layoutMode);
 
@@ -1373,7 +1376,7 @@ export default function App() {
         chatSettings={{ chatTtsMode, setChatTtsMode, chatAutoTts, setChatAutoTts, speechLanguage, setSpeechLanguage, googleVoice, setGoogleVoice, googleAccent, setGoogleAccent, playbackSpeed, apiHost, apiPort, canChat }}
         talkSettings={canTalk ? { defaults: speechStatus?.window ?? null, choices: talkChoices, setChoices: setTalkChoices } : null}
         connectionSettings={{ apiHost, setApiHost, apiPort, setApiPort, backendAvailable }}
-        appearanceSettings={{ darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
+        appearanceSettings={{ look, setLook, showForest, setShowForest, darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
         accountProps={{ apiHost, apiPort, user: auth.user }}
       />
 

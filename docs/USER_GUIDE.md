@@ -51,6 +51,13 @@ Use the view switcher near the top left to move between Reader, Chat and
 Library. On narrow screens, tap the current view’s icon to see the choices.
 Your profile stays at the top right. On phones, open it to reach **Settings**.
 
+Under **Settings → Appearance → Theme**, choose **Classic** (the default),
+**Black Forest**, **Polar Bear**, or **Polar Bear by day, Black Forest by night**.
+The combined theme follows the **Dark mode** switch. The choice is saved in
+this browser. With a custom theme, use **Forest on welcome screen** to
+hide the artwork and keep the colours. Opening a document removes the scene.
+With reduced motion the scene stays still. Without WebGL the colours still work.
+
 **Since v2.17.1**, long sidebar lists have a search box.
 **Find a chat** searches saved session titles. **Find a chapter** searches
 the PDF outline. Both appear when there are more than eight entries.

@@ -2,6 +2,16 @@
 
 This short tour uses fictional sites. You can try it without uploading private documents. Use a test account that can create projects. Chat needs a configured model and indexed files.
 
+## Preview without a server account
+
+Open `/showcase/index.html` on a build that includes the walkthrough.
+For local review run `python3 -m http.server 4178 --bind 127.0.0.1 --directory public`
+at the repository root and visit <http://127.0.0.1:4178/showcase/index.html>.
+Select either project or both. Open each citation to check the original sentence.
+All example answers are scripted. The tour has text captions, no audio or
+animation, and makes no API requests. The source files, illustration, icon,
+stylesheet and local font total about 63 KiB before HTTP compression.
+
 ## Before you start
 
 You can listen without setting up AI. Choose **Open sample story** on Reader home, press **Play**, then **Stop**. Use the close-document button to return home.
