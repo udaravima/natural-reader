@@ -332,3 +332,15 @@ describe('remarkCitations — parity with the server\'s cited_pages (Task 15)', 
         expect(linksIn(run('Look at (pages 0 and 4).'))).toEqual([]);
     });
 });
+
+it('uses unique basenames but leaves duplicate folder names ambiguous', () => {
+    const names = [{ name: 'starter/README.md', docId: A }, { name: 'solution/README.md', docId: B },
+        { name: 'docs/Guide.md', docId: 'guide' }];
+    expect(linksIn(run('(README.md, page 3)', names))).toEqual([]);
+    expect(linksIn(run('(Guide.md, page 3)', names))[0].doc).toBe('guide');
+    expect(linksIn(run('(solution/README.md, page 3)', names))[0].doc).toBe(B);
+});
+
+it('does not assign a bare page to the first of several evidence documents', () => {
+    expect(citationDocs({ toolCalls: [A, B].map(docId => ({ result_summary: { ok: true, docId } })) }).single).toBeNull();
+});

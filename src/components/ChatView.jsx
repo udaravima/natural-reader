@@ -1283,7 +1283,7 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
       img: ({ src, alt }) => src ? (
         <MediaLink href={src} picture>{alt ? `Picture: ${alt}` : "Picture"}</MediaLink>
       ) : <>{alt}</>,
-      a: ({ children, href, "data-cite-page": citePage, "data-cite-doc": citeDocAttr }) => {
+      a: ({ children, href, "data-cite-page": citePage, "data-cite-doc": citeDocAttr, "data-cite-quote": quote }) => {
         if (citePage == null) return <MediaLink href={href}>{children}</MediaLink>;
         // A citation names its document, else it means the reply's one
         // document; with neither it is only text.
@@ -1293,7 +1293,7 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
         return (
           <button
             type="button"
-            onClick={() => openCitationRef.current?.(docId, Number(citePage), docName)}
+            onClick={() => openCitationRef.current?.(docId, Number(citePage), docName, ...(quote ? [quote] : []))}
             aria-label={`Open ${docName || "the document"} at page ${citePage}`}
             title={`Open page ${citePage}`}
             className="text-blue-500 underline decoration-dotted hover:decoration-solid"

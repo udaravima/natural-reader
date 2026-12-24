@@ -118,9 +118,14 @@ def _preferred_source(scope: list[ScopeDoc], question: str) -> ScopeDoc | None:
         name = re.sub(r" \(\d+\)$", "", doc.name.casefold())
         if not name:
             continue
-        stem = name.rsplit(".", 1)[0]
+        filename = name.rsplit("/", 1)[-1]
+        stem = filename.rsplit(".", 1)[0]
         title = " ".join(re.split(r"[-_\s]+", stem))
-        exact = name in text and re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-]|\.\w)", text)
+        # A path is explicit. A plain filename competes with every matching
+        # basename in scope, never with the suffix of a different path.
+        exact = any(label in text and re.search(
+            r"(?<![\w./-])" + re.escape(label) + r"(?![\w/-]|\.\w)", text)
+            for label in {name, filename} if label)
         natural = (" " in title and title in text and re.search(
             r"\b(?:according to|in|what does|from) (?:the )?" + re.escape(title) + r"(?![\w.-])", text))
         if exact or natural:

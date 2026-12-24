@@ -100,16 +100,24 @@ def _page_numbers(spec: str) -> set[int]:
     return pages
 
 
+def _citation_names(names: list[str]) -> dict[str, str]:
+    """Resolve a short filename only when unique across the reply's full scope."""
+    labels = {}
+    for name in names:
+        key = name.strip().lower()
+        for label in {key, key.rsplit("/", 1)[-1]}:
+            if label:
+                labels[label] = name if label not in labels else None
+    return {key: name for key, name in labels.items() if name}
+
+
 def _bold_pages(answer: str, names: list[str]) -> tuple[dict[str, set[int]], set[int]]:
     """Resolve Markdown escapes and exclude page labels attached to filenames from the bare fallback."""
     if not ("**" in answer or "__" in answer) or "(" not in answer:
         return {}, {p for spec in _BARE_CITATION.findall(answer) for p in _page_numbers(spec)}
     from markdown_it import MarkdownIt
 
-    canonical = {}
-    for name in names:
-        key = name.strip().lower()
-        canonical[key] = name if key not in canonical else None
+    canonical = _citation_names(names)
     found: dict[str, set[int]] = {}
     bare = set()
     for block in MarkdownIt().parse(answer):
@@ -152,12 +160,11 @@ def _named_pages(answer: str, names: list[str], found: dict[str, set[int]]) -> d
     malformed neighbour ("(A.md, page 3;)", "(A.md, page 3; see (fig. 2))") leaves the rest counted, and
     "A.md, page 3" in running prose is none. The client reads it the same way (`named` in src/lib/citations.js).
     One scan of the answer, with no nesting to backtrack through: linear in its length for a fixed set of names."""
-    names = [n for n in names if n]
-    if not names or ("(" not in answer and ";" not in answer):
-        return {}
-    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    canonical = _citation_names(names)
+    if not canonical or ("(" not in answer and ";" not in answer):
+        return found
+    alternatives = "|".join(re.escape(n) for n in sorted(canonical, key=len, reverse=True))
     part = re.compile(rf"(?<=[(;])\s*({alternatives})\s*,\s*{_PAGE_LABEL}({_PAGE_LIST})(?=\s*[;)])", re.IGNORECASE)
-    canonical = {n.lower(): n for n in names}
     for name, spec in part.findall(answer):
         pages = _page_numbers(spec)
         if pages and name.lower() in canonical:
@@ -184,7 +191,7 @@ def sources_by_document(answer: str, evidence: list[tuple[str, int | None, str]]
     if not present:
         return []
     bold, bare = _bold_pages(answer, [name for _, name in docs])
-    cited = _named_pages(answer, [name for _, name in present], bold)
+    cited = _named_pages(answer, [name for _, name in docs], bold)
     if len(present) != 1:
         bare = set()
     distinctive = _distinctive(answer, (runs for doc_id, _ in present for runs in given[doc_id].values()))

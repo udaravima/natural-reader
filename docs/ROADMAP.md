@@ -2,7 +2,7 @@
 
 [Track progress in issue #13](https://github.com/udaravima/natural-reader/issues/13) · [Release notes](Release_notes/) · [Testing](TESTING.md)
 
-Start from [v2.23.0](Release_notes/RELEASE_NOTES_v2.23.0.md), which includes migration 042. Unreleased work on development adds migrations 043–046 ([changelog](../CHANGELOG.md#unreleased)). Assign release numbers when scope is ready. Fix regressions and data loss risks first.
+Start from [v2.24.0](Release_notes/RELEASE_NOTES_v2.24.0.md), which includes migrations through 046. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
 
 ## Resume after a break
 

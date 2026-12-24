@@ -18,21 +18,14 @@
 
 /** The document a reply's page citations refer to: `{ docId, docName }` or null. */
 export function citationDoc(message) {
-    const note = (message?.docContext?.notes || []).find((n) => n?.kind === 'prefetch' && n.docId);
-    if (note) return { docId: note.docId, docName: note.docName };
-    const call = (message?.toolCalls || []).find(
-        (tc) => tc?.result_summary?.ok && tc.result_summary.docId);
-    if (call) return { docId: call.result_summary.docId, docName: call.result_summary.docName };
-    const sources = (message?.docContext?.notes || []).find((n) => n?.kind === 'sources' && n.docId);
-    if (sources) return { docId: sources.docId, docName: sources.docName };
-    return null;
+    return citationDocs(message).single;
 }
 
 /**
  * What a reply's citations resolve against: `names` are the documents of the
  * reply's own scope note (a project reply), for "(Name, page N)"; `single` is
- * the one document a bare "(page N)" means: today's `citationDoc`, else the
- * only document a project reply's evidence (prefetch, sources, tool calls)
+ * the one document a bare "(page N)" means, determined by the
+ * only document the reply's evidence (prefetch, sources, tool calls)
  * touches. Two documents or none: `single` is null, so a bare page stays text.
  * Never the session's current scope, never the open document: replies are
  * kept, and the scope moves on.
@@ -43,7 +36,7 @@ export function citationDocs(message) {
     const names = (Array.isArray(scope?.documents) ? scope.documents : [])
         .filter((d) => d?.name && d.docId)
         .map((d) => ({ name: d.name, docId: d.docId }));
-    return { names, single: citationDoc(message) || soleEvidence(message, names) };
+    return { names, single: soleEvidence(message, names) };
 }
 
 function soleEvidence(message, names) {
@@ -52,11 +45,15 @@ function soleEvidence(message, names) {
         if (d?.docId && (d.docName || !found.has(d.docId))) found.set(d.docId, d.docName || '');
     };
     for (const note of message?.docContext?.notes || []) {
-        if (note?.kind === 'prefetch' || note?.kind === 'sources') (note.documents || []).forEach(add);
+        if (note?.kind === 'prefetch' || note?.kind === 'sources') {
+            add(note);
+            (note.documents || []).forEach(add);
+        }
     }
     for (const call of message?.toolCalls || []) {
         const r = call?.result_summary;
         if (!r?.ok) continue;
+        add(r);
         (r.documents || []).forEach(add); // extract_from_documents
         add(r.document); // read_document_pages, document_outline
         (r.passages || []).forEach(add); // search_documents: a docId per passage
@@ -115,7 +112,9 @@ function matchers(names) {
     for (const { name, docId } of names) {
         const key = String(name ?? '').trim().toLowerCase();
         if (!key || !docId) continue;
-        docIds.set(key, docIds.has(key) && docIds.get(key) !== docId ? null : docId);
+        for (const label of new Set([key, key.split('/').at(-1)])) {
+            if (label) docIds.set(label, docIds.has(label) && docIds.get(label) !== docId ? null : docId);
+        }
     }
     const bare = String.raw`\(${KEYWORD}${LIST}\)|\b${KEYWORD}${LIST}\b`;
     if (docIds.size === 0) return { docIds, any: new RegExp(bare, 'gi') };
@@ -196,6 +195,10 @@ function splitText(node, m, previous) {
             for (const piece of found.nodes) {
                 if (piece.type === 'link') piece.data.hProperties['data-cite-doc'] = docId;
             }
+        }
+        const quote = /["“]([^"“”\n]{12,400})["”][.,]?\s*$/.exec(node.value.slice(Math.max(last, hit.index - 410), hit.index));
+        if (quote && found.nodes.length === 1 && found.nodes[0].type === 'link') {
+            found.nodes[0].data.hProperties['data-cite-quote'] = quote[1];
         }
         if (hit.index > last) out.push(textNode(node.value.slice(last, hit.index)));
         out.push(...found.nodes);
