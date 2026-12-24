@@ -38,6 +38,30 @@ spot a feature that shipped without coverage.
 
 ---
 
+## Course question answering
+
+Use a disposable database with the app's normal test isolation. For a supervised
+live check, point `DATABASE_URL` at that database and configure local chat and
+embedding providers. Run one model at a time.
+
+```sh
+python scripts/eval_project_qa.py --variant course --model "$MODEL" --show-answers
+```
+
+The four synthetic cases cover duplicate README filenames, a prerequisite
+split between a schedule and a handbook, a follow-up in the same chat, and
+a missing grading weight. Web search is off. The missing-weight case requires
+an explicit refusal and rejects guesses such as percentages and numeric
+citations. Review the text too, because wording alone cannot prove a refusal.
+The follow-up may reuse earlier evidence. Check the tool trail and source
+chips separately from the answer score. These cases cover specific behaviors
+and do not establish an overall accuracy rate.
+
+For offline checks use `test_eval_project_qa.py`, `test_chat_project_scope.py`,
+`test_chat_tools.py`, `test_chat_sources.py` and `src/lib/citations.test.js`.
+The scoped search test follows a reference into a handbook while excluding a
+second course with a conflicting answer. It uses fixed vectors and no models.
+
 ## Chat release checks
 
 Run the full suites on the candidate commit. The dated counts below are historical results. Use the current CI run for release decisions.

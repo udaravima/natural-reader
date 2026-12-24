@@ -1261,6 +1261,17 @@ still counts. Reopen the chat to see saved progress under **Still generating…*
 Only one reply can run in a chat at a time. **Stop** ends generation and keeps
 the partial reply. Live Talk sessions still end when you leave.
 
+**Check a citation.** If several folders contain the same filename, use
+the full path in your question, for example `labs/starter/README.md`.
+A short filename in a citation can link to a nested file when the name is
+unique in that reply's scope. A bare page number needs a single source.
+
+When you follow a page link immediately after a direct quotation, supported
+browsers highlight the quote if it matches once in a single text segment on
+that page (12–400 characters). For a paraphrase, repeated text or text split
+by formatting, check the page manually. A highlight locates the wording.
+Read the surrounding sentences to check the claim.
+
 **Follow the reply.** Expand a tool line to inspect the request and result.
 A search marked **Running in background** can stay open while the assistant
 does something else. With thinking enabled, models that share thinking can

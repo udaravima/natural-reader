@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Project search recognizes full paths, unique filenames and multi-word titles in folders. Explicit file filters still take precedence on follow-up searches.
+- Page links accept unique short filenames. A bare page stays unlinked when several documents contributed evidence. Supported browsers highlight a unique, exact quotation immediately before a page citation.
+
 ## [2.24.0] — Release candidate
 
 [Release notes and upgrade checks](docs/Release_notes/RELEASE_NOTES_v2.24.0.md)

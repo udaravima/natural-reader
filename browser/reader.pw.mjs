@@ -40,7 +40,7 @@ async function start(page, signedIn = true, citedPage = 2, admin = false) {
         if (path === '/v1/auth/me' && !signedIn) return route.fulfill({ status: 401, json: {} });
         if (path.endsWith('/turns')) {
             const events = loadFixture('context');
-            events.find(e => e.type === 'text-delta').delta = `Twice every 30 seconds (page ${citedPage}).`;
+            events.find(e => e.type === 'text-delta').delta = `Twice every 30 seconds. “The harbor lighthouse flashes twice every 30 seconds.” (page ${citedPage}).`;
             Object.assign(events[1].items[0], { docId: projects[1].doc_id, docName: 'README.md', pages: [citedPage] });
             return route.fulfill({ contentType: 'text/event-stream', body: sseText(events) });
         }
@@ -144,12 +144,20 @@ test('out-of-range citation warns before the fallback page can be mistaken for e
     await citation.click();
     await expect(page.getByText('Cited page 42 is unavailable. Showing page 2 instead.').first()).toBeVisible();
     await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+    expect(await page.evaluate(() => CSS.highlights.has('cited-quote'))).toBe(false);
 });
 
 test('chat citation opens the cited passage on page two', async ({ page }) => {
     const citation = await askAboutLighthouse(page);
     await citation.click();
     await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+});
+
+test('an exact quote highlights only on the cited page', async ({ page }) => {
+    const citation = await askAboutLighthouse(page);
+    await citation.click();
+    await expect.poll(() => page.evaluate(() => [...(CSS.highlights.get('cited-quote') || [])].map(String)))
+        .toEqual(['The harbor lighthouse flashes twice every 30 seconds.']);
 });
 
 test('extension toolbar pauses, resumes and stops playback', async ({ page }) => {

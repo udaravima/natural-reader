@@ -152,6 +152,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
             if (seq !== renderSeqRef.current) return;
             const textLayerDiv = textLayerRef.current;
             if (textLayerDiv) {
+                textLayerDiv.dataset.page = String(pageNum);
                 textLayerDiv.innerHTML = '';
                 textLayerDiv.style.width = `${viewport.width}px`;
                 textLayerDiv.style.height = `${viewport.height}px`;

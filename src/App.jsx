@@ -51,6 +51,7 @@ import { AdminConsole } from './components/admin/AdminConsole';
 import LibraryPage from './components/library/LibraryPage';
 import PhoneLinesPage from './components/phone/PhoneLinesPage';
 import { fetchDocFile } from './lib/serverDocFile';
+import { highlightQuote } from './lib/citedQuote';
 import { openServerDoc, openCitation, openNoticeTarget } from './lib/openDoc';
 import { useNotifications } from './hooks/useNotifications';
 import SettingsDialog from './components/settings/SettingsDialog';
@@ -602,7 +603,19 @@ export default function App() {
     }
     return openServerDoc(openDocDeps, doc.doc_id, doc.file_name);
   };
-  const handleOpenCitation = (docId, page, docName) => openCitation(openDocDeps, {
+  const [citation, setCitation] = useState(null);
+  useEffect(() => {
+    if (!citation || viewMode !== 'reader' || currentDocId !== citation.docId ||
+        currentPage !== citation.page || textItemsPage !== currentPage) return;
+    return highlightQuote(textLayerRef.current || document.querySelector('.reading-page'), citation.quote, currentPage);
+  }, [citation, viewMode, currentDocId, currentPage, textItemsPage, textLayerRef]);
+  const handleOpenCitation = (docId, page, docName, quote) => openCitation({
+    ...openDocDeps,
+    goToPage: target => {
+      goToPage(target);
+      setCitation(quote && page === target ? { docId, page, quote } : null);
+    },
+  }, {
     docId, page, docName, openDocId: pdfFileName ? currentDocId : null, numPages,
   });
   // A notification was clicked: a document opens as from the Library, an admin notice opens its console section.
