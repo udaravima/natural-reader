@@ -597,6 +597,14 @@ export default function ChatView({
             profiles={profiles}
             profileId={profileId}
             onPickProfile={setProfile}
+            onBriefing={(scope?.kind === "project" || scope?.kind === "projects") &&
+              !draft && !pendingAttachments.length && !pins.length && !replyPending && !talking && voice.phase === 'idle'
+              ? () => {
+                  setDraft("Write a project briefing of up to 120 words for reading aloud. Use only the selected project documents. "
+                    + "Summarize the key findings in short sentences. Cite each finding with its file and page. "
+                    + "Flag conflicting or missing evidence without guessing.");
+                  textareaRef.current?.focus();
+                } : null}
           />
         ) : (
           <div className="max-w-3xl mx-auto space-y-6">
@@ -1678,7 +1686,7 @@ export function DocContextChip({
   );
 }
 
-function EmptyState({ theme, darkMode, reachable, selectedModel, profiles = [], profileId = '', onPickProfile = null }) {
+function EmptyState({ theme, darkMode, reachable, selectedModel, profiles = [], profileId = '', onPickProfile = null, onBriefing }) {
   return (
     // "Safe" centring: centred while it fits, top-aligned once the profile cards make it taller than the list, so
     // its top stays within scroll's reach on a phone.
@@ -1692,6 +1700,15 @@ function EmptyState({ theme, darkMode, reachable, selectedModel, profiles = [], 
           Type a question or use the microphone. You can listen to replies.
         </p>
       </div>
+      {onBriefing && (
+        <div className="flex flex-col items-center gap-1.5">
+          <button type="button" onClick={onBriefing}
+            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold ${theme.border} ${theme.text} ${theme.hover}`}>
+            <Volume2 size={16} aria-hidden="true" /> Draft a project briefing
+          </button>
+          <p className={`text-xs ${theme.textMuted}`}>Edit the request before sending. Choose Read aloud on the reply.</p>
+        </div>
+      )}
       {onPickProfile && <ProfileCards theme={theme} profiles={profiles} profileId={profileId} onPick={onPickProfile} />}
       <div
         className={`text-xs px-3 py-2 rounded-lg ${darkMode ? "bg-slate-800/50" : "bg-slate-100"} ${theme.textSecondary}`}

@@ -13,9 +13,10 @@ The [roadmap](docs/ROADMAP.md) lists evidence and remaining checks.
 The [source labels](docs/USER_GUIDE.md) use saved page evidence and
 tool results. The Chromium suite checks navigation from both inline
 citations and source chips. Keep the page fallback for ambiguous quotes.
-The next prototype is a spoken project briefing with linked evidence
-and pause/resume. Verify retained versions and resource use before
-release preparation. The latest published release is v2.24.0.
+A project chat can draft an editable request for a spoken briefing.
+The browser test covers linked evidence and pause/resume with synthetic
+audio. Retained-version tests cover missing files and text. Review resource
+use on representative workloads before release preparation. The latest published release is v2.24.0.
 
 ## 2026-12-22: unreleased work after v2.23.0
 

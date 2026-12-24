@@ -37,9 +37,11 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] Verify source labels and exact passage navigation with sample PDF and
   Markdown files, including ambiguous and missing quotes in the
   [Chromium tests](../browser/reader.pw.mjs).
-- [ ] Prototype a spoken project briefing with linked evidence and pause/resume.
-- [ ] Verify comparisons with both retained versions available and a clear
-  fallback when either source is unavailable.
+- [x] Prototype a [spoken project briefing](USER_GUIDE.md#asking-a-whole-project)
+  with linked evidence and pause/resume. Chromium exercises playback using
+  synthetic audio and a scripted reply.
+- [x] Verify retained-version comparisons, missing text, removed versions
+  and nonmember access in the [route tests](../server/tests/test_project_documents_routes.py).
 - [ ] Review context size, latency and memory before release preparation.
 
 ### P2.2 Mobile

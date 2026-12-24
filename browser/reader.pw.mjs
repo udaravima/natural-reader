@@ -32,6 +32,7 @@ async function start(page, signedIn = true, citedPage = 2, admin = false, pdf = 
         '/v1/projects': projects.map(({ id, name }) => ({ id, name, member_count: 3, doc_count: 1, my_role: 'reader',
             personal_group: { id, name: name + ' collection', position: 1 } })),
         '/v1/synthesize': { audio_base64: wav() },
+        '/v1/chat/voice': { audio_base64: wav() },
         '/v1/inference/models': { models: [{ id: 'ollama:test', name: 'test', provider: 'ollama', capabilities: {} }] },
     };
     for (const { id, doc_id } of projects) {
@@ -79,7 +80,7 @@ test('sign in again and reach the reader by keyboard', async ({ page }) => {
     await expect(page.locator('#reader-main')).toBeFocused();
 });
 
-test('open a local file, pause mid-sentence and resume the same clip', async ({ page }) => {
+async function trackPlayback(page) {
     await page.addInitScript(() => {
         const play = HTMLMediaElement.prototype.play;
         HTMLMediaElement.prototype.play = function (...args) {
@@ -87,6 +88,10 @@ test('open a local file, pause mid-sentence and resume the same clip', async ({ 
             return play.apply(this, args);
         };
     });
+}
+
+test('open a local file, pause mid-sentence and resume the same clip', async ({ page }) => {
+    await trackPlayback(page);
     await start(page);
     const chooser = page.waitForEvent('filechooser');
     await page.getByText('Choose file', { exact: true }).click();
@@ -251,7 +256,8 @@ test('Talk interrupts an audible reply on a second utterance', async ({ page }) 
     })).toEqual([true, true, 'Wait a moment', 'reply']);
 });
 
-test('chat combines a personal group and a project without enabling library search', async ({ page }) => {
+test('project briefing keeps group scope, pauses, resumes and opens its evidence', async ({ page }) => {
+    await trackPlayback(page);
     await start(page);
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
@@ -260,13 +266,33 @@ test('chat combines a personal group and a project without enabling library sear
     await page.getByRole('menuitemcheckbox', { name: /Group: Hill collection/ }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Harbor', exact: true }).click();
     await page.getByText('Use selected projects (2)').click();
-    await page.locator('textarea:visible').fill('Compare the two beacons');
+    const draft = page.getByRole('button', { name: 'Draft a project briefing' });
+    const editor = page.getByRole('textbox', { name: 'Message' });
+    await editor.fill('Existing question');
+    await expect(draft).toHaveCount(0);
+    await editor.clear();
+    await draft.click();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue(/Cite each finding/);
+    await expect(draft).toHaveCount(0);
+    await editor.fill((await editor.inputValue()) + ' Focus on the lighthouse.');
     const sent = page.waitForRequest(request => request.url().endsWith('/turns'));
     await page.getByTitle('Send (Enter)').click();
-    const { context } = (await sent).postDataJSON();
+    const { context, message } = (await sent).postDataJSON();
+    expect(message.content).toContain('Focus on the lighthouse.');
     expect(context.project_ids).toEqual(['hill', 'harbor']);
     expect(context.library).toBeFalsy();
     expect(context.doc_id).toBeNull();
+    await page.getByTitle('Read aloud', { exact: true }).click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    await page.getByTitle('Pause reading').click();
+    await page.waitForFunction(() => window.clip.paused);
+    const paused = await page.evaluate(() => window.clip.currentTime);
+    await page.getByTitle('Resume reading').click();
+    await page.waitForFunction(time => !window.clip.paused && window.clip.currentTime > time, paused);
+    await page.getByTitle('Stop reading').click();
+    await page.getByRole('group', { name: 'Cited' }).getByRole('button').click();
+    await expect.poll(() => page.evaluate(() => CSS.highlights.has('cited-quote'))).toBe(true);
 });
 
 test('many groups stay inside the picker and cancel leaves filings alone', async ({ page }) => {

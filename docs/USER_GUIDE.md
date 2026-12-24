@@ -1820,6 +1820,20 @@ previous version, open it from history and choose **This document** in Chat.
 To ask across every document you can open, choose **All library documents**. To
 ask a few projects at once, choose **Select projects or groups…**.
 
+**Listen to a project briefing**
+
+1. Start an empty chat and select a project or a group of projects. Leave
+   the message box empty and remove any pins or attachments.
+2. Select **Draft a project briefing**. This fills the message box with an
+   editable request for a short summary with file and page citations.
+   Add a topic if you want to narrow the briefing, then press **Send**.
+3. Choose **Read aloud** on the answer. Use **Pause**, **Resume** or
+   **Stop** to control playback. Open a cited page to check a finding.
+
+The request asks for up to 120 words and for gaps or disagreements to be
+mentioned. The model may miss details. Check the linked evidence before
+using the summary.
+
 **Start one**
 
 1. Open **Library** and its **Projects** tab, and click a project.

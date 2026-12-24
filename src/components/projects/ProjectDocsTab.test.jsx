@@ -579,6 +579,19 @@ describe('Project history controls', () => {
     expect(a.compare).toHaveBeenCalledWith('p1', 'x', 1, 2);
   });
 
+  it('shows a missing version error without leaving the previous comparison visible', async () => {
+    const compare = vi.fn().mockResolvedValueOnce({ lines: ['+added'] })
+      .mockRejectedValueOnce(new Error('Version not found.'));
+    mount(maintainer(), api({ compare }));
+    fireEvent.click(await screen.findByRole('button', { name: 'History of report.pdf' }));
+    fireEvent.click(await screen.findByText('Compare text'));
+    expect(await screen.findByText('+added')).toBeTruthy();
+    fireEvent.click(screen.getByText('Hide Compare text'));
+    fireEvent.click(screen.getByText('Compare text'));
+    expect(await screen.findByText('Version not found.')).toBeTruthy();
+    expect(screen.queryByText('+added')).toBeNull();
+  });
+
   it('loads history only on expansion and sends owner limits as bytes', async () => {
     const a = api({ history: vi.fn(async () => ({ reviews: [], snapshots: [], used_bytes: 0 })), savePolicy: vi.fn() });
     mount({ ...maintainer(), my_role: 'owner' }, a);

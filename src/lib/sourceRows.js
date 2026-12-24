@@ -1,7 +1,7 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
-import { remarkCitations } from './citations';
+import { remarkCitations } from './citations.js';
 
 // Use the same Markdown rules as inline links. A filename in code or a link
 // written by the model cannot create a citation or add a page to the chips.
