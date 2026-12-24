@@ -769,3 +769,65 @@ async def test_course_partial_evidence_across_tool_choices(db_conn, monkeypatch,
         assert result.evidence[handbook] == {"timing diagram", "loopback log"}
     else:
         assert handbook not in result.evidence
+
+
+async def test_selected_project_followup_keeps_paths_filters_and_rechecks_access(db_conn, app, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    shim_pool(monkeypatch, db_conn, rp_tool)
+    monkeypatch.setattr(sd_tool, "embed_query", AsyncMock(return_value=[1.0] + [0.0] * (EMBEDDING_DIM - 1)))
+    owner = await member(db_conn, "owner")
+    reader = await member(db_conn, "reader", caps=("chat", "reader"))
+    north, south = [await seed.make_project(db_conn, owner.user_id, name) for name in ("North", "South")]
+    for pid in (north, south):
+        await seed.add_member(db_conn, pid, reader.user_id, role="reader")
+    files = {}
+    for pid, doc, path, text in (
+        (north, A1, "labs/Guide.md", "Quartz requires a diagram."),
+        (north, B, "archive/Guide.md", "Quartz requires a notebook."),
+        (south, C, "labs/Guide.md", "Quartz requires a trace."),
+    ):
+        await _doc(db_conn, doc, owner, "Guide.md", pages=1)
+        files[doc] = str(await seed.place_doc(db_conn, pid, doc, owner.user_id))
+        await db_conn.execute("UPDATE project_documents SET relative_path=%s WHERE project_doc_id=%s",
+                              (path, files[doc]))
+        await _chunk(db_conn, doc, 0, 1, text)
+
+    context = {"project_ids": [north, south, north], "project_files": {north: [files[A1]]}}
+
+    async def ask(text):
+        return await _post(app, reader, body={"message": {"content": text}, "model": "ollama:m",
+                                              "context": context})
+
+    router = app[1]
+    north_answer = "A diagram (North/labs/Guide.md, page 1)."
+    south_answer = "A trace (South/labs/Guide.md, page 1)."
+    router.steps = [
+        [ToolCallReady(ToolCall("search", "search_documents", {"query": "Quartz"})), Finish("tool_calls")],
+        reply(north_answer),
+        [ToolCallReady(ToolCall("read", "read_document_pages",
+                                {"document": "South/labs/Guide.md", "first_page": 1})), Finish("tool_calls")],
+        reply(south_answer),
+    ]
+    assert (await ask("What does Quartz require in North?")).status_code == 200
+    found = json.loads(router.calls[1]["messages"][-1].content)
+    assert {d["name"] for d in found["documents"]} == {"North/labs/Guide.md", "South/labs/Guide.md"}
+    assert {p["text"] for p in found["passages"]} == {"Quartz requires a diagram.", "Quartz requires a trace."}
+    assert (await ask("And in South?")).status_code == 200
+    messages = router.calls[3]["messages"]
+    assert any(m.role == "assistant" and "A diagram" in m.content for m in messages)
+    read = json.loads(messages[-1].content)
+    assert [d["name"] for d in read["documents"]] == ["South/labs/Guide.md"]
+    assert [p["text"] for p in read["pages"]] == ["Quartz requires a trace."]
+    await db_conn.execute("DELETE FROM project_members WHERE project_id=%s AND user_id=%s", (south, reader.user_id))
+    assert (await ask("Read it again.")).status_code == 404
+    rows = await (await db_conn.execute(
+        "SELECT content, doc_context FROM chat_messages WHERE session_id='s-1' AND role='assistant'")).fetchall()
+    assert len(rows) == 2
+    expected = {north_answer: A1, south_answer: C}
+    assert {answer for answer, _ in rows} == set(expected)
+    for answer, saved in rows:
+        sources = next(n["documents"] for n in saved["notes"] if n["kind"] == "sources")
+        assert all(d["docId"] in {A1, C} for d in sources)
+        assert [d["docId"] for d in sources if d["used"]] == [expected[answer]]
+    assert len(router.calls) == 4
