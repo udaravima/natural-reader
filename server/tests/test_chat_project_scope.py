@@ -712,13 +712,13 @@ async def test_follow_link_into_selected_handbook_without_reading_another_course
     embed.assert_awaited_once()
 
 
-@pytest.mark.parametrize("search", [False, True])
-async def test_course_second_hop_reaches_router_only_after_lexical_search(db_conn, monkeypatch, tmp_path, search):
+@pytest.mark.parametrize("action", ["stop", "reread", "search", "expand"])
+async def test_course_partial_evidence_across_tool_choices(db_conn, monkeypatch, tmp_path, action):
     """Hold the answer fixed while changing which evidence reaches the router."""
     from server import db
     from server.evals import project_qa as pq
 
-    shim_pool(monkeypatch, db_conn, db, store, orchestrator, ctx_mod, sd_tool)
+    shim_pool(monkeypatch, db_conn, db, store, orchestrator, ctx_mod, sd_tool, rp_tool)
     monkeypatch.setenv("DOC_STORAGE_DIR", str(tmp_path))
     alice = await member(db_conn, "course")
     docs = pq.project_documents("course")
@@ -728,7 +728,12 @@ async def test_course_second_hop_reaches_router_only_after_lexical_search(db_con
     for (name, data), doc_id in zip(docs, ids, strict=True):
         await db_conn.execute("UPDATE documents SET state='indexed', page_count=1, embedding_profile=%s "
                               "WHERE doc_id=%s", (current_profile(), doc_id))
-        # Only the schedule matches by vector. The handbook must be found by words.
+        # In the expansion control only the first handbook excerpt matches by vector.
+        if action == "expand" and name == handbook[0]:
+            first, rest = data.decode().split(" and ", 1)
+            await _chunk(db_conn, doc_id, 0, 1, first, _vec(1))
+            await _chunk(db_conn, doc_id, 1, 1, "and " + rest, _vec(0, 1))
+            continue
         vec = _vec(1) if name == schedule[0] else _vec(0, 1)
         await _chunk(db_conn, doc_id, 0, 1, data.decode(), vec)
 
@@ -738,17 +743,29 @@ async def test_course_second_hop_reaches_router_only_after_lexical_search(db_con
     monkeypatch.setattr(ctx_mod, "embed_query", embed)
     monkeypatch.setattr(sd_tool, "embed_query", embed)
     steps = []
-    if search:
+    if action == "search":
         steps.append([ToolCallReady(ToolCall("lookup", "search_documents", {"query": "Amber"})),
                       Usage(5, 5), Finish("tool_calls")])
-    steps.append(reply("I do not know."))
+    elif action in ("reread", "expand"):
+        doc = schedule[0] if action == "reread" else handbook[0]
+        steps.append([ToolCallReady(ToolCall("read", "read_document_pages", {"document": doc, "first_page": 1})),
+                      Usage(5, 5), Finish("tool_calls")])
+    steps.append(reply("Amber (modules/Schedule.md, page 1)."))
     router = FakeRouter(steps=steps)
     result = await pq._ask(case, names=list(pq.COURSE), web_offered=False, user_id=alice.user_id,
                            project_id=pid, model="ollama:m", think="off", router=router,
                            cfg=ChatConfig(prefetch="on"), budget=None)
     assert not result.error and not result.passed
     assert result.evidence[schedule] == {"Amber"}
-    if search:
+    if action in ("reread", "expand"):
+        assert result.tools == ["read_document_pages"]
+        read = router.calls[1]["messages"][-1]
+        assert (doc, 1) in [(name, page) for name, page, _ in pq._input_passages([read])]
+    first_input = list(pq._input_passages(router.calls[0]["messages"]))
+    assert not any("loopback log" in text for _, _, text in first_input)
+    if action == "expand":
+        assert any("timing diagram" in text for _, _, text in first_input)
+    if action in ("search", "expand"):
         assert result.evidence[handbook] == {"timing diagram", "loopback log"}
     else:
         assert handbook not in result.evidence

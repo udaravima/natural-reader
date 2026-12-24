@@ -836,7 +836,7 @@ def test_web_read_is_skipped_without_web_search_and_reported_with_its_offer():
     line = pq.format_report([[ok, miss]], model="m", variant="9").splitlines()
     assert "offered the search; fact ok; near-miss avoided; 2 web calls" in line[1]
     assert line[1].startswith("PASS") and line[2].startswith("FAIL")
-    assert "no offer; fact missing (marrowdeck-srv, 4.18.3); gave the near-miss (4.17.3)" in line[2]
+    assert "no offer; fact missing (4.18.3); gave the near-miss (4.17.3)" in line[2]
 
 
 class _Pool:
@@ -1149,3 +1149,18 @@ def test_extraction_counts_only_quotes_on_the_expected_page():
     payload["facts"][0]["quote"] = "Submit a packet trace"
     trace.stream_chat("m", [Message("tool", result_text(payload), name="extract_from_documents")])
     assert trace.hits == {case.pages[0]: {"packet trace"}}
+
+
+def test_partial_answer_report_lists_only_the_missing_terms_and_pages():
+    case = next(c for c in pq.COURSE_CASES if c.name == "prerequisite")
+    schedule, handbook = case.pages
+    answer = "Amber (modules/Schedule.md, page 1)."
+    result = pq.score(case, answer, [], list(pq.COURSE), offered=False,
+                      chips=[{"docName": schedule[0], "pages": [1], "used": True}])
+    result.evidence = {schedule: {"Amber"}, handbook: {"timing diagram"}}
+    report = pq.format_report([[result]], model="m", variant="course")
+    assert not result.passed
+    assert "fact missing (timing diagram, loopback log)" in report
+    assert "; page missing (want modules/Handbook.md p. 1)" in report
+    assert "chip page missing (want modules/Handbook.md p. 1)" in report
+    assert "input modules/Handbook.md p1: 1/2 terms (missing loopback log)" in report
