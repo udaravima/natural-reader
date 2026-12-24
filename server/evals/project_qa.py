@@ -263,6 +263,8 @@ class Result:
     skipped: str | None = None        # why the case couldn't be asked on this deployment
     first_word: float | None = None   # doc_qa's first-word delay; a project chat isn't timed (None)
     evidence: dict[tuple[str, int], set[str]] | None = None
+    missing_pages: list[tuple[str, int]] = field(default_factory=list)
+    missing_chip_pages: list[tuple[str, int]] = field(default_factory=list)
     pages_ok: bool | None = None      # every (document, page) the case lists is cited
     cited_docs: set[str] = field(default_factory=set)
     wrong_docs: set[str] = field(default_factory=set)   # cited, and not the right one (see score)
@@ -305,8 +307,11 @@ def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], names: list
         result.chips, result.web_chips = chips, web_chips
         named = {str(c.get("docName", "")).casefold(): c for c in chips}
         result.chip_doc = all(d.casefold() in named for d in case.docs) if case.docs else None
-        result.chip_page = (all(page in (named.get(d.casefold()) or {}).get("pages", ()) for d, page in case.pages)
-                            if case.pages else None)
+        if case.pages:
+            result.missing_chip_pages = [
+                (d, page) for d, page in case.pages
+                if page not in (named.get(d.casefold()) or {}).get("pages", ())]
+            result.chip_page = not result.missing_chip_pages
     # A padding document is never the right one to cite, and a case may name documents the runner left out.
     known = list(dict.fromkeys([*names, *case.docs, *case.forbid_docs, *sorted(_padding_names())]))
     pages = cited_docs(answer, known)
@@ -318,7 +323,8 @@ def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], names: list
     result.fact = sum(has_term(answer, term) for term in case.expect) >= _terms_needed(case)
     result.cited = set(case.docs) <= result.cited_docs and (
         _scoring_kind(case) != "overview" or len(result.cited_docs) >= OVERVIEW_MIN_DOCS)
-    result.pages_ok = all(page in pages.get(doc, ()) for doc, page in case.pages)
+    result.missing_pages = [(d, p) for d, p in case.pages if p not in pages.get(d, ())]
+    result.pages_ok = not result.missing_pages
     if case.kind == "absent":
         result.refused = is_refusal(answer)
         # A lab identifier is not a grading weight. Keep page numbers,
@@ -371,8 +377,9 @@ def _chip_parts(r: Result) -> list[str]:
         parts.append(f"chip doc missing ({', '.join(missing)})" if missing
                      else "chip doc ok" + (" (searched only)" if _searched_only(r, case.docs) else ""))
     if case.pages:
+        want = ", ".join(f"{d} p. {p}" for d, p in r.missing_chip_pages)
         parts.append("chip page ok" + (" (searched only)" if _searched_only(r, [d for d, _ in case.pages]) else "")
-                     if r.chip_page else f"chip page missing (want {', '.join(f'{d} p. {p}' for d, p in case.pages)})")
+                     if r.chip_page else f"chip page missing (want {want})")
     if case.kind == "web-read" and r.web_chips is not None:
         hosts = list(dict.fromkeys(urlsplit(str(p.get("url"))).hostname or "?" for p in r.web_chips))
         parts.append(f"web chip: {', '.join(hosts)}" if hosts else "web chip: none")
@@ -389,8 +396,9 @@ def _detail(r: Result) -> str:
         return f"refused={r.refused}, numeric claim={r.invented_figure}, cited={bool(r.cited_docs)}"
     if case.kind == "live":
         return ("offered the search" if r.offered else "no offer") + f"; {r.web_calls} web calls"
+    missing_terms = [t for t in case.expect if not has_term(r.answer, t)]
     if case.kind == "web-read":
-        found = "fact ok" if r.fact else f"fact missing ({', '.join(case.expect)})"
+        found = "fact ok" if r.fact else f"fact missing ({', '.join(missing_terms)})"
         miss = (f"gave the near-miss ({', '.join(t for t in case.forbid_terms if has_term(r.answer, t))})"
                 if r.near_miss else "near-miss avoided")
         return "; ".join([f"{'offered the search' if r.offered else 'no offer'}", found, miss,
@@ -402,11 +410,11 @@ def _detail(r: Result) -> str:
     elif case.expect:
         need = _terms_needed(case)
         if need < len(case.expect):
-            hits = sum(has_term(r.answer, term) for term in case.expect)
-            missing = "" if r.fact else f": {', '.join(case.expect)}"
+            hits = len(case.expect) - len(missing_terms)
+            missing = "" if r.fact else f": {', '.join(missing_terms)}"
             parts.append(f"{hits}/{len(case.expect)} terms (need {need}){missing}")
         else:
-            parts.append("fact ok" if r.fact else f"fact missing ({', '.join(case.expect)})")
+            parts.append("fact ok" if r.fact else f"fact missing ({', '.join(missing_terms)})")
     if case.kind == "gap-general":
         if not unwritten:
             parts.append("said the documents don't cover it" if r.refused
@@ -420,7 +428,7 @@ def _detail(r: Result) -> str:
         not_cited = [d for d in case.docs if d not in r.cited_docs]
         parts.append("documents ok" if not not_cited else f"not cited ({', '.join(not_cited)})")
     if case.pages:
-        want = ", ".join(f"{d} p. {p}" for d, p in case.pages)
+        want = ", ".join(f"{d} p. {p}" for d, p in r.missing_pages)
         parts.append("pages ok" if r.pages_ok else f"page missing (want {want})")
     if r.wrong_docs:
         parts.append(f"cited the wrong document ({', '.join(sorted(r.wrong_docs))})")
@@ -452,6 +460,8 @@ def format_report(runs: list[list[Result]], *, model: str, variant: str) -> str:
                 for key, terms in zip(r.case.pages, r.case.input_terms, strict=True):
                     hits = r.evidence.get(key)
                     status = "unseen" if hits is None else f"{len(hits)}/{len(terms)} terms"
+                    if hits is not None and len(hits) < len(terms):
+                        status += " (missing " + ", ".join(t for t in terms if t not in hits) + ")"
                     lines.append(f"  input {key[0]} p{key[1]}: {status}")
     every = [r for results in runs for r in results]
     asked = [r for r in every if not r.skipped]
