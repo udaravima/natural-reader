@@ -67,6 +67,15 @@ and simulates a visibility change. On a phone, also run a 15-minute timer
 with a longer synthetic document and the screen off. Record any delay,
 then resume and check the reading position.
 
+The v2.25.0 Android 13 check used Chrome 159 and silent clips. The phone
+resumed page two from desktop and a new desktop profile resumed page one
+using a shared simulated API. With API requests blocked, saved audio crossed
+40 sentences and continued on page two. Deletion stopped playback. In a
+separate run the timer paused at 900 seconds while Android reported Dozing.
+The playhead held through wake and resumed with system Play. Chrome
+reported the tab as visible during the timer run, so this does not verify
+a fully suspended tab.
+
 ## Offline page audio
 
 Chromium saves two synthetic sentences, disconnects the browser context
