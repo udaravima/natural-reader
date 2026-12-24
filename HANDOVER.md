@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-25 · v2.25.0 release preparation
+
+Development through #41 includes Library sync, offline page audio and
+source navigation. See the [upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.25.0.md).
+A disposable PostgreSQL 16 drill upgraded a sample Library from schema 046
+to 047, reapplied migrations and restored the 046 backup separately.
+See [mobile checks](docs/TESTING.md#mobile-narration-checks) for remaining
+physical tests. Check the published tag before upgrading. Deployment stays
+with the operator.
+
 ## 2026-12-24 · P2.1 resource review
 
 PR #35 reached development. The [resource review](docs/TESTING.md#chat-resource-review)

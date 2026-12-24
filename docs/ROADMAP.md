@@ -2,7 +2,7 @@
 
 [Track progress in issue #13](https://github.com/udaravima/natural-reader/issues/13) · [Release notes](Release_notes/) · [Testing](TESTING.md)
 
-Start from [v2.24.0](Release_notes/RELEASE_NOTES_v2.24.0.md), which includes migrations through 046. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
+Start from [v2.25.0](Release_notes/RELEASE_NOTES_v2.25.0.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
 
 ## Resume after a break
 
@@ -49,8 +49,8 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] Verify system Play and Pause on a hidden Android tab and document
   [playback limits](TESTING.md#mobile-narration-checks).
 - [x] Add a one-time sleep timer in Reading preferences.
-- [ ] Check the lock screen, real interruptions and sentence transitions
-  on a low-memory phone and a tall display.
+- [ ] Check visible lock-screen controls, real calls, browser suspension and a tall display.
+  Android testing covered sentence and page transitions on a low-memory phone.
 - [x] Verify local resume and isolate progress between browser profiles.
 - [x] Sync Library reading positions by account and document ID. Check
   access on reads and writes, keep local files private, and verify two
