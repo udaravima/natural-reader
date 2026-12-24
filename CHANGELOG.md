@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Choose Black Forest, Polar Bear or a combination in Settings → Appearance. Classic stays the default. The optional forest only appears on the welcome screen.
+- Try the static two-project walkthrough at `/showcase/index.html` without an account or model.
+
 ## [2.25.0] — 2026-12-25
 
 [Release notes and upgrade checks](docs/Release_notes/RELEASE_NOTES_v2.25.0.md)

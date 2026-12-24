@@ -556,3 +556,64 @@ test('course folders and relative links on a phone', async ({ page }) => {
     await page.getByRole('link', { name: 'First lesson' }).click();
     await expect(page.getByRole('heading', { name: 'Lesson overview' }).first()).toBeVisible();
 });
+
+test('appearance preserves Classic and loads the forest only on the welcome screen', async ({ page }) => {
+    const assets = [];
+    page.on('request', req => { if (req.url().includes('/appearance/')) assets.push(req.url()); });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await start(page);
+    await expect(page.getByText('From Library', { exact: true })).toBeVisible();
+    expect(assets).toEqual([]);
+    const settings = async () => {
+        await page.getByTitle('Settings', { exact: true }).click();
+        await page.getByRole('tab', { name: 'Appearance' }).click();
+    };
+    await settings();
+    const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
+    await expect(theme).toHaveValue('classic');
+    await theme.selectOption('both');
+    const forest = page.locator('iframe[title="Forest landscape"]');
+    await expect(forest).toHaveAttribute('src', /polarbear/);
+    await page.getByLabel('Dark mode', { exact: true }).click();
+    await expect(forest).toHaveAttribute('src', /blackforest&dark/);
+    await page.reload();
+    await expect(forest).toHaveAttribute('src', /blackforest&dark/);
+    await expect(page.locator('html')).toHaveCSS('--water', '#050c0c');
+    await settings();
+    await page.getByRole('button', { name: 'Forest on welcome screen' }).click();
+    await expect(forest).toHaveCount(0);
+    await theme.selectOption('classic');
+    await expect(page.locator('html')).not.toHaveAttribute('data-look');
+    await theme.selectOption('blackforest');
+    await page.getByRole('button', { name: 'Forest on welcome screen' }).click();
+    await page.keyboard.press('Escape');
+    await expect(forest).toHaveCount(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await audit(page);
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('A quiet reading page.'),
+    });
+    await expect(forest).toHaveCount(0);
+});
+
+test('static tour compares two identically named files without an API', async ({ page }) => {
+    const requests = [];
+    page.on('request', request => requests.push(new URL(request.url()).pathname));
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
+    await page.goto('/showcase/index.html');
+    await page.getByRole('button', { name: /Harbor · README/ }).click();
+    await expect(page.locator('blockquote')).toHaveText('The harbor lighthouse flashes twice every 30 seconds.');
+    await page.getByRole('button', { name: 'Harbor', exact: true }).click();
+    await expect(page.locator('blockquote')).toBeHidden();
+    await expect(page.locator('#answer')).toContainText('no light');
+    await page.getByRole('button', { name: /Hill · README/ }).click();
+    await expect(page.locator('blockquote')).toContainText('45 seconds');
+    await expect(page.getByRole('button', { name: 'Hill', exact: true })).toBeDisabled();
+    await audit(page);
+    await page.getByRole('button', { name: 'Use Black Forest' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await audit(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    expect(requests.some(path => path.startsWith('/v1/'))).toBe(false);
+});

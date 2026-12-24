@@ -240,6 +240,6 @@ def test_keycloak_reader_theme():
         assert (theme / section / "resources/css/reader.css").is_file()
     assert (theme / "account/resources/account-menu.js").is_file()
     assert (theme / "login/resources/img/crossing.svg").read_bytes() == (
-        REPO / "src/components/crossing.svg"
+        REPO / "public/showcase/crossing.svg"
     ).read_bytes()
     assert set(realm["users"][0]["clientRoles"]["account"]) == {"manage-account", "view-profile"}

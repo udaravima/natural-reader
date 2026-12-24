@@ -451,6 +451,20 @@ function AppearancePanel({ theme, a }) {
     const input = inputClass(theme);
     return (
         <>
+                <Field theme={theme} label="Theme">
+                    <select aria-label="Theme" value={a.look ?? 'classic'} onChange={e => a.setLook(e.target.value)} className={`w-full ${input}`}>
+                        <option value="classic">Classic</option>
+                        <option value="blackforest">Black Forest</option>
+                        <option value="polarbear">Polar Bear</option>
+                        <option value="both">Polar Bear by day, Black Forest by night</option>
+                    </select>
+                </Field>
+                {a.look && a.look !== 'classic' && (
+                    <button type="button" aria-pressed={a.showForest} onClick={() => a.setShowForest(!a.showForest)}
+                        className={`w-full flex justify-between p-2 rounded-lg border text-xs font-bold ${theme.border} ${theme.bgTertiary}`}>
+                        Forest on welcome screen <span aria-hidden="true">{a.showForest ? 'On' : 'Off'}</span>
+                    </button>
+                )}
                 <button
                     onClick={() => a.setDarkMode((x) => !x)}
                     aria-label="Dark mode"

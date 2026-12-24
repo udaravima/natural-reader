@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="286" viewBox="0 0 1040 286" role="img" aria-labelledby="title desc">
   <title id="title">Natural Reader</title>
   <desc id="desc">A sound wave leads from an open book towards a lighthouse at sunset. Read, listen and ask questions.</desc>
-  <!-- Adapted from the built-in story illustration in src/components/crossing.svg. -->
+  <!-- Adapted from the built-in story illustration in public/showcase/crossing.svg. -->
   <defs>
     <clipPath id="frame"><rect width="1040" height="286" rx="22"/></clipPath>
     <linearGradient id="shade">
