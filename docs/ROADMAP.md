@@ -63,4 +63,4 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - **P3.1 Showcase.** The [static walkthrough](demo/README.md#preview-without-a-server-account)
   uses fictional documents, text captions, measured hardware guidance and links to
   setup, Discussions and Sponsors. Public hosting and publication remain separate.
-- **P3.2 Support pilot.** Follow the [sustainability guide](SUSTAINABILITY.md). Keep the core free. Trial one scoped installation session on a customer-controlled system only after agreeing terms. Track preparation, support time and costs privately. Review demand before expanding.
+- **P3.2 Support pilot.** Use the [session checklist](INSTALLATION_PILOT.md) and [sustainability guide](SUSTAINABILITY.md). Keep the core free. Trial one scoped installation session on a customer-controlled system only after agreeing terms. Track preparation, support time and costs privately. Review demand before expanding.

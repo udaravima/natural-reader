@@ -146,8 +146,11 @@ The dump alone is consistent either way (`pg_dump` reads one snapshot).
 
 **Back up manually or nightly**
 
-Reading position stays in the browser's local storage. A server backup cannot
-recover it after clearing browser data or moving to another device.
+Since v2.25.0, the database backup includes the last synchronized Library
+position for each reader and document (migration 047). A restore brings
+those positions back to the time of the dump. Positions for local files
+and recent copies stay in browser storage. The server backup cannot recover
+those positions or offline audio held in an open tab.
 
 Save the following as `~/bin/nr-backup.sh`, edit the paths and run
 `chmod 700 ~/bin/nr-backup.sh`. Requires Bash, Python 3.11+, rsync and Podman.
