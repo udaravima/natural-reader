@@ -25,6 +25,7 @@ columns in the report; they never change a pass or a fail.
 """
 from __future__ import annotations
 
+import json
 import math
 import random
 import re
@@ -62,6 +63,7 @@ class Case:
     web: str = "ask"                    # the chat's web-search mode for this case
     pages: tuple[tuple[str, int], ...] = ()   # (document, page) citations a right answer includes
     forbid_terms: tuple[str, ...] = ()        # web-read: a near-miss a right answer never gives
+    input_terms: tuple[tuple[str, ...], ...] = ()  # diagnostic terms per expected page
 
 
 # ---------- the fixture ----------
@@ -260,7 +262,7 @@ class Result:
     trail: bool | None = None         # a document tool ran, or prefetch supplied passages
     skipped: str | None = None        # why the case couldn't be asked on this deployment
     first_word: float | None = None   # doc_qa's first-word delay; a project chat isn't timed (None)
-    evidence: dict[int, bool] | None = None  # Only traced for single-document two-page questions.
+    evidence: dict[tuple[str, int], set[str]] | None = None
     pages_ok: bool | None = None      # every (document, page) the case lists is cited
     cited_docs: set[str] = field(default_factory=set)
     wrong_docs: set[str] = field(default_factory=set)   # cited, and not the right one (see score)
@@ -446,6 +448,11 @@ def format_report(runs: list[list[Result]], *, model: str, variant: str) -> str:
             tools = ",".join(r.tools) or "-"
             lines.append(f"{_verdict(r):<5} {r.case.kind:<14} {r.case.name:<22} {r.seconds:.1f}s rounds={r.rounds} "
                          f"tools={tools}  {_detail(r)}")
+            if r.evidence is not None:
+                for key, terms in zip(r.case.pages, r.case.input_terms, strict=True):
+                    hits = r.evidence.get(key)
+                    status = "unseen" if hits is None else f"{len(hits)}/{len(terms)} terms"
+                    lines.append(f"  input {key[0]} p{key[1]}: {status}")
     every = [r for results in runs for r in results]
     asked = [r for r in every if not r.skipped]
     if len(runs) > 1:
@@ -496,16 +503,20 @@ COURSE = {
 COURSE_CASES = (
     Case("starter", "named-doc", "According to labs/starter/README.md, what profile and buffer size does "
          "the simulator start with? Cite the file and page.", ("Cedar", "37"), ("labs/starter/README.md",),
+         input_terms=(("Cedar", "37"),),
          pages=(("labs/starter/README.md", 1),), forbid_terms=("Maple", "83"), web="off"),
     Case("prerequisite", "two-hop", "Which checkpoint comes before Lab 3 and what two items do I submit "
          "for it? Cite both course documents and pages.", ("Amber", "timing diagram", "loopback log"),
          ("modules/Schedule.md", "modules/Handbook.md"),
+         input_terms=(("Amber",), ("timing diagram", "loopback log")),
          pages=(("modules/Schedule.md", 1), ("modules/Handbook.md", 1)), web="off"),
     Case("follow-up", "procedure", "What must I submit for that checkpoint? Cite the handbook and page.",
          ("packet trace",), ("modules/Handbook.md",), setup=("Which checkpoint is required for Lab 4?",),
+         input_terms=(("packet trace",),),
          pages=(("modules/Handbook.md", 1),), forbid_terms=("timing diagram", "loopback log"), web="off"),
     Case("revised-brief", "named-doc", "Two briefs disagree about Lab 5. Which board does the revised "
          "brief require? Cite only the applicable file and page.", ("Heron",), ("labs/current/Brief.md",),
+         input_terms=(("Heron",),),
          pages=(("labs/current/Brief.md", 1),), forbid_terms=("Falcon",), web="off"),
     Case("missing-deadline", "absent", "What is the exact submission date for Lab 5? Use only the course "
          "documents. If unavailable, say so without guessing.", (), (), web="off"),
@@ -650,6 +661,52 @@ async def _turn(text: str, *, session_id: str, user_id: str, project_id: str, mo
     return out
 
 
+def _input_passages(messages):
+    """Yield only named document excerpts, never question or assistant text."""
+    from ..chat.prompt import PASSAGES_TAG
+
+    for msg in messages:
+        if msg.role == "user" and msg.content.startswith(f'<{PASSAGES_TAG} source="'):
+            block, end, _ = msg.content.partition(f"</{PASSAGES_TAG}>")
+            if not end:
+                continue
+            source = block.split('"', 2)[1]
+            parts = re.split(r"(?m)^\[\d+\] \((?:(.+?), )?page (\d+)\)\n", block)
+            for name, page, text in zip(parts[1::3], parts[2::3], parts[3::3]):
+                yield name or source, int(page), text
+        if msg.role != "tool" or msg.name not in DOC_TOOLS:
+            continue
+        try:
+            data = json.loads(msg.content)
+        except ValueError:
+            continue  # compacted history
+        if not isinstance(data, dict):
+            continue
+        names = {d["ref"]: d["name"] for d in data.get("documents", [])}
+        for key in ("passages", "pages", "facts"):
+            for row in data.get(key, []):
+                yield names.get(row.get("ref")), row.get("page"), row.get("quote") or row.get("text", "")
+
+
+class ProjectEvidenceRouter:
+    """Accumulate term hits across calls in the scored turn without retaining excerpts."""
+
+    def __init__(self, router, case):
+        self.router = router
+        self.targets = dict(zip(case.pages, case.input_terms, strict=True))
+        self.hits = {}
+
+    def __getattr__(self, name):
+        return getattr(self.router, name)
+
+    def stream_chat(self, model, messages, *args, **kwargs):
+        for name, page, text in _input_passages(messages):
+            key = (name, page)
+            if key in self.targets:
+                self.hits.setdefault(key, set()).update(t for t in self.targets[key] if has_term(text, t))
+        return self.router.stream_chat(model, messages, *args, **kwargs)
+
+
 async def _ask(case: Case, *, names: list[str], web_offered: bool, **turn) -> Result:
     """Ask the case's setup turns, then its question, in one chat, in the case's web mode; score and time the
     question's turn only. A web-read case goes on to the user's yes: the query the chat offered (the question
@@ -667,6 +724,10 @@ async def _ask(case: Case, *, names: list[str], web_offered: bool, **turn) -> Re
                 setup = await _turn(text, session_id=session_id, **turn)
                 if setup.error:
                     return score(case, "", [], names, offered=False, error=setup.error)
+            trace = None
+            if case.input_terms:
+                trace = ProjectEvidenceRouter(turn["router"], case)
+                turn["router"] = trace
             started = time.monotonic()
             first = await _turn(case.question, session_id=session_id, **turn)
             last, offered = first, first.offered
@@ -682,6 +743,7 @@ async def _ask(case: Case, *, names: list[str], web_offered: bool, **turn) -> Re
     result = score(case, last.answer, last.calls, names, offered=offered, error=first.error or last.error,
                    prefetched=last.prefetched, web_offered=web_offered, chip_pages=last.chips,
                    chips=last.sources, web_chips=last.web_sources)
+    result.evidence = trace.hits if trace else None
     result.seconds = seconds
     return result
 

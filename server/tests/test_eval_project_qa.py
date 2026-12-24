@@ -1076,3 +1076,76 @@ async def test_course_eval_preserves_nested_paths(db_conn, tmp_path, monkeypatch
     pid, _ = await pq.seed_project(db_conn, user, pq.project_documents("course"), name="Course")
     scope = await load_project_scope(db_conn, user, pid, open_doc_id=None)
     assert {d.name for d in scope.docs} == set(pq.COURSE)
+
+
+@pytest.mark.parametrize("excerpt,status", [
+    (None, "unseen"), ("Indigo", "0/2 terms"), ("timing diagram", "1/2 terms"),
+    ("timing diagram and loopback log", "2/2 terms"),
+])
+async def test_course_input_report_is_independent_of_chips_and_answer(monkeypatch, excerpt, status):
+    from unittest.mock import Mock
+    from server.chat.tools import result_text
+    from server.llm.types import Message
+
+    case = next(c for c in pq.COURSE_CASES if c.name == "prerequisite")
+    target = Mock()
+    _fake_turns(monkeypatch, [])
+
+    async def scripted(text, *, router, **kw):
+        messages = [Message("tool", result_text({
+            "documents": [{"ref": 1, "name": "modules/Schedule.md"}],
+            "passages": [{"ref": 1, "page": 1, "text": "Amber timing diagram and loopback log"}],
+        }), name="search_documents")]
+        router.stream_chat("m", messages)
+        if excerpt:
+            messages = [Message("tool", result_text({
+                "documents": [{"ref": 2, "name": "modules/Handbook.md"}],
+                "pages": [{"ref": 2, "page": 1, "text": excerpt}],
+            }), name="read_document_pages")]
+            router.stream_chat("m", messages)
+        target.stream_chat.assert_called_with("m", messages)
+        return pq.Turn(answer="No idea", sources=[{"docName": "modules/Handbook.md", "pages": [1]}])
+
+    monkeypatch.setattr(pq, "_turn", scripted)
+    result = await pq._ask(case, names=list(pq.COURSE), web_offered=False, router=target)
+    assert not result.passed
+    report = pq.format_report([[result]], model="m", variant="course")
+    assert "input modules/Schedule.md p1: 1/1 terms" in report
+    assert f"input modules/Handbook.md p1: {status}" in report
+
+
+def test_course_prefetch_requires_exact_path_and_excludes_question():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from server.chat.context import _passages_block
+    from server.llm.types import Message
+
+    case = next(c for c in pq.COURSE_CASES if c.name == "revised-brief")
+    trace = pq.ProjectEvidenceRouter(Mock(), case)
+    scope = [SimpleNamespace(ref=1, name="labs/archive/Brief.md"),
+             SimpleNamespace(ref=2, name="labs/current/Brief.md")]
+    block = _passages_block([{"ref": 1, "page": 1, "text": "Heron"},
+                             {"ref": 2, "page": 1, "text": "Board"}], scope)
+    trace.stream_chat("m", [Message("user", block + "\n\nIs it Heron?")])
+    assert trace.hits == {case.pages[0]: set()}
+    block = _passages_block([{"ref": 2, "page": 1, "text": "Use Heron"}], scope)
+    trace.stream_chat("m", [Message("user", block)])
+    assert trace.hits == {case.pages[0]: {"Heron"}}
+
+
+def test_extraction_counts_only_quotes_on_the_expected_page():
+    from unittest.mock import Mock
+    from server.chat.tools import result_text
+    from server.llm.types import Message
+
+    case = next(c for c in pq.COURSE_CASES if c.name == "follow-up")
+    trace = pq.ProjectEvidenceRouter(Mock(), case)
+    payload = {"documents": [{"ref": 1, "name": "modules/Handbook.md"}],
+               "facts": [{"ref": 1, "page": 1, "fact": "packet trace", "quote": "Indigo"},
+                         {"ref": 1, "page": 2, "quote": "packet trace"}]}
+    trace.stream_chat("m", [Message("tool", "compacted", name="search_documents"),
+                            Message("tool", result_text(payload), name="extract_from_documents")])
+    assert trace.hits == {case.pages[0]: set()}
+    payload["facts"][0]["quote"] = "Submit a packet trace"
+    trace.stream_chat("m", [Message("tool", result_text(payload), name="extract_from_documents")])
+    assert trace.hits == {case.pages[0]: {"packet trace"}}
