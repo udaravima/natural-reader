@@ -414,6 +414,21 @@ export function useTtsEngine({
 
         let active = true;
 
+        const player = audioRef.current;
+        const holdClip = () => {
+            // Native interruptions can pause the element without invoking
+            // the app's Pause button. Ignore ended clips and stale events
+            // from a page change, skip, or handoff to chat.
+            const url = loadedUrlRef.current;
+            if (!active || !isPlayingRef.current || !player.paused || player.ended ||
+                !url || audioCache.current.get(playbackIndexRef.current) !== url) return;
+            pausedReaderUrl.current = url;
+            setIsPlaying(false);
+            setUserPaused(true);
+            setStatus("Playback paused");
+        };
+        player.addEventListener('pause', holdClip);
+
         const playLoop = async () => {
             const nextIdx = playbackIndexRef.current + 1;
 
@@ -463,8 +478,9 @@ export function useTtsEngine({
                         audioCache.current.delete(nextIdx);
                         if (active) playLoop();
                     };
-                    audioRef.current.play().catch(e => {
-                        console.error("Audio block", e);
+                    player.play().catch(() => {
+                        if (!active || loadedUrlRef.current !== url) return;
+                        holdClip();
                         setStatus("Wait for interaction...");
                     });
                 } else {
@@ -541,7 +557,10 @@ export function useTtsEngine({
             };
         }
 
-        return () => { active = false; };
+        return () => {
+            active = false;
+            player.removeEventListener('pause', holdClip);
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isPlaying, textItems, textItemsPage, loopNonce]);
 
