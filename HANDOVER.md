@@ -6,6 +6,15 @@
 
 ---
 
+## 2026-12-24 · P2.1 resource review
+
+PR #35 reached development. The [resource review](docs/TESTING.md#chat-resource-review)
+covers local context assembly and database search. Counting tool definitions
+during history trimming protects more of the reply reserve. Large single
+projects can still leave little room for prior turns. After integration,
+update issue #13 and proceed to P2.2 mobile playback checks. Release and
+deployment remain separate decisions.
+
 ## 2026-12-24 · P2.1 source transparency
 
 Development includes the retrieval and evaluation work through #34.
