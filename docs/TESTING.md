@@ -7,6 +7,7 @@ have been run live. The other test files are listed by area under
 [Everything else](#everything-else-by-area), without their cases. Use it to answer "if I change X, what must stay green?" and to
 spot a feature that shipped without coverage.
 
+- [Chat resource review](#chat-resource-review)
 - [Chat release checks](#chat-release-checks)
 - [How to run](#how-to-run)
 - [Feature → test ownership](#feature--test-ownership)
@@ -37,6 +38,55 @@ spot a feature that shipped without coverage.
 - [Known gaps](#known-gaps)
 
 ---
+
+## Chat resource review
+
+Run `python -m scripts.bench_chat_context` from the repository root. It
+assembles the first model request from synthetic project names and text
+history without a database or model. Each row uses five warm-ups and 50
+timed builds, including the project map. Inputs omit outlines, attachments
+and custom profiles. Only document tools are offered.
+
+The following measurements are from one local run. The estimate divides
+message and compact tool definition characters by four. Spare space is the
+estimated window left after reserving 2,048 tokens for the answer.
+
+| Projects | Files | Prior pairs | Window | Pairs retained | Estimated input tokens | Spare | Build p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Single | 8 | 0 | 8,192 | 0 | 1,870 | 4,274 | 0.08 ms |
+| Selected | 50 | 40 | 8,192 | 17 | 5,970 | 174 | 0.29 ms |
+| Selected | 250 | 150 | 32,768 | 116 | 26,133 | 4,587 | 2.07 ms |
+| Single | 250 | 0 | 8,192 | 0 | 5,613 | 531 | 1.42 ms |
+| Single | 250 | 40 | 8,192 | 2 | 6,005 | 139 | 1.54 ms |
+
+Peak process RSS was 76.4 MiB including imports. Before counting tool
+definitions, the two 8,192-token follow-ups exceeded the estimated input
+budget by 807 and 1,039 tokens respectively. Trimming affects the request
+only. The stored conversation remains intact.
+
+A single project's map keeps every filename and can exceed its target.
+The 250-file map used 15,027 characters. For long conversations on small
+windows, select only the relevant folders or files. The estimate cannot
+guarantee a fit when fixed content alone is too large. Provider formatting,
+actual tokenization and later tool results can consume additional space.
+
+### Project search
+
+Use a disposable pgvector database. Run `scripts/bench_project_search.py`
+with `--database-url` pointing to that database and `--searches 120`.
+Repeat in a fresh disposable database with `--vacuum`. Each run uses
+50 documents with 200 chunks each and 20 queries per shape. The database
+container had one CPU and 768 MiB of memory.
+
+| Database state | Median | Overall p95 | Slowest shape p95 | Container peak memory |
+|---|---:|---:|---:|---:|
+| Fresh load | 50.7 ms | 267.6 ms | 273.4 ms | 436.3 MiB |
+| After vacuum | 37.9 ms | 269.4 ms | 273.4 ms | 432.7 MiB |
+
+Both runs met the 300 ms p95 target for every shape. Vector-only search
+was the slowest. Container peaks include seeding and cache. The separate
+benchmark client peaked below 69 MiB RSS. Neither benchmark measures live
+embedding, inference, speech generation or end-to-end response time.
 
 ## Course question answering
 

@@ -25,7 +25,7 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 
 ## P2 · Make sources easy to follow
 
-### P2.1 Document intelligence · in progress
+### P2.1 Document intelligence
 
 - [x] Establish document and project QA baselines. Add course fixtures and trace
   which passages reach the router ([#28](https://github.com/udaravima/natural-reader/pull/28) through [#31](https://github.com/udaravima/natural-reader/pull/31)).
@@ -42,7 +42,7 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
   synthetic audio and a scripted reply.
 - [x] Verify retained-version comparisons, missing text, removed versions
   and nonmember access in the [route tests](../server/tests/test_project_documents_routes.py).
-- [ ] Review context size, latency and memory before release preparation.
+- [x] Review [context size, latency and memory](TESTING.md#chat-resource-review) on synthetic workloads.
 
 ### P2.2 Mobile
 

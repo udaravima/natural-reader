@@ -1037,3 +1037,21 @@ def test_other_tools_calls_are_resent_to_another_model_as_they_were():
     sent = _resent(history, "cloudp:big", history_tool_turns=4)
     assert next(m for m in sent if m.tool_calls).tool_calls[0].arguments == call["arguments"]
     assert next(m for m in sent if m.role == "tool").content == call["hot_result"]
+
+
+async def test_project_tool_definitions_share_the_prompt_budget_with_history():
+    from server.chat.tools import tool_spec
+
+    cfg = ChatConfig(prefetch="off")
+    ctx = ToolContext("u", None, project=PHONE_PROJECT)
+    history = [StoredMessage(f"m{i}", "user" if i % 2 == 0 else "assistant", "x" * 500, [])
+               for i in range(60)]
+    turn = _turn(history=history, window=8192, tools=DOC_TOOLS, tool_ctx=ctx, scope=PHONE_PROJECT.docs)
+    built = await build_context(turn, cfg)
+    specs = [vars(tool_spec(t, ctx)) for t in DOC_TOOLS]
+    schema_chars = len(json.dumps(specs, ensure_ascii=False, separators=(",", ":")))
+    total = sum(len(m.content) for m in built.messages) + schema_chars
+    assert total <= (turn.window - cfg.reply_reserve_tokens) * 4
+    assert built.messages[-1].content == turn.text
+    assert built.messages[-2].role == "assistant"
+    assert len(history) == 60
