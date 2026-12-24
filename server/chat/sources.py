@@ -111,10 +111,10 @@ def _citation_names(names: list[str]) -> dict[str, str]:
     return {key: name for key, name in labels.items() if name}
 
 
-def _bold_pages(answer: str, names: list[str]) -> tuple[dict[str, set[int]], set[int]]:
+def _attached_pages(answer: str, names: list[str]) -> tuple[dict[str, set[int]], set[int]]:
     """Resolve Markdown escapes and exclude page labels attached to filenames from the bare fallback."""
-    if not ("**" in answer or "__" in answer) or "(" not in answer:
-        return {}, {p for spec in _BARE_CITATION.findall(answer) for p in _page_numbers(spec)}
+    if not _BARE_CITATION.search(answer):
+        return {}, set()
     from markdown_it import MarkdownIt
 
     canonical = _citation_names(names)
@@ -138,14 +138,23 @@ def _bold_pages(answer: str, names: list[str]) -> tuple[dict[str, set[int]], set
                     if name and pages:
                         found.setdefault(name, set()).update(pages)
                     text = text.lstrip()[page.end():]
-            for spec in _BARE_CITATION.findall(text):
-                bare.update(_page_numbers(spec))
+            for page in _BARE_CITATION.finditer(text):
+                # Plain path followed by a page. Never treat a missing or
+                # ambiguous filename as a citation of the sole evidence file.
+                prefix = text[max(0, page.start() - 200):page.start()]
+                label = re.search(r"(?:^|\s)([^\s()]+\.[a-zA-Z][\w-]*(?: \(\d+\))?)\s+$", prefix)
+                if label:
+                    name = canonical.get(label[1].lower())
+                    if name:
+                        found.setdefault(name, set()).update(_page_numbers(page[1]))
+                else:
+                    bare.update(_page_numbers(page[1]))
     return found, bare
 
 
 def cited_pages(answer: str, names: list[str]) -> dict[str, set[int]]:
-    """Named citations including a bold Markdown filename followed by a page label."""
-    found, _ = _bold_pages(answer, names)
+    """Named citations including a plain or bold Markdown filename followed by a page label."""
+    found, _ = _attached_pages(answer, names)
     return _named_pages(answer, names, found)
 
 
@@ -190,8 +199,8 @@ def sources_by_document(answer: str, evidence: list[tuple[str, int | None, str]]
     present = [(doc_id, name) for doc_id, name in docs if doc_id in given]
     if not present:
         return []
-    bold, bare = _bold_pages(answer, [name for _, name in docs])
-    cited = _named_pages(answer, [name for _, name in docs], bold)
+    attached, bare = _attached_pages(answer, [name for _, name in docs])
+    cited = _named_pages(answer, [name for _, name in docs], attached)
     if len(present) != 1:
         bare = set()
     distinctive = _distinctive(answer, (runs for doc_id, _ in present for runs in given[doc_id].values()))

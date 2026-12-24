@@ -33,7 +33,9 @@ MAX_ROWS = 100   # the word rank of a row no word search found: past WORD_BYPASS
 # such evidence: it must pass the floor like any other row, and is labelled.
 WORD_BYPASS_RANKS = 3
 NONE_FOUND = "No passages about this in the document."
-NONE_FOUND_PROJECT = "No passages about this in the project's documents."
+NONE_FOUND_PROJECT = ("This search found no matching passages in the selected documents. "
+                      "Use a specific term from earlier evidence if one is available. "
+                      "If support is missing, say which part you could not verify without guessing or citing it.")
 # The id of the search the app runs before the model (v2.4 Task B), shown to
 # the model as its own call. Nine alphanumerics: some OpenAI-compatible
 # backends (Mistral's API, as reported) accept only that shape.

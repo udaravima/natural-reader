@@ -189,8 +189,11 @@ function splitText(node, m, previous) {
         if (hit.index < last) continue; // inside what the previous hit took
         const found = hitNodes(node.value, hit, m);
         if (!found) continue; // not a citation: left as text
-        if (attached && hit[0].startsWith('(') && !hit.groups?.name && !node.value.slice(0, hit.index).trim()) {
-            const docId = m.docIds.get(label);
+        const before = node.value.slice(Math.max(0, hit.index - LOOKBACK), hit.index);
+        const plain = m.docIds.size && /(?:^|\s)([^\s()]+\.[a-zA-Z][\w-]*(?: \(\d+\))?)\s+$/u.exec(before);
+        const explicit = plain ? plain[1].toLowerCase() : attached && !before.trim() && label;
+        if (explicit && hit[0].startsWith('(') && !hit.groups?.name) {
+            const docId = m.docIds.get(explicit);
             if (!docId) continue;
             for (const piece of found.nodes) {
                 if (piece.type === 'link') piece.data.hProperties['data-cite-doc'] = docId;

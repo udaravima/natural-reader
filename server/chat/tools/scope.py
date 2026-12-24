@@ -57,6 +57,19 @@ def resolve_document(scope: list[ScopeDoc], value: Any) -> ScopeDoc | None:
     return None
 
 
+def _project_match(docs: list[ScopeDoc], value: Any) -> ScopeDoc | None:
+    """Exact refs and paths first. Resolve short names across the whole
+    authorized list, including documents still being indexed."""
+    exact = resolve_document(docs, value)
+    if exact or not isinstance(value, str):
+        return exact
+    key = value.strip().strip('"').strip().casefold()
+    if not key or "/" in key or key.isdigit() or _NUMBERED.fullmatch(key):
+        return None
+    matches = [d for d in docs if d.name.rsplit("/", 1)[-1].casefold() == key]
+    return matches[0] if len(matches) == 1 else None
+
+
 def resolve_documents(scope: list[ScopeDoc], values: Any,
                       listed: list[ScopeDoc] = ()) -> tuple[list[ScopeDoc], list[ScopeDoc], list[str]]:
     """`resolve_document` for a list: (found, waiting, unknown). `found` has each document of `scope` once, in
@@ -66,10 +79,10 @@ def resolve_documents(scope: list[ScopeDoc], values: Any,
     found: list[ScopeDoc] = []
     waiting: list[ScopeDoc] = []
     unknown: list[str] = []
+    docs = list(listed) if listed else scope
     for value in values:
-        doc, bucket = resolve_document(scope, value), found
-        if doc is None:
-            doc, bucket = resolve_document(list(listed), value), waiting
+        doc = _project_match(docs, value)
+        bucket = found if doc in scope else waiting
         if doc is None:
             unknown.append(display_name(value))
         elif doc not in bucket:
@@ -127,10 +140,9 @@ def named_in_project(scope: list[ScopeDoc], value: Any, ctx, *, open_if_missing:
         if open_if_missing and (found := open_document(scope)) is not None:
             return found
         return {"error": f"document is required: use a number or name from the list: {choices_text(scope)}."}
-    found = resolve_document(scope, value)
-    if found is not None:
-        return found
-    listed = resolve_document(list(ctx.project.docs), value)
+    listed = _project_match(list(ctx.project.docs), value)
+    if listed in scope:
+        return listed
     if listed is not None:   # in the project, but not indexed (or reindexing)
         return {"error": _not_searchable(listed)}
     return {"error": f"Unknown document: {display_name(value)}. "

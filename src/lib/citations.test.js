@@ -344,3 +344,12 @@ it('uses unique basenames but leaves duplicate folder names ambiguous', () => {
 it('does not assign a bare page to the first of several evidence documents', () => {
     expect(citationDocs({ toolCalls: [A, B].map(docId => ({ result_summary: { ok: true, docId } })) }).single).toBeNull();
 });
+
+it('binds a plain path to its page without guessing at an ambiguous or unknown name', () => {
+    const names = [{ name: 'starter/README.md', docId: A }, { name: 'solution/README.md', docId: B }];
+    expect(linksIn(run('It was 1.5 (page 1)', names))[0].page).toBe(1);
+    const text = 'See starter/README.md (page 1) or solution/README.md (pages 2 and 5).';
+    expect(linksIn(run(text, names)).map(l => [l.doc, l.page])).toEqual([[A, 1], [B, 2], [B, 5]]);
+    expect(linksIn(run('README.md (page 1) or other/README.md (page 2)', names))).toEqual([]);
+    expect(textOf(run(text, names))).toBe(text);
+});

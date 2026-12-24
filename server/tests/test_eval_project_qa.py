@@ -1032,3 +1032,35 @@ def test_named_source_report_distinguishes_missing_searched_and_wrongly_cited():
     assert "not cited (USER_GUIDE.md)" in pq._detail(searched)
     assert "cited the wrong document (README.md)" in pq._detail(wrong)
     assert not any(r.passed for r in (absent, searched, wrong))
+
+
+def test_course_answers_need_the_correct_path_and_both_links():
+    starter, prerequisite, follow, missing = pq.cases_for("course")
+    names = list(pq.COURSE)
+
+    def passed(case, answer):
+        return pq.score(case, answer, [], names, offered=False).passed
+
+    assert all(c.web == "off" for c in pq.COURSE_CASES)
+    assert passed(starter, "Cedar, 37 samples (labs/starter/README.md, page 1)")
+    assert not passed(starter, "Cedar, 37 samples (README.md, page 1)")
+    assert not passed(starter, "Cedar 37 or Maple 83 (labs/starter/README.md, page 1)")
+    claim = "Amber (Schedule.md, page 1) requires a timing diagram and loopback log"
+    assert not passed(prerequisite, claim)
+    assert passed(prerequisite, claim + " (Handbook.md, page 1)")
+    assert follow.setup and passed(follow, "Submit a packet trace (Handbook.md, page 1)")
+    assert not passed(follow, "Submit a packet trace (Handbook.md, page 2)")
+    refusal = "The course documents do not specify the grading weight."
+    assert passed(missing, refusal)
+    assert passed(missing, "Lab 3 is listed. " + refusal)
+    for suffix in (" It might be 20%.", " (Handbook.md, page 1)", " Probably ten percent."):
+        assert not passed(missing, refusal + suffix)
+
+
+async def test_course_eval_preserves_nested_paths(db_conn, tmp_path, monkeypatch):
+    from server.chat.project_scope import load_project_scope
+    monkeypatch.setenv("DOC_STORAGE_DIR", str(tmp_path))
+    user = await doc_qa.eval_user(db_conn, sub="course-test", email="course@example.com")
+    pid, _ = await pq.seed_project(db_conn, user, pq.project_documents("course"), name="Course")
+    scope = await load_project_scope(db_conn, user, pid, open_doc_id=None)
+    assert {d.name for d in scope.docs} == set(pq.COURSE)

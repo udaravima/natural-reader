@@ -466,7 +466,7 @@ async def test_search_documents_covers_the_project_sorted_by_cosine(db_conn, mon
     assert [p["docId"] for p in summary["passages"]] == [A2, A2, B]
 
 
-async def test_a_project_search_that_finds_nothing_says_the_project_has_none(db_conn, monkeypatch):
+async def test_a_project_search_miss_is_limited_to_the_selection(db_conn, monkeypatch):
     """Task 14: "in the document" would be false of a project; document scope keeps its own wording
     (test_chat_tools: test_passages_below_the_floor_are_dropped_and_none_left_says_so)."""
     from dataclasses import replace
@@ -481,7 +481,11 @@ async def test_a_project_search_that_finds_nothing_says_the_project_has_none(db_
     strict = replace(ctx, cfg=ChatConfig(search_min_score=1.01))       # nothing reaches the floor
     run = await _call(strict, "search_documents", {"query": "zzzqx"})
     assert run.ok and run.result["passages"] == []
-    assert run.result["message"] == "No passages about this in the project's documents."
+    assert "no matching passages in the selected documents" in run.result["message"]
+    assert "without guessing or citing" in run.result["message"]
+    narrowed = await _call(strict, "search_documents", {"query": "zzzqx", "documents": [1]})
+    assert narrowed.result["message"] == run.result["message"]
+    assert not strict.evidence
 
 
 async def test_a_document_scope_turn_keeps_its_single_document_tools(db_conn, monkeypatch):
@@ -675,3 +679,34 @@ async def test_file_filter_applies_before_retrieval(db_conn, app):
     assert response.status_code == 200
     prompt = app[1].calls[0]["messages"][0].content
     assert "labs/starter/lesson.md" in prompt and "Beta.md" not in prompt
+
+
+async def test_follow_link_into_selected_handbook_without_reading_another_course(db_conn, monkeypatch):
+    from server.chat.project_scope import load_selected_scope
+    from unittest.mock import AsyncMock
+
+    shim_pool(monkeypatch, db_conn, sd_tool, rp_tool)
+    embed = AsyncMock(return_value=[1.0] + [0.0] * (EMBEDDING_DIM - 1))
+    monkeypatch.setattr(sd_tool, "embed_query", embed)
+    user = await member(db_conn, "student")
+    pid = await seed.make_project(db_conn, user.user_id)
+    ids = []
+    for doc, path, content in (
+        (A1, "first/Schedule.md", "Lab 7 requires Quartz. See Handbook.md."),
+        (B, "first/Handbook.md", "Quartz requires a timing plot."),
+        (C, "second/Handbook.md", "Quartz requires a voltage trace."),
+    ):
+        await _doc(db_conn, doc, user, path.split("/")[-1], pages=1)
+        ids.append(str(await seed.place_doc(db_conn, pid, doc, user.user_id)))
+        await db_conn.execute("UPDATE project_documents SET relative_path=%s WHERE project_doc_id=%s", (path, ids[-1]))
+        await _chunk(db_conn, doc, 0, 1, content)
+    selected = await load_selected_scope(db_conn, user.user_id, (str(pid),), {str(pid): set(ids[:2])})
+    ctx = ToolContext(user.user_id, None, project=selected)
+    first = await _call(ctx, "search_documents", {"query": "Lab 7", "documents": ["Schedule.md"]})
+    assert "Quartz" in first.result["passages"][0]["text"]
+    second = await _call(ctx, "read_document_pages", {"document": "Handbook.md", "first_page": 1})
+    assert "timing plot" in second.result["pages"][0]["text"]
+    assert {doc for doc, _, _ in ctx.evidence} == {A1, B}
+    denied = await _call(ctx, "read_document_pages", {"document": "second/Handbook.md", "first_page": 1})
+    assert not denied.ok
+    embed.assert_awaited_once()
