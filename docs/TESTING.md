@@ -76,6 +76,15 @@ The playhead held through wake and resumed with system Play. Chrome
 reported the tab as visible during the timer run, so this does not verify
 a fully suspended tab.
 
+A separate desktop Chromium check used a 412 × 960 viewport and a
+synthetic clip. After starting playback, detach Playwright so it no longer
+forces focus. Use the DevTools Protocol to set the page lifecycle to
+`frozen`, advance the test clock past the timer deadline, then set it to
+`active`. Confirm the document received `freeze` and `resume` while hidden.
+The browser can pause audio itself, so also verify the timer reads Off.
+The automated journey dispatches the wake events directly for repeatability.
+This does not cover an incoming call or an Android process being killed.
+
 ## Offline page audio
 
 Chromium saves two synthetic sentences, disconnects the browser context
