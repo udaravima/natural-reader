@@ -3,7 +3,7 @@
  * chat citation (Task 6). Pure orchestration over what App hands in, so the
  * flow is tested without mounting App:
  *   fetchDocFile(docId, name) → File     (src/lib/serverDocFile.js)
- *   processFile(file) → { numPages } | null   (usePdfEngine)
+ *   processFile(file, docId) → { numPages } | null   (usePdfEngine)
  *   showToast(message, ms), showReader(), goToPage(n)
  */
 
@@ -18,7 +18,7 @@
 export async function openServerDoc(deps, docId, name) {
     try {
         const file = await deps.fetchDocFile(docId, name);
-        const opened = await deps.processFile(file);
+        const opened = await deps.processFile(file, docId);
         if (!opened) throw new Error("the reader couldn't load this file.");
         deps.showReader();
         return opened;

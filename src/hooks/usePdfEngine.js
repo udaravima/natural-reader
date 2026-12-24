@@ -81,9 +81,22 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     }, []);
 
     // --- READING PROGRESS PERSISTENCE ---
+    const [position, setPosition] = useState(null);
     useEffect(() => {
-        saveReadingProgress(pdfFileName, currentPage, currentSentenceIndex);
-    }, [pdfFileName, currentPage, currentSentenceIndex]);
+        if (!position) return;
+        const hide = () => { if (document.hidden) position.flush(); };
+        document.addEventListener('visibilitychange', hide);
+        window.addEventListener('pagehide', position.flush);
+        return () => {
+            document.removeEventListener('visibilitychange', hide);
+            window.removeEventListener('pagehide', position.flush);
+            position.flush();
+        };
+    }, [position]);
+    useEffect(() => {
+        if (position) position.update(currentPage, currentSentenceIndex);
+        else saveReadingProgress(pdfFileName, currentPage, currentSentenceIndex);
+    }, [pdfFileName, currentPage, currentSentenceIndex, position]);
 
     // --- AUTO-SCROLL TO CURRENT SENTENCE ---
     useEffect(() => {
@@ -152,6 +165,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
             if (seq !== renderSeqRef.current) return;
             const textLayerDiv = textLayerRef.current;
             if (textLayerDiv) {
+                textLayerDiv.dataset.page = String(pageNum);
                 textLayerDiv.innerHTML = '';
                 textLayerDiv.style.width = `${viewport.width}px`;
                 textLayerDiv.style.height = `${viewport.height}px`;
@@ -262,31 +276,24 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
 
     // --- FILE PROCESSING ---
     // Apply saved reading progress (or reset to page 1) for the just-loaded document.
-    const applySavedProgress = (fileName, totalPages) => {
-        const savedProgress = loadReadingProgress(fileName);
-        if (savedProgress && savedProgress.page <= totalPages) {
-            setCurrentPage(savedProgress.page);
-            setTimeout(() => {
-                // Only if the reader is still on the saved page: a page set
-                // right after opening (a chat citation) wins, and a sentence
-                // index from another page would start playback mid-page.
-                if (prevPageRef.current !== savedProgress.page) return;
-                if (savedProgress.sentenceIndex >= 0) {
-                    setCurrentSentenceIndex(savedProgress.sentenceIndex);
-                    playbackIndexRef.current = savedProgress.sentenceIndex;
-                }
-            }, 500);
-            setStatus(`Resumed from page ${savedProgress.page}`);
-        } else {
-            setCurrentPage(1);
-            setCurrentSentenceIndex(-1);
-            playbackIndexRef.current = -1;
-        }
+    const applySavedProgress = (fileName, totalPages, session = null) => {
+        setPosition(session);
+        const savedProgress = session?.initial ?? loadReadingProgress(fileName);
+        // Restore both fields in the document load. A delayed update can
+        // overwrite an intervening citation, playback or another document.
+        const valid = Number.isInteger(savedProgress?.page) &&
+            savedProgress.page >= 1 && savedProgress.page <= totalPages;
+        const index = valid && Number.isInteger(savedProgress.sentenceIndex)
+            ? Math.max(-1, savedProgress.sentenceIndex) : -1;
+        setCurrentPage(valid ? savedProgress.page : 1);
+        setCurrentSentenceIndex(index);
+        playbackIndexRef.current = index;
+        if (valid) setStatus(`Resumed from page ${savedProgress.page}`);
     };
 
     // Load a plain-text document from a UTF-8 string: paginate, set state,
     // and clear PDF-only state so the viewer renders the text path.
-    const loadTextDocument = (rawText, fileName, { inLibrary = false, bytes = null } = {}) => {
+    const loadTextDocument = (rawText, fileName, { inLibrary = false, bytes = null, session } = {}) => {
         const sentences = segmentSentences(rawText);
         const pages = paginateSentences(sentences, SENTENCES_PER_TEXT_PAGE);
         setPdfDoc(null);
@@ -299,14 +306,14 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         setDocLoadId((n) => n + 1);
         setDocInLibrary(inLibrary);
         setDocBytes(inLibrary ? null : bytes);
-        applySavedProgress(fileName, pages.length);
+        applySavedProgress(fileName, pages.length, session);
         return pages.length;
     };
 
     // Load a markdown document: parse blocks, paginate paragraph-aware, then
     // hand off to the markdown renderer. segmentMarkdown() gives the spoken
     // sentences (plain text from the AST; tables row by row, code announced).
-    const loadMarkdownDocument = (rawText, fileName, { inLibrary = false, bytes = null } = {}) => {
+    const loadMarkdownDocument = (rawText, fileName, { inLibrary = false, bytes = null, session } = {}) => {
         const blocks = segmentMarkdown(rawText);
         const pages = paginateMarkdownBlocks(blocks, SENTENCES_PER_TEXT_PAGE);
         setPdfDoc(null);
@@ -319,7 +326,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         setDocLoadId((n) => n + 1);
         setDocInLibrary(inLibrary);
         setDocBytes(inLibrary ? null : bytes);
-        applySavedProgress(fileName, pages.length);
+        applySavedProgress(fileName, pages.length, session);
         return pages.length;
     };
 
@@ -351,7 +358,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     // Resolves `{ numPages }` once the document is open in the reader, null
     // if it couldn't be (callers that pick a file ignore it; opening a
     // server document or a citation waits on it — see App.jsx openServerDoc).
-    const processFile = (file) => new Promise((resolve) => {
+    const processFile = (file, session = null) => new Promise((resolve) => {
         if (!file || !isLibLoaded) { resolve(null); return; }
         const detected = detectFileType(file);
         const fileName = file.name;
@@ -378,7 +385,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
                     setDocInLibrary(true);
                     setDocBytes(null);
 
-                    applySavedProgress(fileName, doc.numPages);
+                    applySavedProgress(fileName, doc.numPages, session);
 
                     getRecentBooks().then(setRecentBooks);
 
@@ -412,8 +419,8 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
                     await persistBook(file, { page: 1, sentenceIndex: -1 });
 
                     const numPages = detected === 'markdown'
-                        ? loadMarkdownDocument(rawText, fileName, { inLibrary: true })
-                        : loadTextDocument(rawText, fileName, { inLibrary: true });
+                        ? loadMarkdownDocument(rawText, fileName, { inLibrary: true, session })
+                        : loadTextDocument(rawText, fileName, { inLibrary: true, session });
                     getRecentBooks().then(setRecentBooks);
                     resolve({ numPages });
                 } catch (e) {
@@ -581,6 +588,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     // Reading progress was already persisted by the progress effect, so the
     // doc will resume at the right spot the next time the user opens it.
     const closeDocument = () => {
+        setPosition(null);
         setPdfDoc(null);
         setPdfFileName('');
         setDocBytes(null);

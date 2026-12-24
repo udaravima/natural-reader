@@ -139,6 +139,56 @@ document and page with **pause**, **stop**, and the name, which takes you back
 to the page being read. Pause keeps the control there; Stop removes it.
 Opening a different document pauses the narration.
 
+**Resuming across devices.** Open the same file from **From Library** on
+both devices using the same account. The reader saves your page and
+sentence on the server about every five seconds while you move through
+the document. It also tries to save when you hide or close the document.
+Wait a few seconds before switching devices. Reopen the document to pick
+up the latest position. Read aloud starts the saved sentence again.
+
+A chat citation takes you to the cited page. If another device has already
+saved a newer position, the older tab stops syncing and shows a notice.
+Reopen from the Library to resume syncing. A connection failure can leave
+your last few changes unsaved.
+
+**Local files and recent copies.** Picking a file from your device, a local
+folder or the browser's recent files keeps reading progress in that browser.
+These positions last up to seven days and use your account and the file
+name, so identically named local files can share a position. The first
+Library open starts on page one if there is no server position yet.
+
+**Offline listening (prototype).** While connected, choose a server voice,
+pause narration and open **Reading preferences → Save page offline**.
+Wait until the page appears under **Saved pages**. Repeat for the next
+pages you want, up to 24 MiB of audio per tab. Use **Read aloud** as usual.
+If the device reports it is offline, narration pauses before an unsaved
+page. Keep this tab open. A suspended or discarded tab can lose its audio.
+
+**Delete saved audio** stops playback and removes the saved pages after
+confirmation. Changing document, voice or speed, reloading, leaving the
+site or signing out also clears the saved pages. The browser keeps them
+in memory only. The separate WAV export saves a file on your device
+that you manage yourself.
+
+**Sleep timer.** In Reading preferences, choose 15, 30, 45 or 60 minutes.
+The clock starts immediately and keeps counting while paused. A moon marks
+the preferences button until the timer ends. Open it to check the end time
+or choose **Off**. At the deadline, active narration pauses. Press Read aloud
+to resume. If your browser suspends the tab, the pause can happen late.
+Stop, opening another document or reloading the tab clears the timer.
+
+**Phone media controls.** Start a document with a server voice. On supported
+browsers, look for **Natural Reader** in the system media controls. The app
+leaves the document name out of the media title. Use **Pause** and **Play**
+to hold and resume the current sentence. If the phone interrupts the audio,
+return to the reader and press **Read aloud** to continue. The position is
+kept while the same audio clip is loaded.
+
+Available buttons vary by phone and browser. If the system ignores Stop,
+use the app's Stop button. Browser voices and suspended tabs may require
+returning to the app. Background playback still needs a connection to
+generate new sentences.
+
 A reply you asked for keeps being written when you leave Chat, and is there
 when you come back.
 
@@ -1261,6 +1311,17 @@ still counts. Reopen the chat to see saved progress under **Still generating…*
 Only one reply can run in a chat at a time. **Stop** ends generation and keeps
 the partial reply. Live Talk sessions still end when you leave.
 
+**Check a citation.** If several folders contain the same filename, use
+the full path in your question, for example `labs/starter/README.md`.
+A short filename in a citation can link to a nested file when the name is
+unique in that reply's scope. A bare page number needs a single source.
+
+When you follow a page link immediately after a direct quotation, supported
+browsers highlight the quote if it matches once in a single text segment on
+that page (12–400 characters). For a paraphrase, repeated text or text split
+by formatting, check the page manually. A highlight locates the wording.
+Read the surrounding sentences to check the claim.
+
 **Follow the reply.** Expand a tool line to inspect the request and result.
 A search marked **Running in background** can stay open while the assistant
 does something else. With thinking enabled, models that share thinking can
@@ -1319,13 +1380,22 @@ each message, and citations in earlier replies still open their documents, even
 after you change what the chat is about. See [Asking a whole
 project](#asking-a-whole-project) for what a project chat does.
 
-**Sources:** under a reply that used your document, chips such as
-**Sources: p. 3 · p. 8** open the pages the answer came from, even when the
-reply doesn't cite them itself. When nothing in the reply matches a page
-(for example "the document doesn't cover this"), the chips read
-**Searched (not cited)** and list the pages that were looked at. In a project
-chat each document gets its own chip (**Guide.md · p. 3 · p. 6**), and pages
-from the web show as links under **Web sources**.
+**Check the sources under an answer.** Select a page number to open it.
+For a project, the filename beside the page identifies the document.
+Each displayed page appears under one label, in this order of priority.
+
+- **Cited** means the answer links to the page. If the same page has two
+  different quotations, select the inline link beside the one you want.
+- **Read** means the page reader or extraction tool returned evidence from
+  the page without an inline citation.
+- **Matched** means the saved answer matched a source page, for example
+  through shared wording, without a linked citation.
+- **Searched** means a search returned a passage without a recorded read,
+  match or linked citation.
+
+These labels describe the saved evidence. A citation alone cannot confirm
+that the claim is correct. Expand the tool lines to inspect more search
+results. Older chats can lack tool details. Web links remain under **Web sources**.
 
 **Citations:** when a reply used your document, the page numbers it cites
 ("page 4", "(page 4)") are links. Clicking one opens that document in the
@@ -1800,6 +1870,20 @@ previous version, open it from history and choose **This document** in Chat.
 To ask across every document you can open, choose **All library documents**. To
 ask a few projects at once, choose **Select projects or groups…**.
 
+**Listen to a project briefing**
+
+1. Start an empty chat and select a project or a group of projects. Leave
+   the message box empty and remove any pins or attachments.
+2. Select **Draft a project briefing**. This fills the message box with an
+   editable request for a short summary with file and page citations.
+   Add a topic if you want to narrow the briefing, then press **Send**.
+3. Choose **Read aloud** on the answer. Use **Pause**, **Resume** or
+   **Stop** to control playback. Open a cited page to check a finding.
+
+The request asks for up to 120 words and for gaps or disagreements to be
+mentioned. The model may miss details. Check the linked evidence before
+using the summary.
+
 **Start one**
 
 1. Open **Library** and its **Projects** tab, and click a project.
@@ -1832,10 +1916,9 @@ all on a slow model.
 - Each fact from a document is followed by its document and page, such as
   **(Guide.md, page 7)**. Click it and that document opens at that page in the
   reader. A document name that isn't in the project is plain text, not a link.
-- Under the answer, **Sources** has a chip per document with the pages the
-  answer used (**Guide.md · p. 3 · p. 6**); click a page to open it.
-  **Searched (not cited)** lists documents and pages that were looked at but
-  not used.
+- Under the answer, select a page beside a document name to open it.
+  **Cited**, **Read**, **Matched** and **Searched** distinguish the evidence
+  for each displayed page.
 - When the project's documents don't cover part of your question, the
   assistant says so. It may add what it knows in general, introduced as not
   from the documents and never with a page. If it needs current or outside

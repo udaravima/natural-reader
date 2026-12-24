@@ -74,6 +74,91 @@ describe('the narration loop keeps going', () => {
         expect(h.state.index).toBe(0);
     };
 
+    it('starts at the saved sentence when reopening a document', async () => {
+        const h = start({ currentSentenceIndex: 1, playbackIndexRef: { current: 1 } });
+        act(() => h.result.current.handlePlayPause());
+        await waitFor(() => expect(plays).toBe(1));
+        expect(h.state.index).toBe(1);
+    });
+
+    it('preserves the restored sentence when a new document replaces active narration', async () => {
+        const h = start({ docLoadId: 1 });
+        await play(h);
+        h.setCurrentSentenceIndex.mockClear();
+        h.rerender(h.props({ docLoadId: 2, currentPage: 2, currentSentenceIndex: 1 }));
+        act(() => h.result.current.pauseNarration());
+        expect(h.setCurrentSentenceIndex).not.toHaveBeenCalled();
+    });
+
+    it('replaces the sleep deadline and resumes the same clip after expiry', async () => {
+        const h = start();
+        await play(h);
+        const [clip] = playing;
+        clip.currentTime = 2;
+        vi.useFakeTimers();
+        act(() => h.result.current.sleepTimer.setMinutes(15));
+        act(() => h.result.current.sleepTimer.setMinutes(30));
+        act(() => vi.advanceTimersByTime(15 * 60000));
+        expect(playing.has(clip)).toBe(true);
+        act(() => vi.advanceTimersByTime(15 * 60000));
+        expect(playing.size).toBe(0);
+        expect(h.result.current.narrationHeld).toBe(true);
+        expect(h.result.current.sleepTimer.endsAt).toBeUndefined();
+        act(() => h.result.current.handlePlayPause());
+        expect(playing.has(clip)).toBe(true);
+        expect(clip.currentTime).toBe(2);
+    });
+
+    it('leaves a manual pause alone when the sleep timer expires', async () => {
+        const h = start();
+        await play(h);
+        vi.useFakeTimers();
+        act(() => h.result.current.sleepTimer.setMinutes(15));
+        act(() => h.result.current.handlePlayPause());
+        window.speechSynthesis.cancel.mockClear();
+        act(() => vi.advanceTimersByTime(15 * 60000));
+        expect(plays).toBe(1);
+        expect(window.speechSynthesis.cancel).not.toHaveBeenCalled();
+        expect(h.result.current.sleepTimer.endsAt).toBeUndefined();
+    });
+
+    it.each(['stopPlayback', 'pauseNarration', 'off'])('clears the timer on %s', action => {
+        const h = start();
+        act(() => h.result.current.sleepTimer.setMinutes(15));
+        act(() => action === 'off' ? h.result.current.sleepTimer.setMinutes(0) : h.result.current[action]());
+        expect(h.result.current.sleepTimer.endsAt).toBeUndefined();
+    });
+
+    it('holds a native interruption at the same playhead until the reader resumes', async () => {
+        const h = start();
+        await play(h);
+        const [clip] = playing;
+        clip.currentTime = 1.25;
+        act(() => {
+            clip.pause();
+            clip.dispatchEvent(new Event('pause'));
+        });
+        expect(h.result.current.isPlaying).toBe(false);
+        expect(h.result.current.narrationHeld).toBe(true);
+        act(() => h.result.current.handlePlayPause());
+        await waitFor(() => expect(playing.has(clip)).toBe(true));
+        expect(clip.currentTime).toBe(1.25);
+        expect(h.state.index).toBe(0);
+        act(() => clip.dispatchEvent(new Event('pause')));
+        expect(h.result.current.isPlaying).toBe(true);
+    });
+
+    it('retains the first sentence if the browser blocks playback', async () => {
+        HTMLMediaElement.prototype.play.mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'));
+        const h = start();
+        act(() => h.result.current.handlePlayPause());
+        await waitFor(() => expect(h.result.current.isPlaying).toBe(false));
+        expect(h.result.current.narrationHeld).toBe(true);
+        act(() => h.result.current.handlePlayPause());
+        await waitFor(() => expect(plays).toBe(1));
+        expect(h.state.index).toBe(0);
+    });
+
     it('Skip plays the next sentence', async () => {
         const h = await (async () => { const x = start(); await play(x); return x; })();
         h.rerender(h.props({ currentSentenceIndex: 0 }));

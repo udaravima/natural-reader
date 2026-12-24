@@ -236,3 +236,25 @@ async def test_move_preserves_versions_and_searches_only_current_text(db_conn, p
         assert await matches() == []
         doc = (await c.get(base + "/documents")).json()[0]
         assert (doc["name"], doc["version"]) == (path, 2)
+
+
+async def test_comparison_requires_access_and_two_retained_versions_with_text(db_conn, proj):
+    owner, pid, document = proj
+    outsider = await member(db_conn, "outsider", caps=("reader",))
+    url = f"/v1/projects/{pid}/history/{document}/compare?before=1&after=2"
+    versions = f"/v1/projects/{pid}/documents/{document}/versions"
+    async with _client(db_conn, owner) as client:
+        assert (await client.get(url)).status_code == 404
+        assert (await client.post(versions + "/from-library", json={"doc_id": C2})).status_code == 201
+        for doc, text in [(C1, "old"), (C2, "new")]:
+            response = await client.get(url)
+            assert response.status_code == 409 and response.json()["detail"]["error"] == "no_text"
+            await db_conn.execute(
+                "INSERT INTO doc_chunks(doc_id,ord,page,chunk_type,text,text_hash,embedding_model) "
+                "VALUES (%s,0,1,'page',%s,%s,'m')", (doc, text, doc))
+        lines = (await client.get(url)).json()["lines"]
+        assert "-old" in lines and "+new" in lines
+        async with _client(db_conn, outsider) as other:
+            assert (await other.get(url)).status_code in (403, 404)
+        assert (await client.delete(versions + "/1")).status_code == 204
+        assert (await client.get(url)).status_code == 404

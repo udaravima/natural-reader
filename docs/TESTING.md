@@ -7,6 +7,7 @@ have been run live. The other test files are listed by area under
 [Everything else](#everything-else-by-area), without their cases. Use it to answer "if I change X, what must stay green?" and to
 spot a feature that shipped without coverage.
 
+- [Chat resource review](#chat-resource-review)
 - [Chat release checks](#chat-release-checks)
 - [How to run](#how-to-run)
 - [Feature → test ownership](#feature--test-ownership)
@@ -37,6 +38,165 @@ spot a feature that shipped without coverage.
 - [Known gaps](#known-gaps)
 
 ---
+
+## Mobile narration checks
+
+Use a fictional text file with several sentences. The Chromium journey
+checks that a native pause updates the mobile controls and the same clip
+resumes. Hook tests cover unsupported media actions, a blocked first play,
+repeated actions and handing control back when narration ends.
+
+1. Start server narration and check for the generic Natural Reader media
+   title. Hide the tab and try system Pause and Play twice. Confirm the
+   playhead advances only during playback.
+2. Repeat with the display off, then check the visible lock-screen controls.
+   Record the browser and Android versions, supported actions and whether
+   playback crosses a sentence boundary.
+3. Interrupt a synthetic sample with another audio source. Check that a
+   pause keeps the same clip and that a deliberate Stop releases the session.
+4. Check the in-app fallback when the platform omits or ignores an action.
+
+An Android 13 Chrome trial with a silent synthetic clip verified background
+Play and Pause with the tab hidden and with the screen off. A dispatched
+Stop left the sample playing.
+The test used system media commands and a simulated audio-element pause.
+Visible lock-screen controls and real call interruptions need separate checks.
+
+The mobile Chromium sleep timer test advances the clock past the deadline
+and simulates a visibility change. On a phone, also run a 15-minute timer
+with a longer synthetic document and the screen off. Record any delay,
+then resume and check the reading position.
+
+The v2.25.0 Android 13 check used Chrome 159 and silent clips. The phone
+resumed page two from desktop and a new desktop profile resumed page one
+using a shared simulated API. With API requests blocked, saved audio crossed
+40 sentences and continued on page two. Deletion stopped playback. In a
+separate run the timer paused at 900 seconds while Android reported Dozing.
+The playhead held through wake and resumed with system Play. Chrome
+reported the tab as visible during the timer run, so this does not verify
+a fully suspended tab.
+
+## Offline page audio
+
+Chromium saves two synthetic sentences, disconnects the browser context
+and checks that the second clip starts without another synthesis request.
+Confirmed deletion must stop the player and detach its source. Hook tests
+cover the memory cap, account changes, sign-out during synthesis, sign-out
+from another tab and leaving the page.
+
+On a phone, save two consecutive short pages and leave the third unsaved.
+Disconnect after both appear in the list. Start near the end of the first
+page, verify the transition to the second and check that playback pauses
+before the third. Reconnect and confirm the third page can play. Test
+cancellation and deletion while paused. Check the list again after changing
+accounts. This prototype requires an open tab and cannot start from a
+closed browser without a connection.
+
+## Reading positions
+
+Migration 047 stores one page, sentence and revision per account and
+document. Run the document file route tests on a disposable database to
+check independent accounts, loss of project membership and stale revisions.
+The Chromium Library journey uses two isolated browser profiles with a
+shared simulated API. The local file journey checks that opening a device
+file makes no position requests.
+
+For a device check, open a multi-page sample from the Library. Start
+narration on page two, pause after several sentences and wait six seconds.
+Open the same Library entry on a second device. Confirm page two and
+replay of the paused sentence. Change pages there, wait six seconds, then
+turn a page in the old tab. Expect a conflict notice. Reopen the document
+and check the second device's position. Repeat with a chat citation and
+check that the cited page wins.
+
+## Chat resource review
+
+Run `python -m scripts.bench_chat_context` from the repository root. It
+assembles the first model request from synthetic project names and text
+history without a database or model. Each row uses five warm-ups and 50
+timed builds, including the project map. Inputs omit outlines, attachments
+and custom profiles. Only document tools are offered.
+
+The following measurements are from one local run. The estimate divides
+message and compact tool definition characters by four. Spare space is the
+estimated window left after reserving 2,048 tokens for the answer.
+
+| Projects | Files | Prior pairs | Window | Pairs retained | Estimated input tokens | Spare | Build p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Single | 8 | 0 | 8,192 | 0 | 1,870 | 4,274 | 0.08 ms |
+| Selected | 50 | 40 | 8,192 | 17 | 5,970 | 174 | 0.29 ms |
+| Selected | 250 | 150 | 32,768 | 116 | 26,133 | 4,587 | 2.07 ms |
+| Single | 250 | 0 | 8,192 | 0 | 5,613 | 531 | 1.42 ms |
+| Single | 250 | 40 | 8,192 | 2 | 6,005 | 139 | 1.54 ms |
+
+Peak process RSS was 76.4 MiB including imports. Before counting tool
+definitions, the two 8,192-token follow-ups exceeded the estimated input
+budget by 807 and 1,039 tokens respectively. Trimming affects the request
+only. The stored conversation remains intact.
+
+A single project's map keeps every filename and can exceed its target.
+The 250-file map used 15,027 characters. For long conversations on small
+windows, select only the relevant folders or files. The estimate cannot
+guarantee a fit when fixed content alone is too large. Provider formatting,
+actual tokenization and later tool results can consume additional space.
+
+### Project search
+
+Use a disposable pgvector database. Run `scripts/bench_project_search.py`
+with `--database-url` pointing to that database and `--searches 120`.
+Repeat in a fresh disposable database with `--vacuum`. Each run uses
+50 documents with 200 chunks each and 20 queries per shape. The database
+container had one CPU and 768 MiB of memory.
+
+| Database state | Median | Overall p95 | Slowest shape p95 | Container peak memory |
+|---|---:|---:|---:|---:|
+| Fresh load | 50.7 ms | 267.6 ms | 273.4 ms | 436.3 MiB |
+| After vacuum | 37.9 ms | 269.4 ms | 273.4 ms | 432.7 MiB |
+
+Both runs met the 300 ms p95 target for every shape. Vector-only search
+was the slowest. Container peaks include seeding and cache. The separate
+benchmark client peaked below 69 MiB RSS. Neither benchmark measures live
+embedding, inference, speech generation or end-to-end response time.
+
+## Course question answering
+
+Use a disposable database with the app's normal test isolation. For a supervised
+live check, point `DATABASE_URL` at that database and configure local chat and
+embedding providers. Run one model at a time.
+
+```sh
+python scripts/eval_project_qa.py --variant course --model "$MODEL" --show-answers
+```
+
+The seven synthetic cases cover duplicate README filenames, a prerequisite
+split between a schedule and a handbook, a follow-up in the same chat, conflicting
+lab briefs, conflicting room assignments, a missing deadline and a missing grading weight. Web search is off.
+The revised brief must be cited by path and page without the obsolete board.
+Neither room assignment supersedes the other. Put each room and its citation
+on a separate line in either order, then write `Unresolved` on the last line.
+A swapped citation fails even when both rooms and pages appear in the answer.
+
+Both missing facts require an explicit refusal without numeric guesses or
+citations. The deadline case also flags weekdays, today, tomorrow and next
+week. These checks can miss other guesses or flag a date mentioned in a denial.
+Review the answer text before drawing conclusions.
+The follow-up may reuse earlier evidence. Check the tool trail and source
+chips separately from the answer score. These cases cover specific behaviors
+and do not establish an overall accuracy rate.
+
+For the five course questions with expected sources, each input line reports
+one file and page. `unseen` means no matching excerpt was observed. For
+example, `1/2 terms` means one of two expected terms appeared in excerpts
+from that page. The evaluator combines search passages, page reads, extracted
+quotes and prefetched excerpts across router calls in the scored turn, before
+provider formatting. Earlier material counts only if sent again as evidence.
+These observations do not change the score or prove that the provider kept
+the text or the model used it.
+
+For offline checks use `test_eval_project_qa.py`, `test_chat_project_scope.py`,
+`test_chat_tools.py`, `test_chat_sources.py` and `src/lib/citations.test.js`.
+The scoped search test follows a reference into a handbook while excluding a
+second course with a conflicting answer. It uses fixed vectors and no models.
 
 ## Chat release checks
 

@@ -4,7 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-## [2.24.0] — Release candidate
+## [2.25.0] — 2026-12-25
+
+[Release notes and upgrade checks](docs/Release_notes/RELEASE_NOTES_v2.25.0.md)
+
+- Save private Library positions by account and document with migration 047. Reject stale writes and restore the saved sentence when switching documents.
+- Add system Play and Pause, a sleep timer and opt-in offline audio for selected pages in the current tab.
+- Label source pages by how they contributed to an answer and offer an editable project briefing prompt.
+- Count tool definitions when trimming conversation history to leave room for the reply.
+
+- Project search recognizes full paths, unique filenames and multi-word titles in folders. Explicit file filters still take precedence on follow-up searches.
+- Page links accept unique short filenames. A bare page stays unlinked when several documents contributed evidence. Supported browsers highlight a unique, exact quotation immediately before a page citation.
+
+## [2.24.0] — 2026-12-24
 
 [Release notes and upgrade checks](docs/Release_notes/RELEASE_NOTES_v2.24.0.md)
 

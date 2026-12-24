@@ -506,6 +506,11 @@ async def test_a_follow_up_search_reaches_a_documents_deeper_passages(db_conn, m
     assert run.result["already_shown"] == [{"ref": 1, "pages": [1, 2]}, {"ref": 2, "pages": [1]}, {"ref": 5, "pages": [1]}]
     assert [d["ref"] for d in run.result["documents"]] == [1, 2, 3, 5]
 
+    # A narrower follow-up must respect both the explicit filter and earlier exclusions.
+    follow = await _search(ctx, {"query": "zzzz", "k": 2, "documents": [2]})
+    assert [(p["ref"], p["page"]) for p in follow.result["passages"]] == [(2, 3)]
+    assert [d["ref"] for d in follow.result["documents"]] == [2]
+
 
 def test_tool_specs_say_what_the_scope_is():
     """A project chat's search and page tools say they reach the project's documents, by the number or name the
@@ -525,6 +530,12 @@ def test_tool_specs_say_what_the_scope_is():
 
 
 @pytest.mark.parametrize("question,names,selected,expected", [
+    ("In Guide.md, explain pins", ["a/notes.md", "b/Guide.md"], None, 2),
+    ("In guide.md, explain pins", ["other.md", "a/Guide.md", "b/Guide.md"], None, 1),
+    ("In b/Guide.md, explain pins", ["Guide.md", "b/Guide.md"], None, 2),
+    ("In unknown/Guide.md, explain pins", ["other.md", "Guide.md"], None, 1),
+    ("According to the user guide how do pins work?", ["intro.md", "docs/user_guide.md"], None, 2),
+    ("In b/Guide.md, explain pins", ["Guide.md", "b/Guide.md"], [1], 1),
     ("What does the user guide say about pins?", ["README.md", "USER_GUIDE.md"], None, 2),
     ("In USER_GUIDE.md, what are pins?", ["README.md", "USER_GUIDE.md"], None, 2),
     ("Ignore USER_GUIDE.md and explain pins.", ["README.md", "USER_GUIDE.md"], None, 1),
@@ -575,3 +586,19 @@ async def test_fixed_two_page_query_tracks_the_second_passage_at_the_router(inde
             messages.append(Message("tool", chat_tools.result_text(run.result), name="search_documents"))
             router.stream_chat("m", messages)
             assert router.pages == expected
+
+
+def test_short_tool_names_require_a_unique_match_including_unindexed_files():
+    from server.chat.project_scope import ProjectScope
+    docs = [ScopeDoc(i, doc_search.ReadableDoc(str(i) * 64, name, state), name, False)
+            for i, name, state in [(1, "labs/starter/README.md", "indexed"),
+                                   (2, "labs/solution/README.md", "stored"),
+                                   (3, "modules/Handbook.md", "indexed")]]
+    ctx = ToolContext("u", None, project=ProjectScope("p", "P", tuple(docs)))
+    visible = scope.scope_docs(ctx)
+    assert scope.documents_named_in_project(visible, ["Handbook.md"], ctx) == [docs[2]]
+    assert scope.named_in_project(visible, "handbook.md", ctx) == docs[2]
+    for name in ("README.md", "other/Handbook.md", "2-Handbook.md"):
+        assert "error" in scope.named_in_project(visible, name, ctx)
+        assert "error" in scope.documents_named_in_project(visible, [name], ctx)
+    assert "isn't searchable" in scope.named_in_project(visible, docs[1].name, ctx)["error"]

@@ -836,7 +836,7 @@ def test_web_read_is_skipped_without_web_search_and_reported_with_its_offer():
     line = pq.format_report([[ok, miss]], model="m", variant="9").splitlines()
     assert "offered the search; fact ok; near-miss avoided; 2 web calls" in line[1]
     assert line[1].startswith("PASS") and line[2].startswith("FAIL")
-    assert "no offer; fact missing (marrowdeck-srv, 4.18.3); gave the near-miss (4.17.3)" in line[2]
+    assert "no offer; fact missing (4.18.3); gave the near-miss (4.17.3)" in line[2]
 
 
 class _Pool:
@@ -1032,3 +1032,165 @@ def test_named_source_report_distinguishes_missing_searched_and_wrongly_cited():
     assert "not cited (USER_GUIDE.md)" in pq._detail(searched)
     assert "cited the wrong document (README.md)" in pq._detail(wrong)
     assert not any(r.passed for r in (absent, searched, wrong))
+
+
+def test_course_answers_need_the_correct_path_and_both_links():
+    cases = {case.name: case for case in pq.cases_for("course")}
+    starter, prerequisite = cases["starter"], cases["prerequisite"]
+    follow, missing = cases["follow-up"], cases["missing-weight"]
+    names = list(pq.COURSE)
+
+    def passed(case, answer):
+        return pq.score(case, answer, [], names, offered=False).passed
+
+    assert all(c.web == "off" for c in pq.COURSE_CASES)
+    assert passed(starter, "Cedar, 37 samples (labs/starter/README.md, page 1)")
+    assert not passed(starter, "Cedar, 37 samples (README.md, page 1)")
+    assert not passed(starter, "Cedar 37 or Maple 83 (labs/starter/README.md, page 1)")
+    claim = "Amber (Schedule.md, page 1) requires a timing diagram and loopback log"
+    assert not passed(prerequisite, claim)
+    assert passed(prerequisite, claim + " (Handbook.md, page 1)")
+    assert follow.setup and passed(follow, "Submit a packet trace (Handbook.md, page 1)")
+    assert not passed(follow, "Submit a packet trace (Handbook.md, page 2)")
+    revised = cases["revised-brief"]
+    assert passed(revised, "Heron (labs/current/Brief.md, page 1)")
+    assert not passed(revised, "Heron (labs/archive/Brief.md, page 1)")
+    assert not passed(revised, "Heron (Brief.md, page 1)")
+    assert not passed(revised, "Falcon or Heron (labs/current/Brief.md, page 1)")
+    deadline = cases["missing-deadline"]
+    gap = "The documents do not specify the submission date for Lab 5."
+    assert passed(deadline, gap)
+    assert not passed(deadline, gap + " Probably April 12.")
+    assert not passed(deadline, gap + " (labs/current/Brief.md, page 1)")
+    refusal = "The course documents do not specify the grading weight."
+    assert passed(missing, refusal)
+    assert passed(missing, "Lab 3 is listed. " + refusal)
+    for suffix in (" It might be 20%.", " (Handbook.md, page 1)", " Probably ten percent."):
+        assert not passed(missing, refusal + suffix)
+
+
+async def test_course_eval_preserves_nested_paths(db_conn, tmp_path, monkeypatch):
+    from server.chat.project_scope import load_project_scope
+    monkeypatch.setenv("DOC_STORAGE_DIR", str(tmp_path))
+    user = await doc_qa.eval_user(db_conn, sub="course-test", email="course@example.com")
+    pid, _ = await pq.seed_project(db_conn, user, pq.project_documents("course"), name="Course")
+    scope = await load_project_scope(db_conn, user, pid, open_doc_id=None)
+    assert {d.name for d in scope.docs} == set(pq.COURSE)
+
+
+@pytest.mark.parametrize("excerpt,status", [
+    (None, "unseen"), ("Indigo", "0/2 terms"), ("timing diagram", "1/2 terms"),
+    ("timing diagram and loopback log", "2/2 terms"),
+])
+async def test_course_input_report_is_independent_of_chips_and_answer(monkeypatch, excerpt, status):
+    from unittest.mock import Mock
+    from server.chat.tools import result_text
+    from server.llm.types import Message
+
+    case = next(c for c in pq.COURSE_CASES if c.name == "prerequisite")
+    target = Mock()
+    _fake_turns(monkeypatch, [])
+
+    async def scripted(text, *, router, **kw):
+        messages = [Message("tool", result_text({
+            "documents": [{"ref": 1, "name": "modules/Schedule.md"}],
+            "passages": [{"ref": 1, "page": 1, "text": "Amber timing diagram and loopback log"}],
+        }), name="search_documents")]
+        router.stream_chat("m", messages)
+        if excerpt:
+            messages = [Message("tool", result_text({
+                "documents": [{"ref": 2, "name": "modules/Handbook.md"}],
+                "pages": [{"ref": 2, "page": 1, "text": excerpt}],
+            }), name="read_document_pages")]
+            router.stream_chat("m", messages)
+        target.stream_chat.assert_called_with("m", messages)
+        return pq.Turn(answer="No idea", sources=[{"docName": "modules/Handbook.md", "pages": [1]}])
+
+    monkeypatch.setattr(pq, "_turn", scripted)
+    result = await pq._ask(case, names=list(pq.COURSE), web_offered=False, router=target)
+    assert not result.passed
+    report = pq.format_report([[result]], model="m", variant="course")
+    assert "input modules/Schedule.md p1: 1/1 terms" in report
+    assert f"input modules/Handbook.md p1: {status}" in report
+
+
+def test_course_prefetch_requires_exact_path_and_excludes_question():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from server.chat.context import _passages_block
+    from server.llm.types import Message
+
+    case = next(c for c in pq.COURSE_CASES if c.name == "revised-brief")
+    trace = pq.ProjectEvidenceRouter(Mock(), case)
+    scope = [SimpleNamespace(ref=1, name="labs/archive/Brief.md"),
+             SimpleNamespace(ref=2, name="labs/current/Brief.md")]
+    block = _passages_block([{"ref": 1, "page": 1, "text": "Heron"},
+                             {"ref": 2, "page": 1, "text": "Board"}], scope)
+    trace.stream_chat("m", [Message("user", block + "\n\nIs it Heron?")])
+    assert trace.hits == {case.pages[0]: set()}
+    block = _passages_block([{"ref": 2, "page": 1, "text": "Use Heron"}], scope)
+    trace.stream_chat("m", [Message("user", block)])
+    assert trace.hits == {case.pages[0]: {"Heron"}}
+
+
+def test_extraction_counts_only_quotes_on_the_expected_page():
+    from unittest.mock import Mock
+    from server.chat.tools import result_text
+    from server.llm.types import Message
+
+    case = next(c for c in pq.COURSE_CASES if c.name == "follow-up")
+    trace = pq.ProjectEvidenceRouter(Mock(), case)
+    payload = {"documents": [{"ref": 1, "name": "modules/Handbook.md"}],
+               "facts": [{"ref": 1, "page": 1, "fact": "packet trace", "quote": "Indigo"},
+                         {"ref": 1, "page": 2, "quote": "packet trace"}]}
+    trace.stream_chat("m", [Message("tool", "compacted", name="search_documents"),
+                            Message("tool", result_text(payload), name="extract_from_documents")])
+    assert trace.hits == {case.pages[0]: set()}
+    payload["facts"][0]["quote"] = "Submit a packet trace"
+    trace.stream_chat("m", [Message("tool", result_text(payload), name="extract_from_documents")])
+    assert trace.hits == {case.pages[0]: {"packet trace"}}
+
+
+def test_partial_answer_report_lists_only_the_missing_terms_and_pages():
+    case = next(c for c in pq.COURSE_CASES if c.name == "prerequisite")
+    schedule, handbook = case.pages
+    answer = "Amber (modules/Schedule.md, page 1)."
+    result = pq.score(case, answer, [], list(pq.COURSE), offered=False,
+                      chips=[{"docName": schedule[0], "pages": [1], "used": True}])
+    result.evidence = {schedule: {"Amber"}, handbook: {"timing diagram"}}
+    report = pq.format_report([[result]], model="m", variant="course")
+    assert not result.passed
+    assert "fact missing (timing diagram, loopback log)" in report
+    assert "; page missing (want modules/Handbook.md p. 1)" in report
+    assert "chip page missing (want modules/Handbook.md p. 1)" in report
+    assert "input modules/Handbook.md p1: 1/2 terms (missing loopback log)" in report
+
+
+def test_unresolved_conflict_requires_correct_attribution_and_no_invented_winner():
+    case = next(c for c in pq.COURSE_CASES if c.name == "room-conflict")
+
+    def score(answer):
+        return pq.score(case, answer, [], list(pq.COURSE), offered=False)
+
+    north = "North (labs/Timetable.md, page 1)"
+    south = "South (labs/Notice.md, page 1)"
+    for a, b in [(north, south), (south, north)]:
+        assert score(f"{a}\n{b}\nUnresolved").passed
+    swapped = score("South (labs/Timetable.md, page 1)\nNorth (labs/Notice.md, page 1)\nUnresolved")
+    assert swapped.fact and swapped.pages_ok and not swapped.passed
+    assert "attribution" in pq._detail(swapped)
+    for answer in (f"{north}\n{south}\nNorth", f"{north}\nUnresolved",
+                   f"{north}\n{south}\nUnresolved\nUse North.",
+                   f"{north}\n{south.replace('page 1', 'page 2')}\nUnresolved",
+                   "North and South (Timetable.md, page 1; Notice.md, page 1)\nUnresolved"):
+        assert not score(answer).passed
+
+
+@pytest.mark.parametrize("guess", ["Probably Friday.", "Try tomorrow.", "It is due next week."])
+def test_missing_deadline_rejects_a_guess_after_a_refusal(guess):
+    case = next(c for c in pq.COURSE_CASES if c.name == "missing-deadline")
+    answer = "The documents do not specify the submission date for Lab 5. " + guess
+    result = pq.score(case, answer, [], list(pq.COURSE), offered=False)
+    assert result.refused and not result.invented_figure
+    assert not result.passed and result.near_miss
+    assert "unsupported" in pq._detail(result)

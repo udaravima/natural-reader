@@ -1,8 +1,10 @@
 # Natural Reader documentation
 
-**Published version** [v2.23.0](https://github.com/udaravima/natural-reader/releases/tag/v2.23.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.23.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.25.0](https://github.com/udaravima/natural-reader/releases/tag/v2.25.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.25.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
 
-[v2.24.0 candidate upgrade guide](Release_notes/RELEASE_NOTES_v2.24.0.md) covers project paths, admin safeguards and Local memory.
+[v2.25.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.25.0.md) covers Library sync, offline listening and project citations.
+
+[v2.24.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.24.0.md) covers project paths, admin safeguards and Local memory.
 
 See the [v2.23.0 release notes](Release_notes/RELEASE_NOTES_v2.23.0.md) for multi-project chat, long conversations and upgrade steps.
 

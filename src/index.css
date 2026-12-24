@@ -401,3 +401,8 @@ button:enabled { cursor: pointer; }
 .library-page .text-red-500 { color: var(--color-red-700); }
 .reader-dark .library-page .text-red-500 { color: var(--color-red-300); }
 .reader-dark .library-page :is(.text-blue-500, .text-blue-700) { color: var(--color-blue-300); }
+
+::highlight(cited-quote) {
+  background-color: #fde047;
+  color: #1c1917;
+}

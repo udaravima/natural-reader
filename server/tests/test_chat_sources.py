@@ -322,3 +322,23 @@ def test_bold_filename_and_page_are_one_source():
     assert cited_pages("**Guide.md** (pages 2 and 5)", ["Guide.md"]) == {"Guide.md": {2, 5}}
     # Only one document has evidence. An explicit other filename must not count as its bare page.
     assert not sources_by_document(text, [("b", 4, "unrelated")], [("b", "Other.md")])[0]["used"]
+
+
+def test_short_citations_require_unique_filename_in_entire_scope():
+    names = ["starter/README.md", "solution/README.md", "course/Guide.md"]
+    assert cited_pages("(Guide.md, page 2)", names) == {"course/Guide.md": {2}}
+    assert cited_pages("**Guide.md** (page 2)", names) == {"course/Guide.md": {2}}
+    assert cited_pages("(README.md, page 2)", names) == {}
+    docs = [(str(i), n) for i, n in enumerate(names)]
+    assert not sources_by_document("(README.md, page 2)", [("0", 2, "body")], docs)[0]["used"]
+
+
+def test_plain_path_before_page_is_explicit_even_with_one_evidence_file():
+    docs = [("a", "starter/README.md"), ("b", "solution/README.md")]
+    names = [name for _, name in docs]
+    assert cited_pages("See starter/README.md (page 1).", names) == {names[0]: {1}}
+    assert cited_pages("See solution/README.md (pages 2 and 5).", names) == {names[1]: {2, 5}}
+    assert sources_by_document("It was 1.5 (page 1)", [("a", 1, "body")], docs)[0]["used"]
+    assert cited_pages("`starter/README.md (page 1)`", names) == {}
+    for label in ("README.md", "other/README.md", "solution/README.md"):
+        assert not sources_by_document(f"{label} (page 1)", [("a", 1, "body")], docs)[0]["used"]

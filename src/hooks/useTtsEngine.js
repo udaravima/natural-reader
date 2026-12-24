@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useEffectEvent, useRef, useCallback } from 'react';
+import { useOfflinePages } from './useOfflinePages';
 import { KOKORO_VOICES } from '../constants';
 import { apiFetch } from '../utils/apiFetch';
 import { refusalMessage } from '../lib/apiErrors';
@@ -22,7 +23,7 @@ export function useTtsEngine({
     textItemsPage,
     currentSentenceIndex, setCurrentSentenceIndex,
     playbackIndexRef,
-    currentPage, setCurrentPage,
+    currentPage, setCurrentPage, docLoadId, readerId,
     numPages,
     selectedVoice,
     playbackSpeed,
@@ -91,7 +92,7 @@ export function useTtsEngine({
     // selection read and voice preview. `synthesizeChat` is the chat's voice, for its replies and Talk: the server
     // answers it with Kokoro, in this person's voice, or with Google, when an admin chose that.
     const voiceToastAtRef = useRef(0);
-    const synthesizeAt = useCallback(async (path, text, { voice, speed, signal, onMeta } = {}) => {
+    const synthesizeAt = useCallback(async (path, text, { voice, speed, signal, onMeta, asBlob } = {}) => {
         try {
             const response = await apiFetch(apiHost, apiPort, path, {
                 method: 'POST',
@@ -122,7 +123,7 @@ export function useTtsEngine({
             }
             const b64 = data.audio_base64 || data.audio;
             const blob = await (await fetch(`data:audio/wav;base64,${b64}`)).blob();
-            return URL.createObjectURL(blob);
+            return asBlob ? blob : URL.createObjectURL(blob);
         } catch (err) {
             if (err.name !== 'AbortError') console.error('Synthesis error:', err);
             return null;
@@ -274,9 +275,39 @@ export function useTtsEngine({
         clearCache();
     }, [textItems, clearCache]);
 
+    const pausedReaderUrl = useRef(null);
+    const releaseOffline = useCallback(() => {
+        clearCache();
+        pausedReaderUrl.current = null;
+        if (!loadedUrlRef.current) return;
+        const player = audioRef.current;
+        player.pause();
+        player.removeAttribute('src');
+        player.load();
+        URL.revokeObjectURL(loadedUrlRef.current);
+        loadedUrlRef.current = null;
+        setIsPlaying(false);
+        setUserPaused(false);
+    }, [clearCache]);
+
+    const offline = useOfflinePages({
+        owner: readerId, docLoadId, fileName: pdfFileName, voice: selectedVoice, speed: playbackSpeed,
+        server: isLocalhost, page: currentPage, sentences: textItems,
+        ready: textItemsPage === currentPage && !isPlaying && !isDownloading && !bookProgress && backendAvailable !== false,
+        synthesize: synthesizeText, timeout: requestTimeout, release: releaseOffline,
+    });
+    const { getPage } = offline;
+
     const fetchAudio = async (index) => {
         if (index < 0 || index >= textItems.length) return null;
         if (audioCache.current.has(index)) return audioCache.current.get(index);
+
+        const clip = getPage(currentPage)?.[index];
+        if (clip) {
+            const url = URL.createObjectURL(clip);
+            audioCache.current.set(index, url);
+            return url;
+        }
 
         // If there's already a request in flight for this index, wait for it
         if (pendingRequests.current.has(index)) {
@@ -314,7 +345,7 @@ export function useTtsEngine({
 
     // The reader's voice: the server's (Kokoro) when it is chosen and answering, else the browser's own. The
     // start-up check found it unreachable (backendAvailable false), or it failed three times mid-read.
-    const usesServerVoice = () => isLocalhost && backendAvailable !== false && !kokoroDownRef.current;
+    const usesServerVoice = () => isLocalhost && (getPage(currentPage) || (backendAvailable !== false && !kokoroDownRef.current));
 
     const prefetchBuffer = useCallback(async (currentIndex) => {
         if (!usesServerVoice()) return;
@@ -325,10 +356,9 @@ export function useTtsEngine({
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [textItems, selectedVoice, playbackSpeed, isLocalhost, backendAvailable]);
+    }, [textItems, selectedVoice, playbackSpeed, isLocalhost, backendAvailable, currentPage, getPage]);
 
     // --- PLAYBACK CONTROLS ---
-    const pausedReaderUrl = useRef(null);
     const handlePlayPause = () => {
         setPausedForChat(false);
         setUserPaused(isPlaying);
@@ -338,14 +368,54 @@ export function useTtsEngine({
             audioRef.current.pause();
             window.speechSynthesis.cancel();
         } else {
+            // A saved sentence may have been interrupted halfway through.
+            // The loop increments before speaking. Replay it on a fresh
+            // start, preserving the existing paused-clip resume path.
+            if (!userPaused && !pausedForChat && currentSentenceIndex >= 0) {
+                playbackIndexRef.current = currentSentenceIndex < textItems.length
+                    ? currentSentenceIndex - 1 : -1;
+            }
             setIsPlaying(true);
             retryCountRef.current = 0;
         }
     };
 
+    const [timer, setTimer] = useState(null);
+    const setMinutes = minutes => setTimer(minutes > 0
+        ? { minutes, endsAt: Date.now() + minutes * 60000 } : null);
+    const expireTimer = useEffectEvent(deadline => {
+        if (timer !== deadline) return;
+        setTimer(null);
+        if (isPlaying && isPlayingRef.current && !isReadingSelection) {
+            handlePlayPause();
+            setStatus("Sleep timer paused narration");
+        }
+    });
+
+    // Mobile browsers may suspend timeouts until the tab wakes up.
+    useEffect(() => {
+        if (!timer) return;
+        let timeout;
+        const check = () => {
+            clearTimeout(timeout);
+            const remaining = timer.endsAt - Date.now();
+            if (remaining > 0) timeout = setTimeout(check, remaining);
+            else expireTimer(timer);
+        };
+        check();
+        document.addEventListener('visibilitychange', check);
+        window.addEventListener('pageshow', check);
+        return () => {
+            clearTimeout(timeout);
+            document.removeEventListener('visibilitychange', check);
+            window.removeEventListener('pageshow', check);
+        };
+    }, [timer]);
+
     // Pause without keeping the narration's controls in view (another
     // document was opened): unlike Stop, the place in the document stays.
     const pauseNarration = () => {
+        setTimer(null);
         pausedReaderUrl.current = null;
         setPausedForChat(false);
         setUserPaused(false);
@@ -356,6 +426,7 @@ export function useTtsEngine({
     };
 
     const stopPlayback = () => {
+        setTimer(null);
         pausedReaderUrl.current = null;
         setPausedForChat(false);
         setUserPaused(false);
@@ -394,9 +465,18 @@ export function useTtsEngine({
     // A page turned while reading (the arrows, a chapter, a citation): the old page's sentence stops now and
     // the new page is read from its top. Without this the old clip played on over the new page, the loop saw
     // audio still playing and didn't start, and when the clip ended nothing was listening.
+    const loopDocumentRef = useRef(docLoadId);
     const loopPageRef = useRef(currentPage);
     const pageDirectionRef = useRef(1);   // which way the page last moved: an empty page is passed over that way
     useEffect(() => {
+        // App pauses the old narration on document replacement. Preserve
+        // the new document's restored sentence even if its page differs.
+        if (loopDocumentRef.current !== docLoadId) {
+            loopDocumentRef.current = docLoadId;
+            loopPageRef.current = currentPage;
+            pageDirectionRef.current = 1;
+            return;
+        }
         if (loopPageRef.current === currentPage) return;
         pageDirectionRef.current = currentPage < loopPageRef.current ? -1 : 1;
         loopPageRef.current = currentPage;
@@ -406,13 +486,28 @@ export function useTtsEngine({
         playbackIndexRef.current = -1;
         setCurrentSentenceIndex(-1);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentPage]);
+    }, [currentPage, docLoadId]);
 
     // --- MAIN PLAYBACK LOOP ---
     useEffect(() => {
         if (!isPlaying) return;
 
         let active = true;
+
+        const player = audioRef.current;
+        const holdClip = () => {
+            // Native interruptions can pause the element without invoking
+            // the app's Pause button. Ignore ended clips and stale events
+            // from a page change, skip, or handoff to chat.
+            const url = loadedUrlRef.current;
+            if (!active || !isPlayingRef.current || !player.paused || player.ended ||
+                !url || audioCache.current.get(playbackIndexRef.current) !== url) return;
+            pausedReaderUrl.current = url;
+            setIsPlaying(false);
+            setUserPaused(true);
+            setStatus("Playback paused");
+        };
+        player.addEventListener('pause', holdClip);
 
         const playLoop = async () => {
             const nextIdx = playbackIndexRef.current + 1;
@@ -423,6 +518,11 @@ export function useTtsEngine({
                     // the reader could never get past it while reading.
                     setStatus("Changing Page...");
                     setCurrentPage(p => p - 1);
+                } else if (currentPage < numPages && getPage(currentPage) && !getPage(currentPage + 1)
+                        && (navigator.onLine === false || backendAvailable === false)) {
+                    setIsPlaying(false);
+                    setUserPaused(true);
+                    setStatus('Next page is not saved for offline listening');
                 } else if (currentPage < numPages) {
                     setStatus("Changing Page...");
                     // Stop any ongoing audio so the guard condition passes
@@ -463,8 +563,9 @@ export function useTtsEngine({
                         audioCache.current.delete(nextIdx);
                         if (active) playLoop();
                     };
-                    audioRef.current.play().catch(e => {
-                        console.error("Audio block", e);
+                    player.play().catch(() => {
+                        if (!active || loadedUrlRef.current !== url) return;
+                        holdClip();
                         setStatus("Wait for interaction...");
                     });
                 } else {
@@ -541,7 +642,10 @@ export function useTtsEngine({
             };
         }
 
-        return () => { active = false; };
+        return () => {
+            active = false;
+            player.removeEventListener('pause', holdClip);
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isPlaying, textItems, textItemsPage, loopNonce]);
 
@@ -1016,6 +1120,8 @@ export function useTtsEngine({
         isPreviewingVoice,
 
         // Actions
+        offline,
+        sleepTimer: { ...timer, setMinutes },
         handlePlayPause,
         pauseNarration,
         stopPlayback,

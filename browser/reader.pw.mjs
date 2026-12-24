@@ -23,13 +23,16 @@ const projects = ['Hill', 'Harbor'].map(name => {
     return { id, name, body, doc_id: createHash('sha256').update(body).digest('hex') };
 });
 
-async function start(page, signedIn = true, citedPage = 2, admin = false) {
+async function start(page, signedIn = true, citedPage = 2, admin = false, pdf = null) {
+    const source = pdf ? { docId: createHash('sha256').update(pdf).digest('hex'), docName: 'Harbor.pdf' }
+        : { docId: projects[1].doc_id, docName: 'README.md' };
     const routes = {
         '/v1/auth/me': { id: 'test', role: admin ? 'admin' : 'member', email: 'reader@example.org', capabilities: admin ? ['reader', 'admin'] : ['reader', 'chat'] },
         '/v1/health': { status: 'ok', database: 'ok', model_loaded: true },
         '/v1/projects': projects.map(({ id, name }) => ({ id, name, member_count: 3, doc_count: 1, my_role: 'reader',
             personal_group: { id, name: name + ' collection', position: 1 } })),
         '/v1/synthesize': { audio_base64: wav() },
+        '/v1/chat/voice': { audio_base64: wav() },
         '/v1/inference/models': { models: [{ id: 'ollama:test', name: 'test', provider: 'ollama', capabilities: {} }] },
     };
     for (const { id, doc_id } of projects) {
@@ -40,9 +43,17 @@ async function start(page, signedIn = true, citedPage = 2, admin = false) {
         if (path === '/v1/auth/me' && !signedIn) return route.fulfill({ status: 401, json: {} });
         if (path.endsWith('/turns')) {
             const events = loadFixture('context');
-            events.find(e => e.type === 'text-delta').delta = `Twice every 30 seconds (page ${citedPage}).`;
-            Object.assign(events[1].items[0], { docId: projects[1].doc_id, docName: 'README.md', pages: [citedPage] });
+            events.find(e => e.type === 'text-delta').delta = `Twice every 30 seconds. “The harbor lighthouse flashes twice every 30 seconds.” (page ${citedPage}).`;
+            Object.assign(events[1].items[0], source, { pages: [citedPage] });
+            events.splice(-1, 0, { type: 'data-sources', ...source, pages: [citedPage], used: true });
+            events.forEach((event, i) => { event.seq = i + 1; });
             return route.fulfill({ contentType: 'text/event-stream', body: sseText(events) });
+        }
+        if (pdf && path === '/v1/docs/' + source.docId + '/file') {
+            return route.fulfill({ contentType: 'application/pdf', body: pdf });
+        }
+        if (path.endsWith('/position')) {
+            return route.fulfill({ json: { owner: 'test', page: 1, sentence_index: -1, revision: 0 } });
         }
         const file = projects.find(doc => path === '/v1/docs/' + doc.doc_id + '/file');
         if (file) return route.fulfill({ contentType: 'text/markdown', body: file.body });
@@ -72,7 +83,7 @@ test('sign in again and reach the reader by keyboard', async ({ page }) => {
     await expect(page.locator('#reader-main')).toBeFocused();
 });
 
-test('open a local file, pause mid-sentence and resume the same clip', async ({ page }) => {
+async function trackPlayback(page) {
     await page.addInitScript(() => {
         const play = HTMLMediaElement.prototype.play;
         HTMLMediaElement.prototype.play = function (...args) {
@@ -80,6 +91,39 @@ test('open a local file, pause mid-sentence and resume the same clip', async ({ 
             return play.apply(this, args);
         };
     });
+}
+
+test('local file progress survives reopening only in the original browser profile', async ({ page, browser }) => {
+    const requests = [];
+    const open = async target => {
+        target.on('request', request => {
+            if (request.url().endsWith('/position')) requests.push(request.method());
+        });
+        await target.locator('input[type=file]').first().setInputFiles({
+            name: 'local.txt', mimeType: 'text/plain', buffer: Buffer.from('A short sentence. '.repeat(80)),
+        });
+        return target.getByLabel('Page number', { exact: true });
+    };
+    await start(page);
+    const number = await open(page);
+    await expect(number).toHaveValue('1');
+    await page.getByTitle('Next Page', { exact: true }).click();
+    await expect(number).toHaveValue('2');
+    await page.reload();
+    await expect(await open(page)).toHaveValue('2');
+
+    const other = await browser.newPage();
+    try {
+        await start(other);
+        await expect(await open(other)).toHaveValue('1');
+        expect(requests).toEqual([]);
+    } finally {
+        await other.close();
+    }
+});
+
+test('open a local file, pause mid-sentence and resume the same clip', async ({ page }) => {
+    await trackPlayback(page);
     await start(page);
     const chooser = page.waitForEvent('filechooser');
     await page.getByText('Choose file', { exact: true }).click();
@@ -104,6 +148,92 @@ test('open a local file, pause mid-sentence and resume the same clip', async ({ 
     await page.waitForFunction(() => window.clip.src !== window.firstUrl && !window.clip.paused);
 });
 
+test('saved audio plays through a network outage and can be deleted', async ({ page, context }) => {
+    await page.setViewportSize({ width: 384, height: 800 });
+    await trackPlayback(page);
+    await start(page);
+    let calls = 0;
+    page.on('request', request => {
+        if (request.url().endsWith('/synthesize')) calls++;
+    });
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('Listen to the first sentence. Here is another.'),
+    });
+    const preferences = page.getByTitle('Reading preferences');
+    await preferences.click();
+    const save = page.getByRole('button', { name: 'Save page 1 offline' });
+    await save.click();
+    await expect(page.getByText('Saved pages · 1')).toBeVisible();
+    expect(calls).toBe(2);
+    await page.getByRole('button', { name: 'Close preferences' }).click();
+    await context.setOffline(true);
+    const controls = page.getByRole('navigation', { name: 'Reading controls' });
+    await controls.getByRole('button', { name: 'Read aloud' }).click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    const first = await page.evaluate(() => {
+        window.clip.currentTime = window.clip.duration - 0.1;
+        return window.clip.src;
+    });
+    await page.waitForFunction(src => window.clip.src !== src && window.clip.currentTime > 0.2, first);
+    expect(calls).toBe(2);
+    await preferences.click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Delete saved audio' }).click();
+    await expect(save).toBeVisible();
+    expect(await page.evaluate(() => window.clip.paused && !window.clip.hasAttribute('src'))).toBe(true);
+});
+
+test('mobile sleep timer catches up after the tab wakes', async ({ page }) => {
+    await page.setViewportSize({ width: 384, height: 800 });
+    await trackPlayback(page);
+    await start(page);
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('Listen to the first sentence. Here is another.'),
+    });
+    const controls = page.getByRole('navigation', { name: 'Reading controls' });
+    const read = controls.getByRole('button', { name: 'Read aloud' });
+    const now = Date.now();
+    await page.clock.setFixedTime(now);
+    const preferences = page.getByTitle('Reading preferences');
+    await preferences.click();
+    const timer = page.getByRole('combobox', { name: 'Sleep timer' });
+    await timer.selectOption('15');
+    await page.getByRole('button', { name: 'Close preferences' }).click();
+    await read.click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    await page.clock.setFixedTime(now + 16 * 60000);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(read).toBeVisible();
+    expect(await page.evaluate(() => window.clip.paused)).toBe(true);
+    await preferences.click();
+    await expect(timer).toHaveValue('0');
+});
+
+test('mobile narration holds the playhead after an external pause', async ({ page }) => {
+    await page.setViewportSize({ width: 384, height: 800 });
+    await trackPlayback(page);
+    await start(page);
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('Listen to the first sentence. Here is another.'),
+    });
+    const controls = page.getByRole('navigation', { name: 'Reading controls' });
+    const read = controls.getByRole('button', { name: 'Read aloud' });
+    await read.click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    expect(await page.evaluate(() => navigator.mediaSession.metadata.title)).toBe('Natural Reader');
+    const paused = await page.evaluate(() => {
+        window.original = window.clip;
+        window.clip.pause();
+        return window.clip.currentTime;
+    });
+    await expect(read).toBeVisible();
+    await expect.poll(() => page.evaluate(() => navigator.mediaSession.playbackState)).toBe('paused');
+    await read.click();
+    await page.waitForFunction(time => window.clip.currentTime > time + 0.2, paused);
+    expect(await page.evaluate(() => window.clip === window.original &&
+        navigator.mediaSession.playbackState === 'playing')).toBe(true);
+});
+
 for (const width of [360, 1280]) {
     test('project picker and accessibility at ' + width, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
@@ -116,13 +246,56 @@ for (const width of [360, 1280]) {
         await expect(page.getByText('Harbor', { exact: true })).toHaveCount(0);
         await page.getByText('Hill', { exact: true }).click();
         await page.getByText('README.md', { exact: true }).click();
-        await expect(page.getByText(/observatory beacon flashes/).first()).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Document pages' }).getByText(/observatory beacon flashes/)).toBeVisible();
         await audit(page);
     });
 }
 
-async function askAboutLighthouse(page, citedPage = 2) {
-    await start(page, true, citedPage);
+test('Library position follows the reader across profiles and rejects a stale tab', async ({ page, browser }) => {
+    let saved = { owner: 'test', page: 1, sentence_index: -1, revision: 0 };
+    const open = async target => {
+        await start(target);
+        await target.route('**/v1/docs/' + projects[1].doc_id + '/position', route => {
+            if (route.request().method() === 'PUT') {
+                const body = route.request().postDataJSON();
+                if (body.revision !== saved.revision) return route.fulfill({ status: 409, json: {} });
+                saved = { ...body, revision: saved.revision + 1 };
+            }
+            return route.fulfill({ json: saved });
+        });
+        await target.getByText('From Library', { exact: true }).click();
+        await target.getByText('Harbor collection', { exact: true }).click();
+        await target.getByText('Harbor', { exact: true }).click();
+        await target.getByText('README.md', { exact: true }).click();
+        return target.getByLabel('Page number', { exact: true });
+    };
+    const flush = target => target.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    const first = await open(page);
+    await expect(first).toHaveValue('1');
+    await page.getByTitle('Next Page', { exact: true }).click();
+    await expect(first).toHaveValue('2');
+    await flush(page);
+    await expect.poll(() => saved.page).toBe(2);
+    const other = await browser.newPage();
+    try {
+        const second = await open(other);
+        await expect(second).toHaveValue('2');
+        await other.getByTitle('Previous Page', { exact: true }).click();
+        await expect(second).toHaveValue('1');
+        await flush(other);
+        await expect.poll(() => saved.revision).toBe(2);
+        await page.getByTitle('Previous Page', { exact: true }).click();
+        await expect(first).toHaveValue('1');
+        await flush(page);
+        await expect(page.getByText(/Reading position changed elsewhere/).first()).toBeVisible();
+        expect(saved.revision).toBe(2);
+    } finally {
+        await other.close();
+    }
+});
+
+async function askAboutLighthouse(page, citedPage = 2, pdf = null) {
+    await start(page, true, citedPage, false, pdf);
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
     await page.locator('textarea:visible').fill('Find the lighthouse');
@@ -143,17 +316,44 @@ test('out-of-range citation warns before the fallback page can be mistaken for e
     const citation = await askAboutLighthouse(page, 42);
     await citation.click();
     await expect(page.getByText('Cited page 42 is unavailable. Showing page 2 instead.').first()).toBeVisible();
-    await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Document pages' }).getByText(/harbor lighthouse flashes/)).toBeVisible();
+    expect(await page.evaluate(() => CSS.highlights.has('cited-quote'))).toBe(false);
 });
 
 test('chat citation opens the cited passage on page two', async ({ page }) => {
     const citation = await askAboutLighthouse(page);
     await citation.click();
-    await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Document pages' }).getByText(/harbor lighthouse flashes/)).toBeVisible();
 });
+
+test('an exact quote highlights only on the cited page', async ({ page }) => {
+    const citation = await askAboutLighthouse(page);
+    await citation.click();
+    await expect.poll(() => page.evaluate(() => [...(CSS.highlights.get('cited-quote') || [])].map(String)))
+        .toEqual(['The harbor lighthouse flashes twice every 30 seconds.']);
+});
+
+for (const kind of ['Markdown', 'PDF', 'PDF with duplicate text', 'PDF without the quote']) {
+    test('cited page chip opens the correct passage in ' + kind, async ({ page }) => {
+        const quote = 'The harbor lighthouse flashes twice every 30 seconds.';
+        let pdf = null;
+        if (kind.startsWith('PDF')) {
+            const second = kind === 'PDF' ? quote : kind.includes('duplicate') ? quote + '<br>' + quote : 'Other text.';
+            await page.setContent(`<p>First page</p><p style="break-before: page">${second}</p>`);
+            pdf = await page.pdf();
+        }
+        await askAboutLighthouse(page, 2, pdf);
+        const chip = page.getByRole('group', { name: 'Cited' }).getByRole('button', { name: /Source: page 2/ });
+        await chip.click();
+        if (pdf) await expect(page.locator('.textLayer[data-page="2"] span').first()).toBeAttached();
+        const highlights = () => page.evaluate(() => [...(CSS.highlights.get('cited-quote') || [])].map(String));
+        await expect.poll(highlights).toEqual(kind === 'Markdown' || kind === 'PDF' ? [quote] : []);
+    });
+}
 
 test('extension toolbar pauses, resumes and stops playback', async ({ page }) => {
     await page.addInitScript(audio => {
+        window.chrome ??= {}; // Some headless shells omit the extension namespace.
         window.chrome.runtime = {
             async sendMessage({ type }) {
                 if (type === 'read-aloud:session') return { chunks: [['sample']] };
@@ -217,7 +417,8 @@ test('Talk interrupts an audible reply on a second utterance', async ({ page }) 
     })).toEqual([true, true, 'Wait a moment', 'reply']);
 });
 
-test('chat combines a personal group and a project without enabling library search', async ({ page }) => {
+test('project briefing keeps group scope, pauses, resumes and opens its evidence', async ({ page }) => {
+    await trackPlayback(page);
     await start(page);
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
@@ -226,13 +427,33 @@ test('chat combines a personal group and a project without enabling library sear
     await page.getByRole('menuitemcheckbox', { name: /Group: Hill collection/ }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Harbor', exact: true }).click();
     await page.getByText('Use selected projects (2)').click();
-    await page.locator('textarea:visible').fill('Compare the two beacons');
+    const draft = page.getByRole('button', { name: 'Draft a project briefing' });
+    const editor = page.getByRole('textbox', { name: 'Message' });
+    await editor.fill('Existing question');
+    await expect(draft).toHaveCount(0);
+    await editor.clear();
+    await draft.click();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue(/Cite each finding/);
+    await expect(draft).toHaveCount(0);
+    await editor.fill((await editor.inputValue()) + ' Focus on the lighthouse.');
     const sent = page.waitForRequest(request => request.url().endsWith('/turns'));
     await page.getByTitle('Send (Enter)').click();
-    const { context } = (await sent).postDataJSON();
+    const { context, message } = (await sent).postDataJSON();
+    expect(message.content).toContain('Focus on the lighthouse.');
     expect(context.project_ids).toEqual(['hill', 'harbor']);
     expect(context.library).toBeFalsy();
     expect(context.doc_id).toBeNull();
+    await page.getByTitle('Read aloud', { exact: true }).click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.2);
+    await page.getByTitle('Pause reading').click();
+    await page.waitForFunction(() => window.clip.paused);
+    const paused = await page.evaluate(() => window.clip.currentTime);
+    await page.getByTitle('Resume reading').click();
+    await page.waitForFunction(time => !window.clip.paused && window.clip.currentTime > time, paused);
+    await page.getByTitle('Stop reading').click();
+    await page.getByRole('group', { name: 'Cited' }).getByRole('button').click();
+    await expect.poll(() => page.evaluate(() => CSS.highlights.has('cited-quote'))).toBe(true);
 });
 
 test('many groups stay inside the picker and cancel leaves filings alone', async ({ page }) => {

@@ -6,6 +6,37 @@
 
 ---
 
+## 2026-12-25 · v2.25.0 release preparation
+
+Development through #41 includes Library sync, offline page audio and
+source navigation. See the [upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.25.0.md).
+A disposable PostgreSQL 16 drill upgraded a sample Library from schema 046
+to 047, reapplied migrations and restored the 046 backup separately.
+See [mobile checks](docs/TESTING.md#mobile-narration-checks) for remaining
+physical tests. Check the published tag before upgrading. Deployment stays
+with the operator.
+
+## 2026-12-24 · P2.1 resource review
+
+PR #35 reached development. The [resource review](docs/TESTING.md#chat-resource-review)
+covers local context assembly and database search. Counting tool definitions
+during history trimming protects more of the reply reserve. Large single
+projects can still leave little room for prior turns. After integration,
+update issue #13 and proceed to P2.2 mobile playback checks. Release and
+deployment remain separate decisions.
+
+## 2026-12-24 · P2.1 source transparency
+
+Development includes the retrieval and evaluation work through #34.
+The [roadmap](docs/ROADMAP.md) lists evidence and remaining checks.
+The [source labels](docs/USER_GUIDE.md) use saved page evidence and
+tool results. The Chromium suite checks navigation from both inline
+citations and source chips. Keep the page fallback for ambiguous quotes.
+A project chat can draft an editable request for a spoken briefing.
+The browser test covers linked evidence and pause/resume with synthetic
+audio. Retained-version tests cover missing files and text. Review resource
+use on representative workloads before release preparation. The latest published release is v2.24.0.
+
 ## 2026-12-22: unreleased work after v2.23.0
 
 **On `development`:** upload a whole folder with its paths (044), scope a chat to

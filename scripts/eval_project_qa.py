@@ -82,8 +82,8 @@ def eval_storage(path: str | None = None):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--model", required=True, help="a model id as the chat picker shows it, e.g. ollama:gemma4:31b-cloud")
-    parser.add_argument("--variant", choices=("9", "50"), default="9",
-                        help="9 = the nine fixture documents; 50 = plus 41 padding documents (default 9)")
+    parser.add_argument("--variant", choices=("9", "50", "course"), default="9",
+                        help="9 = the nine fixture documents; 50 = plus 41 padding documents; course = synthetic labs with duplicate filenames (default 9)")
     parser.add_argument("--repeat", type=int, default=1, choices=range(1, 11), metavar="N",
                         help="ask every case N times (1-10) and print a per-kind tally")
     parser.add_argument("--think", choices=("off", "on"), default="off",

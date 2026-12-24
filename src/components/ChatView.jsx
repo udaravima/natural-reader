@@ -34,6 +34,7 @@ import ScopeChip from "./chat/ScopeChip";
 import ProfileChip from "./chat/ProfileChip";
 import ProfileCards from "./chat/ProfileCards";
 import WebOfferCard from "./chat/WebOfferCard";
+import { sourceRows } from "../lib/sourceRows";
 import { citationDocs, remarkCitations } from "../lib/citations";
 import { estimateTokens } from "../hooks/inference";
 import { buildPinPreamble } from "../hooks/pins";
@@ -596,6 +597,14 @@ export default function ChatView({
             profiles={profiles}
             profileId={profileId}
             onPickProfile={setProfile}
+            onBriefing={(scope?.kind === "project" || scope?.kind === "projects") &&
+              !draft && !pendingAttachments.length && !pins.length && !replyPending && !talking && voice.phase === 'idle'
+              ? () => {
+                  setDraft("Write a project briefing of up to 120 words for reading aloud. Use only the selected project documents. "
+                    + "Summarize the key findings in short sentences. Cite each finding with its file and page. "
+                    + "Flag conflicting or missing evidence without guessing.");
+                  textareaRef.current?.focus();
+                } : null}
           />
         ) : (
           <div className="max-w-3xl mx-auto space-y-6">
@@ -1119,7 +1128,7 @@ function MessageBubble({
           </div>
         )}
         {!isUser && <ReplyStatus message={message} isStreamingNow={isStreamingNow} theme={theme} />}
-        {!isUser && <SourceChips notes={message.docContext?.notes} theme={theme} onOpenCitation={onOpenCitation} />}
+        {!isUser && <SourceChips notes={savedContext?.notes} calls={savedCalls} content={message.content} cite={cite} theme={theme} onOpenCitation={onOpenCitation} />}
         {offer && (offerIsOpen ? (
           <WebOfferCard
             theme={theme}
@@ -1283,7 +1292,7 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
       img: ({ src, alt }) => src ? (
         <MediaLink href={src} picture>{alt ? `Picture: ${alt}` : "Picture"}</MediaLink>
       ) : <>{alt}</>,
-      a: ({ children, href, "data-cite-page": citePage, "data-cite-doc": citeDocAttr }) => {
+      a: ({ children, href, "data-cite-page": citePage, "data-cite-doc": citeDocAttr, "data-cite-quote": quote }) => {
         if (citePage == null) return <MediaLink href={href}>{children}</MediaLink>;
         // A citation names its document, else it means the reply's one
         // document; with neither it is only text.
@@ -1293,7 +1302,7 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
         return (
           <button
             type="button"
-            onClick={() => openCitationRef.current?.(docId, Number(citePage), docName)}
+            onClick={() => openCitationRef.current?.(docId, Number(citePage), docName, ...(quote ? [quote] : []))}
             aria-label={`Open ${docName || "the document"} at page ${citePage}`}
             title={`Open page ${citePage}`}
             className="text-blue-500 underline decoration-dotted hover:decoration-solid"
@@ -1477,67 +1486,47 @@ function ToolCallsDisclosure({ toolCalls, theme, darkMode, inline, pending }) {
   );
 }
 
-// Stage-0 notes the server attached to a reply (spec §5.2, §8).
-// v2.4 Task D: the pages a reply drew on (or, when none matched, the pages it
-// searched, labelled as such), each opening that page like a citation.
-// C2.1: a project reply groups them by document, and any reply can list the
-// web pages it read, as links.
-function SourceChips({ notes, theme, onOpenCitation }) {
-  if (!Array.isArray(notes)) return null;
-  const sources = onOpenCitation
+const sourceHints = {
+  Cited: "The answer links to this page.",
+  Read: "A page read or extraction returned evidence without an inline citation.",
+  Matched: "Source tracking matched this page to the answer without an inline citation.",
+  Searched: "Search returned a passage from this page without an inline citation.",
+};
+
+function SourceChips({ notes, calls, content, cite, theme, onOpenCitation }) {
+  const sources = onOpenCitation && Array.isArray(notes)
     ? notes.findLast((n) => n?.kind === "sources" && (n.docId || Array.isArray(n.documents)))
     : null;
+  const groups = useMemo(() => sourceRows(sources, calls, content, cite), [sources, calls, content, cite]);
+  if (!Array.isArray(notes)) return null;
   const web = notes.findLast((n) => n?.kind === "web_sources" && Array.isArray(n.pages));
-  const rows = [];
-  if (Array.isArray(sources?.documents)) {
-    // One group per document, in the order the server listed them.
-    const docs = sources.documents.filter((d) => d?.docId && d.pages?.length);
-    for (const used of [true, false]) {
-      const mine = docs.filter((d) => !!d.used === used);
-      if (mine.length) {
-        rows.push(
-          <SourceRow key={used ? "used" : "searched"} used={used} theme={theme}>
-            {mine.map((d) => (
-              <span key={d.docId} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${theme.border}`}>
-                <span className={theme.textSecondary}>{d.docName || "Document"}</span>
-                {d.pages.map((page) => (
-                  <Fragment key={page}>
-                    <span aria-hidden="true" className={theme.textMuted}> · </span>
-                    <button
-                      type="button"
-                      onClick={() => onOpenCitation(d.docId, page, d.docName)}
-                      aria-label={`Source: page ${page} of ${d.docName || "the document"}`}
-                      title={`Open page ${page}`}
-                      className={`${used ? "text-blue-500" : theme.textMuted} hover:underline`}
-                    >
-                      p. {page}
-                    </button>
-                  </Fragment>
-                ))}
-              </span>
-            ))}
-          </SourceRow>,
-        );
-      }
-    }
-  } else if (sources?.docId && sources.pages?.length) {
-    rows.push(
-      <SourceRow key="doc" used={sources.used} theme={theme}>
-        {sources.pages.map((page) => (
-          <button
-            key={page}
-            type="button"
-            onClick={() => onOpenCitation(sources.docId, page, sources.docName)}
-            aria-label={`Source: page ${page} of ${sources.docName || "the document"}`}
-            title={`Open page ${page}`}
-            className={`px-2 py-0.5 rounded-full border ${theme.border} ${sources.used ? "text-blue-500" : theme.textMuted} hover:underline`}
-          >
-            p. {page}
-          </button>
-        ))}
-      </SourceRow>,
-    );
-  }
+  const project = Array.isArray(sources?.documents);
+  const rows = groups.map(([label, docs]) => (
+    <div key={label} role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5 text-xs">
+      <span title={sourceHints[label]} className={label === "Cited" ? `font-bold ${theme.textSecondary}` : theme.textMuted}>
+        {label}
+      </span>
+      {docs.map((d) => (
+        <span key={d.docId} className={project ? `inline-flex max-w-full flex-wrap items-center gap-1 px-2 py-0.5 rounded-xl border ${theme.border}` : "contents"}>
+          {project && <span className={`wrap-anywhere ${theme.textSecondary}`}>{d.docName || "Document"}</span>}
+          {d.pages.map(({ page, quote }) => (
+            <Fragment key={page}>
+              {project && <span aria-hidden="true" className={theme.textMuted}> · </span>}
+              <button
+                type="button"
+                onClick={() => onOpenCitation(d.docId, page, d.docName, ...(quote ? [quote] : []))}
+                aria-label={`Source: page ${page} of ${d.docName || "the document"}`}
+                title={`${sourceHints[label]} Open page ${page}`}
+                className={`${project ? "" : `px-2 py-0.5 rounded-full border ${theme.border}`} ${label === "Searched" ? theme.textMuted : "text-blue-500"} hover:underline`}
+              >
+                p. {page}
+              </button>
+            </Fragment>
+          ))}
+        </span>
+      ))}
+    </div>
+  ));
   if (web?.pages.length) {
     // Several pages of one site would all read as the site's name: those get their result number.
     const links = web.pages.map((page) => webLink(page?.url));
@@ -1575,17 +1564,6 @@ function SourceChips({ notes, theme, onOpenCitation }) {
     );
   }
   return rows.length ? <>{rows}</> : null;
-}
-
-function SourceRow({ used, theme, children }) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span className={used ? `font-bold ${theme.textSecondary}` : `italic ${theme.textMuted}`}>
-        {used ? "Sources" : "Searched (not cited)"}
-      </span>
-      {children}
-    </div>
-  );
 }
 
 // A web page's link, or null when its address isn't an http(s) one: the server
@@ -1708,7 +1686,7 @@ export function DocContextChip({
   );
 }
 
-function EmptyState({ theme, darkMode, reachable, selectedModel, profiles = [], profileId = '', onPickProfile = null }) {
+function EmptyState({ theme, darkMode, reachable, selectedModel, profiles = [], profileId = '', onPickProfile = null, onBriefing }) {
   return (
     // "Safe" centring: centred while it fits, top-aligned once the profile cards make it taller than the list, so
     // its top stays within scroll's reach on a phone.
@@ -1722,6 +1700,15 @@ function EmptyState({ theme, darkMode, reachable, selectedModel, profiles = [], 
           Type a question or use the microphone. You can listen to replies.
         </p>
       </div>
+      {onBriefing && (
+        <div className="flex flex-col items-center gap-1.5">
+          <button type="button" onClick={onBriefing}
+            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold ${theme.border} ${theme.text} ${theme.hover}`}>
+            <Volume2 size={16} aria-hidden="true" /> Draft a project briefing
+          </button>
+          <p className={`text-xs ${theme.textMuted}`}>Edit the request before sending. Choose Read aloud on the reply.</p>
+        </div>
+      )}
       {onPickProfile && <ProfileCards theme={theme} profiles={profiles} profileId={profileId} onPick={onPickProfile} />}
       <div
         className={`text-xs px-3 py-2 rounded-lg ${darkMode ? "bg-slate-800/50" : "bg-slate-100"} ${theme.textSecondary}`}

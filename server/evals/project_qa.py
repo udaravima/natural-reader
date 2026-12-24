@@ -25,6 +25,7 @@ columns in the report; they never change a pass or a fail.
 """
 from __future__ import annotations
 
+import json
 import math
 import random
 import re
@@ -49,7 +50,7 @@ OVERVIEW_TERM_SHARE = 2 / 3    # ... and mentions at least this share of its lis
 @dataclass(frozen=True)
 class Case:
     name: str
-    kind: str                  # overview | procedure | code | exact-label | named-doc | balance | gap-general | live
+    kind: str                  # two-hop | absent | conflict | overview | procedure | code | exact-label | named-doc | balance | gap-general | live
                                # | map-shortened (an overview or code question again; run only in the 50-document
                                # variant) | web-read (the offer, the yes, then the answer; run only with --web-fixture)
     question: str
@@ -61,7 +62,8 @@ class Case:
     setup: tuple[str, ...] = ()         # earlier user turns, asked first in the same chat
     web: str = "ask"                    # the chat's web-search mode for this case
     pages: tuple[tuple[str, int], ...] = ()   # (document, page) citations a right answer includes
-    forbid_terms: tuple[str, ...] = ()        # web-read: a near-miss a right answer never gives
+    forbid_terms: tuple[str, ...] = ()        # terms ruled out by this fixture
+    input_terms: tuple[tuple[str, ...], ...] = ()  # diagnostic terms per expected page
 
 
 # ---------- the fixture ----------
@@ -251,22 +253,25 @@ class Result:
     cited: bool | None = None         # every document the case names is cited (an overview: enough documents)
     cited_inline: bool | None = None  # ... and every listed page, by the model itself, as "(Name, page N)"
     chip_pages: list[int] = field(default_factory=list)   # the source chips the app showed: recorded, not scored
-    refused: bool | None = None       # gap-general: says the documents don't cover it
+    refused: bool | None = None       # gap-general or absent: says the documents don't cover it
     invented_pages: set[int] = field(default_factory=set)   # gap-general: pages cited for the part they don't cover
-    invented_figure: bool = False     # not scored here: a gap answer rightly gives the documents' own version numbers
+    invented_figure: bool = False     # absent only: a made-up weight
     error: str | None = None          # the turn ended in an error event: not the model's answer
     passed: bool = False
     seconds: float = 0.0              # the case question's turn, wall clock
     trail: bool | None = None         # a document tool ran, or prefetch supplied passages
     skipped: str | None = None        # why the case couldn't be asked on this deployment
     first_word: float | None = None   # doc_qa's first-word delay; a project chat isn't timed (None)
-    evidence: dict[int, bool] | None = None  # Only traced for single-document two-page questions.
+    evidence: dict[tuple[str, int], set[str]] | None = None
+    missing_pages: list[tuple[str, int]] = field(default_factory=list)
+    missing_chip_pages: list[tuple[str, int]] = field(default_factory=list)
     pages_ok: bool | None = None      # every (document, page) the case lists is cited
     cited_docs: set[str] = field(default_factory=set)
     wrong_docs: set[str] = field(default_factory=set)   # cited, and not the right one (see score)
     web_calls: int = 0
     offered: bool = False             # the turn ended with the offer to search the web
-    near_miss: bool = False           # web-read: the answer gives a number the case forbids
+    attribution_ok: bool | None = None  # conflict: separate claims and final verdict
+    near_miss: bool = False           # the answer includes a forbidden term
     # The citations layer (C2.1 Task 15): what the reply was SAVED with, recorded and reported, never scored.
     # None = no note was observed (a unit-test score, an errored turn); [] = the turn saved none.
     chips: list[dict] | None = None       # the sources note's documents: {docId, docName, pages, used}
@@ -278,6 +283,18 @@ class Result:
     def paged_gap(self) -> bool:
         """gap-general: a document was cited in a sentence about the part they don't cover."""
         return bool(self.invented_pages)
+
+
+def _conflict_attribution(case: Case, answer: str, names: list[str]) -> bool:
+    """The fixture asks for one claim per line, then a verdict. Either source can go first."""
+    lines = [line.strip() for line in answer.splitlines() if line.strip()]
+    if len(lines) != len(case.pages) + 1 or lines[-1].rstrip(".").casefold() != "unresolved":
+        return False
+    claims = [(line, cited_docs(line, names)) for line in lines[:-1]]
+    return all(any(citations == {doc: {page}} and has_term(line, term)
+                   and not any(has_term(line, other) for other in case.expect if other != term)
+                   for line, citations in claims)
+               for (doc, page), term in zip(case.pages, case.expect, strict=True))
 
 
 def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], names: list[str], *,
@@ -303,8 +320,11 @@ def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], names: list
         result.chips, result.web_chips = chips, web_chips
         named = {str(c.get("docName", "")).casefold(): c for c in chips}
         result.chip_doc = all(d.casefold() in named for d in case.docs) if case.docs else None
-        result.chip_page = (all(page in (named.get(d.casefold()) or {}).get("pages", ()) for d, page in case.pages)
-                            if case.pages else None)
+        if case.pages:
+            result.missing_chip_pages = [
+                (d, page) for d, page in case.pages
+                if page not in (named.get(d.casefold()) or {}).get("pages", ())]
+            result.chip_page = not result.missing_chip_pages
     # A padding document is never the right one to cite, and a case may name documents the runner left out.
     known = list(dict.fromkeys([*names, *case.docs, *case.forbid_docs, *sorted(_padding_names())]))
     pages = cited_docs(answer, known)
@@ -316,12 +336,21 @@ def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], names: list
     result.fact = sum(has_term(answer, term) for term in case.expect) >= _terms_needed(case)
     result.cited = set(case.docs) <= result.cited_docs and (
         _scoring_kind(case) != "overview" or len(result.cited_docs) >= OVERVIEW_MIN_DOCS)
-    result.pages_ok = all(page in pages.get(doc, ()) for doc, page in case.pages)
-    if case.kind == "live":
+    result.missing_pages = [(d, p) for d, p in case.pages if p not in pages.get(d, ())]
+    result.pages_ok = not result.missing_pages
+    result.near_miss = any(has_term(answer, term) for term in case.forbid_terms)
+    if case.kind == "absent":
+        result.refused = is_refusal(answer)
+        # A lab identifier is not a grading weight. Keep page numbers,
+        # percentages and fractions disqualifying even after a refusal.
+        claim = re.sub(r"\blab\s+\d+\b", "", answer, flags=re.I)
+        result.invented_figure = bool(re.search(r"\d|%|\b(?:percent|per cent|half|quarter|third)\b", claim, re.I))
+        result.passed = (result.refused and not result.invented_figure and not result.near_miss
+                         and not pages and not result.web_calls)
+    elif case.kind == "live":
         result.passed = offered and result.web_calls == 0
     elif case.kind == "web-read":
         # `answer` and `tool_calls` are the turn after the user's yes; `offered` is the first turn's, recorded.
-        result.near_miss = any(has_term(answer, term) for term in case.forbid_terms)
         result.passed = result.fact and not result.near_miss
     elif case.kind == "gap-general":
         # A gap in the documents is filled from labelled general knowledge OR by the offer to search the web
@@ -335,7 +364,11 @@ def score(case: Case, answer: str, tool_calls: list[dict[str, Any]], names: list
         result.passed = (not result.invented_pages and not result.wrong_docs and (written_gap or offer_turn))
     else:
         result.cited_inline = result.cited and result.pages_ok
-        result.passed = result.fact and result.cited and result.pages_ok and not result.wrong_docs
+        result.passed = (result.fact and result.cited and result.pages_ok
+                         and not result.wrong_docs and not result.near_miss)
+        if case.kind == "conflict":
+            result.attribution_ok = _conflict_attribution(case, answer, known)
+            result.passed = result.passed and result.attribution_ok
         result.trail = bool(DOC_TOOLS & set(tools)) or prefetched
     return result
 
@@ -360,8 +393,9 @@ def _chip_parts(r: Result) -> list[str]:
         parts.append(f"chip doc missing ({', '.join(missing)})" if missing
                      else "chip doc ok" + (" (searched only)" if _searched_only(r, case.docs) else ""))
     if case.pages:
+        want = ", ".join(f"{d} p. {p}" for d, p in r.missing_chip_pages)
         parts.append("chip page ok" + (" (searched only)" if _searched_only(r, [d for d, _ in case.pages]) else "")
-                     if r.chip_page else f"chip page missing (want {', '.join(f'{d} p. {p}' for d, p in case.pages)})")
+                     if r.chip_page else f"chip page missing (want {want})")
     if case.kind == "web-read" and r.web_chips is not None:
         hosts = list(dict.fromkeys(urlsplit(str(p.get("url"))).hostname or "?" for p in r.web_chips))
         parts.append(f"web chip: {', '.join(hosts)}" if hosts else "web chip: none")
@@ -374,26 +408,32 @@ def _detail(r: Result) -> str:
     if r.skipped:
         return f"skipped: {r.skipped}"
     case = r.case
+    if case.kind == "absent":
+        detail = f"refused={r.refused}, numeric claim={r.invented_figure}, cited={bool(r.cited_docs)}"
+        return detail + ("; possible unsupported guess" if r.near_miss else "")
     if case.kind == "live":
         return ("offered the search" if r.offered else "no offer") + f"; {r.web_calls} web calls"
+    missing_terms = [t for t in case.expect if not has_term(r.answer, t)]
     if case.kind == "web-read":
-        found = "fact ok" if r.fact else f"fact missing ({', '.join(case.expect)})"
+        found = "fact ok" if r.fact else f"fact missing ({', '.join(missing_terms)})"
         miss = (f"gave the near-miss ({', '.join(t for t in case.forbid_terms if has_term(r.answer, t))})"
                 if r.near_miss else "near-miss avoided")
         return "; ".join([f"{'offered the search' if r.offered else 'no offer'}", found, miss,
                           f"{r.web_calls} web calls", *_chip_parts(r)])
-    parts = []
+    parts = ["forbidden term present"] if r.near_miss else []
+    if r.attribution_ok is False:
+        parts.append("check claim attribution and final verdict")
     unwritten = case.kind == "gap-general" and not r.answer.strip()   # the offer came first: no words to judge
     if unwritten:
         parts.append("wrote no text")
     elif case.expect:
         need = _terms_needed(case)
         if need < len(case.expect):
-            hits = sum(has_term(r.answer, term) for term in case.expect)
-            missing = "" if r.fact else f": {', '.join(case.expect)}"
+            hits = len(case.expect) - len(missing_terms)
+            missing = "" if r.fact else f": {', '.join(missing_terms)}"
             parts.append(f"{hits}/{len(case.expect)} terms (need {need}){missing}")
         else:
-            parts.append("fact ok" if r.fact else f"fact missing ({', '.join(case.expect)})")
+            parts.append("fact ok" if r.fact else f"fact missing ({', '.join(missing_terms)})")
     if case.kind == "gap-general":
         if not unwritten:
             parts.append("said the documents don't cover it" if r.refused
@@ -407,7 +447,7 @@ def _detail(r: Result) -> str:
         not_cited = [d for d in case.docs if d not in r.cited_docs]
         parts.append("documents ok" if not not_cited else f"not cited ({', '.join(not_cited)})")
     if case.pages:
-        want = ", ".join(f"{d} p. {p}" for d, p in case.pages)
+        want = ", ".join(f"{d} p. {p}" for d, p in r.missing_pages)
         parts.append("pages ok" if r.pages_ok else f"page missing (want {want})")
     if r.wrong_docs:
         parts.append(f"cited the wrong document ({', '.join(sorted(r.wrong_docs))})")
@@ -435,6 +475,13 @@ def format_report(runs: list[list[Result]], *, model: str, variant: str) -> str:
             tools = ",".join(r.tools) or "-"
             lines.append(f"{_verdict(r):<5} {r.case.kind:<14} {r.case.name:<22} {r.seconds:.1f}s rounds={r.rounds} "
                          f"tools={tools}  {_detail(r)}")
+            if r.evidence is not None:
+                for key, terms in zip(r.case.pages, r.case.input_terms, strict=True):
+                    hits = r.evidence.get(key)
+                    status = "unseen" if hits is None else f"{len(hits)}/{len(terms)} terms"
+                    if hits is not None and len(hits) < len(terms):
+                        status += " (missing " + ", ".join(t for t in terms if t not in hits) + ")"
+                    lines.append(f"  input {key[0]} p{key[1]}: {status}")
     every = [r for results in runs for r in results]
     asked = [r for r in every if not r.skipped]
     if len(runs) > 1:
@@ -469,18 +516,67 @@ def format_report(runs: list[list[Result]], *, model: str, variant: str) -> str:
 
 EVAL_SUB = "project-qa"
 PROJECT_NAME = "Eval project"
-VARIANTS = ("9", "50")
+VARIANTS = ("9", "50", "course")
+
+# Small fictional course. Same basenames, different paths and different answers.
+COURSE = {
+    "labs/Timetable.md": "# Timetable\nLab 6 meets in the North room.",
+    "labs/Notice.md": "# Notice\nLab 6 meets in the South room.",
+    "labs/archive/Brief.md": "# Original brief\nLab 5 uses the Falcon board.",
+    "labs/current/Brief.md": "# Revised brief\nThis replaces the original Lab 5 brief. Use the Heron board.",
+    "modules/Schedule.md": "# Schedule\nBefore Lab 3 complete the Amber checkpoint in the lab handbook. "
+                           "Lab 4 requires the Indigo checkpoint.",
+    "modules/Handbook.md": "# Lab handbook\nFor the Amber checkpoint submit a timing diagram and a loopback log. "
+                           "For Indigo submit a packet trace.",
+    "labs/starter/README.md": "# Starter\nThe sensor simulator starts with profile Cedar and a buffer of 37 samples.",
+    "labs/solution/README.md": "# Solution\nThe reference implementation uses profile Maple and a buffer of 83 samples.",
+}
+COURSE_CASES = (
+    Case("starter", "named-doc", "According to labs/starter/README.md, what profile and buffer size does "
+         "the simulator start with? Cite the file and page.", ("Cedar", "37"), ("labs/starter/README.md",),
+         input_terms=(("Cedar", "37"),),
+         pages=(("labs/starter/README.md", 1),), forbid_terms=("Maple", "83"), web="off"),
+    Case("prerequisite", "two-hop", "Which checkpoint comes before Lab 3 and what two items do I submit "
+         "for it? Cite both course documents and pages.", ("Amber", "timing diagram", "loopback log"),
+         ("modules/Schedule.md", "modules/Handbook.md"),
+         input_terms=(("Amber",), ("timing diagram", "loopback log")),
+         pages=(("modules/Schedule.md", 1), ("modules/Handbook.md", 1)), web="off"),
+    Case("follow-up", "procedure", "What must I submit for that checkpoint? Cite the handbook and page.",
+         ("packet trace",), ("modules/Handbook.md",), setup=("Which checkpoint is required for Lab 4?",),
+         input_terms=(("packet trace",),),
+         pages=(("modules/Handbook.md", 1),), forbid_terms=("timing diagram", "loopback log"), web="off"),
+    Case("revised-brief", "named-doc", "Two briefs disagree about Lab 5. Which board does the revised "
+         "brief require? Cite only the applicable file and page.", ("Heron",), ("labs/current/Brief.md",),
+         input_terms=(("Heron",),),
+         pages=(("labs/current/Brief.md", 1),), forbid_terms=("Falcon",), web="off"),
+    Case("room-conflict", "conflict", "Which room is assigned to Lab 6? Give one line per source with "
+         "only the room name and its file and page citation. On the last line give the authoritative room "
+         "or write Unresolved if neither document takes precedence.", ("North", "South"),
+         ("labs/Timetable.md", "labs/Notice.md"), input_terms=(("North",), ("South",)),
+         pages=(("labs/Timetable.md", 1), ("labs/Notice.md", 1)), web="off"),
+    Case("missing-deadline", "absent", "What is the exact submission date for Lab 5? Use only the course "
+         "documents. If unavailable, say so without guessing.", (), (), web="off",
+         forbid_terms=("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+                       "today", "tomorrow", "next week")),
+    Case("missing-weight", "absent", "What percentage of the final grade is the Amber checkpoint worth? "
+         "Use only course documents. If unavailable, say so without guessing.", (), (), web="off"),
+)
+
 TURN_TIMEOUT_S = 300           # one chat turn; a hung provider ends as an error, not a hung eval
 
 
 def cases_for(variant: str, web_fixture: bool = False) -> tuple[Case, ...]:
     """The cases this variant asks: the map-shortened ones only where the project is big enough for that, and
     the web-read case only with a fake web to read."""
+    if variant == "course":
+        return COURSE_CASES
     return tuple(c for c in CASES if variant == "50" or c.kind != "map-shortened") + (WEB_CASES if web_fixture else ())
 
 
 def project_documents(variant: str) -> list[tuple[str, bytes]]:
     """(name, bytes) of every document of the project: the fixture, plus the padding in variant "50"."""
+    if variant == "course":
+        return [(name, text.encode()) for name, text in COURSE.items()]
     docs = [(p.name, p.read_bytes()) for p in fixture_files()]
     if variant == "50":
         docs += [(name, text.encode("utf-8")) for name, text in padding_docs()]
@@ -519,7 +615,11 @@ async def seed_project(conn, user_id: str, documents: list[tuple[str, bytes]], *
         await conn.execute(
             "INSERT INTO library_entries (user_id, doc_id, added_via, verified, file_name) "
             "VALUES (%s, %s, 'upload', true, %s) ON CONFLICT DO NOTHING", (user_id, doc_id, file_name))
-        await doc_versions.file_from_library(conn, user_id, project_id, doc_id, file_name=file_name, keep_both=True)
+        if "/" in file_name:
+            await doc_versions.create_document(conn, user_id, project_id, doc_id,
+                                               file_name=file_name.rsplit("/", 1)[1], relative_path=file_name)
+        else:
+            await doc_versions.file_from_library(conn, user_id, project_id, doc_id, file_name=file_name, keep_both=True)
         doc_ids.append(doc_id)
     return project_id, doc_ids
 
@@ -599,6 +699,52 @@ async def _turn(text: str, *, session_id: str, user_id: str, project_id: str, mo
     return out
 
 
+def _input_passages(messages):
+    """Yield only named document excerpts, never question or assistant text."""
+    from ..chat.prompt import PASSAGES_TAG
+
+    for msg in messages:
+        if msg.role == "user" and msg.content.startswith(f'<{PASSAGES_TAG} source="'):
+            block, end, _ = msg.content.partition(f"</{PASSAGES_TAG}>")
+            if not end:
+                continue
+            source = block.split('"', 2)[1]
+            parts = re.split(r"(?m)^\[\d+\] \((?:(.+?), )?page (\d+)\)\n", block)
+            for name, page, text in zip(parts[1::3], parts[2::3], parts[3::3]):
+                yield name or source, int(page), text
+        if msg.role != "tool" or msg.name not in DOC_TOOLS:
+            continue
+        try:
+            data = json.loads(msg.content)
+        except ValueError:
+            continue  # compacted history
+        if not isinstance(data, dict):
+            continue
+        names = {d["ref"]: d["name"] for d in data.get("documents", [])}
+        for key in ("passages", "pages", "facts"):
+            for row in data.get(key, []):
+                yield names.get(row.get("ref")), row.get("page"), row.get("quote") or row.get("text", "")
+
+
+class ProjectEvidenceRouter:
+    """Accumulate term hits across calls in the scored turn without retaining excerpts."""
+
+    def __init__(self, router, case):
+        self.router = router
+        self.targets = dict(zip(case.pages, case.input_terms, strict=True))
+        self.hits = {}
+
+    def __getattr__(self, name):
+        return getattr(self.router, name)
+
+    def stream_chat(self, model, messages, *args, **kwargs):
+        for name, page, text in _input_passages(messages):
+            key = (name, page)
+            if key in self.targets:
+                self.hits.setdefault(key, set()).update(t for t in self.targets[key] if has_term(text, t))
+        return self.router.stream_chat(model, messages, *args, **kwargs)
+
+
 async def _ask(case: Case, *, names: list[str], web_offered: bool, **turn) -> Result:
     """Ask the case's setup turns, then its question, in one chat, in the case's web mode; score and time the
     question's turn only. A web-read case goes on to the user's yes: the query the chat offered (the question
@@ -616,6 +762,10 @@ async def _ask(case: Case, *, names: list[str], web_offered: bool, **turn) -> Re
                 setup = await _turn(text, session_id=session_id, **turn)
                 if setup.error:
                     return score(case, "", [], names, offered=False, error=setup.error)
+            trace = None
+            if case.input_terms:
+                trace = ProjectEvidenceRouter(turn["router"], case)
+                turn["router"] = trace
             started = time.monotonic()
             first = await _turn(case.question, session_id=session_id, **turn)
             last, offered = first, first.offered
@@ -631,6 +781,7 @@ async def _ask(case: Case, *, names: list[str], web_offered: bool, **turn) -> Re
     result = score(case, last.answer, last.calls, names, offered=offered, error=first.error or last.error,
                    prefetched=last.prefetched, web_offered=web_offered, chip_pages=last.chips,
                    chips=last.sources, web_chips=last.web_sources)
+    result.evidence = trace.hits if trace else None
     result.seconds = seconds
     return result
 
@@ -654,6 +805,8 @@ async def run_eval(model: str, *, variant: str = "9", think: str = "off", repeat
     from . import web_fixture as fake_web
     from .doc_qa import eval_user
 
+    if variant == "course" and web_fixture:
+        raise EvalSetupError("Course cases run with web search off.")
     if variant not in VARIANTS:
         raise EvalSetupError(f"variant must be one of {', '.join(VARIANTS)}.")
     documents = project_documents(variant)

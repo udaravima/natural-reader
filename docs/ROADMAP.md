@@ -2,7 +2,7 @@
 
 [Track progress in issue #13](https://github.com/udaravima/natural-reader/issues/13) · [Release notes](Release_notes/) · [Testing](TESTING.md)
 
-Start from [v2.23.0](Release_notes/RELEASE_NOTES_v2.23.0.md), which includes migration 042. Unreleased work on development adds migrations 043–046 ([changelog](../CHANGELOG.md#unreleased)). Assign release numbers when scope is ready. Fix regressions and data loss risks first.
+Start from [v2.25.0](Release_notes/RELEASE_NOTES_v2.25.0.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
 
 ## Resume after a break
 
@@ -25,8 +25,38 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 
 ## P2 · Make sources easy to follow
 
-- **P2.1 Document intelligence.** Run the existing document and project QA evaluations first. Check exact passage navigation, unsupported questions and access boundaries. Prototype a spoken briefing with linked evidence and pause/resume. Compare retained versions only when both sources are available.
-- **P2.2 Mobile.** Test lock-screen controls, interruptions, sleep timer and synchronized progress on a low-memory phone and a tall display. Document platform limits. Prototype opt-in audio downloads with storage limits, deletion and sign-out tests before expanding offline access.
+### P2.1 Document intelligence
+
+- [x] Establish document and project QA baselines. Add course fixtures and trace
+  which passages reach the router ([#28](https://github.com/udaravima/natural-reader/pull/28) through [#31](https://github.com/udaravima/natural-reader/pull/31)).
+- [x] Test partial answers, conflicting sources and unsupported guesses
+  ([#32](https://github.com/udaravima/natural-reader/pull/32), [#33](https://github.com/udaravima/natural-reader/pull/33)). These controlled cases do not
+  establish general answer accuracy.
+- [x] Verify overlapping group selection, folder filters, duplicate paths,
+  follow-up citations and membership removal ([#34](https://github.com/udaravima/natural-reader/pull/34)).
+- [x] Verify source labels and exact passage navigation with sample PDF and
+  Markdown files, including ambiguous and missing quotes in the
+  [Chromium tests](../browser/reader.pw.mjs).
+- [x] Prototype a [spoken project briefing](USER_GUIDE.md#asking-a-whole-project)
+  with linked evidence and pause/resume. Chromium exercises playback using
+  synthetic audio and a scripted reply.
+- [x] Verify retained-version comparisons, missing text, removed versions
+  and nonmember access in the [route tests](../server/tests/test_project_documents_routes.py).
+- [x] Review [context size, latency and memory](TESTING.md#chat-resource-review) on synthetic workloads.
+
+### P2.2 Mobile
+
+- [x] Verify system Play and Pause on a hidden Android tab and document
+  [playback limits](TESTING.md#mobile-narration-checks).
+- [x] Add a one-time sleep timer in Reading preferences.
+- [ ] Check visible lock-screen controls, real calls, browser suspension and a tall display.
+  Android testing covered sentence and page transitions on a low-memory phone.
+- [x] Verify local resume and isolate progress between browser profiles.
+- [x] Sync Library reading positions by account and document ID. Check
+  access on reads and writes, keep local files private, and verify two
+  browser profiles, citation jumps and conflicting updates.
+- [x] Prototype opt-in offline listening for selected pages in the open tab
+  with a 24 MiB limit, confirmed deletion and sign-out tests.
 
 ## P3 · Community and sustainability
 

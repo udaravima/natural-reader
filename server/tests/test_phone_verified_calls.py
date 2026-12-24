@@ -153,7 +153,9 @@ async def a_verified_call(svc, line, caller) -> Keyer:
     running = asyncio.create_task(svc.handle(media))
     await until(lambda: VERIFIED in media.heard())
     media.speak(START, END)                      # after the keys: the question must still be heard (R46)
-    await until(lambda: answered(media))
+    # The fake voice sends a 200 ms sentence in 20 ms frames. Hanging up
+    # after its first frame can cancel the turn before the reply is saved.
+    await until(lambda: any(v >= 100 and media.frames_of(v) >= 10 for v in media.heard()))
     media.caller_hangs_up()
     await asyncio.wait_for(running, 5)
     return media

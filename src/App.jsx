@@ -8,6 +8,7 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { usePageTurns } from './hooks/usePageTurns';
 import { useTheme } from './hooks/useTheme';
 import { usePdfEngine } from './hooks/usePdfEngine';
+import { useReaderMediaSession } from './hooks/useReaderMediaSession';
 import { useTtsEngine } from './hooks/useTtsEngine';
 import { useChatEngine } from './hooks/useChatEngine';
 import { useAuth } from './hooks/useAuth';
@@ -50,7 +51,9 @@ import ChatSidebar from './components/ChatSidebar';
 import { AdminConsole } from './components/admin/AdminConsole';
 import LibraryPage from './components/library/LibraryPage';
 import PhoneLinesPage from './components/phone/PhoneLinesPage';
+import { openPosition } from './lib/readingPosition';
 import { fetchDocFile } from './lib/serverDocFile';
+import { highlightQuote } from './lib/citedQuote';
 import { openServerDoc, openCitation, openNoticeTarget } from './lib/openDoc';
 import { useNotifications } from './hooks/useNotifications';
 import SettingsDialog from './components/settings/SettingsDialog';
@@ -354,7 +357,7 @@ export default function App() {
 
   const ttsEngine = useTtsEngine({
     textItems, textItemsPage, currentSentenceIndex, setCurrentSentenceIndex,
-    playbackIndexRef, currentPage, setCurrentPage, numPages,
+    playbackIndexRef, currentPage, setCurrentPage, numPages, docLoadId, readerId: canReader ? signedInUserId : null,
     selectedVoice, playbackSpeed, googleVoice, googleAccent, isLocalhost, volume,
     apiHost, apiPort, requestTimeout, unlimitedBatchTimeout,
     backendAvailable, pdfFileName,
@@ -440,6 +443,16 @@ export default function App() {
     setSelectedModel(next);
   }, [availableModels, selectedModel, setSelectedModel]);
 
+  const signOut = () => {
+    ttsEngine.offline.clear();
+    try {
+      localStorage.setItem('reader-sign-out', String(Date.now()));
+    } catch {
+      // Storage can be blocked. Sign out of this tab regardless.
+    }
+    auth.logout();
+  };
+
   // A reply keeps streaming, and keeps being read aloud, whichever view is
   // open: the chat engine lives here, not in ChatView. One voice at a time:
   // a reply read aloud pauses the narration (useTtsEngine), and starting the
@@ -448,6 +461,12 @@ export default function App() {
     if (!isPlaying) stopSpeaking();
     handlePlayPause();
   };
+
+  useReaderMediaSession({
+    active: narrationHeld && !pausedForChat && !speakingMessageId && !isReadingSelection &&
+      !isPreviewingVoice && isLocalhost && (backendAvailable !== false || ttsEngine.offline.saved.includes(currentPage)),
+    playing: isPlaying, toggle: narrationPlayPause, stop: stopPlayback,
+  });
 
   // Opening another document pauses the narration. It used to stop on its
   // own, because the Library (where most opens start) switched it off; now
@@ -564,10 +583,15 @@ export default function App() {
   // a chat reply — goes through src/lib/openDoc.js: fetch the stored bytes,
   // open them like a picked file, then show the reader (a refusal is a toast
   // and the view stays put).
+  const readPosition = useCallback(async docId => {
+    const session = await openPosition(apiHost, apiPort, docId, signedInUserId, showToast);
+    if (signedInUserRef.current !== signedInUserId) throw new Error('Account changed.');
+    return session;
+  }, [apiHost, apiPort, signedInUserId, showToast]);
   const openDocDeps = {
     fetchDocFile: (docId, name) => fetchDocFile(apiHost, apiPort, docId, name),
-    processFile: async file => {
-      const opened = await processFile(file);
+    processFile: async (file, docId) => {
+      const opened = await processFile(file, await readPosition(docId));
       if (opened && workspace?.kind === 'project') {
         setOwnedWorkspace(null);
         setWorkspaceEntryPath(null);
@@ -589,6 +613,7 @@ export default function App() {
           hasFile: path => byPath.has(path),
           listFiles: () => [...byPath.keys()],
           readable: path => byPath.get(path)?.state !== 'attachment' && !/\.pdf$/i.test(path),
+          docId: path => byPath.get(path).doc_id,
           readBlob: path => projectApi.readFile(byPath.get(path).doc_id),
         };
         setOwnedWorkspace(ownedBy(signedInUserId, ws));
@@ -602,7 +627,19 @@ export default function App() {
     }
     return openServerDoc(openDocDeps, doc.doc_id, doc.file_name);
   };
-  const handleOpenCitation = (docId, page, docName) => openCitation(openDocDeps, {
+  const [citation, setCitation] = useState(null);
+  useEffect(() => {
+    if (!citation || viewMode !== 'reader' || currentDocId !== citation.docId ||
+        currentPage !== citation.page || textItemsPage !== currentPage) return;
+    return highlightQuote(textLayerRef.current || document.querySelector('.reading-page'), citation.quote, currentPage);
+  }, [citation, viewMode, currentDocId, currentPage, textItemsPage, textLayerRef]);
+  const handleOpenCitation = (docId, page, docName, quote) => openCitation({
+    ...openDocDeps,
+    goToPage: target => {
+      goToPage(target);
+      setCitation(quote && page === target ? { docId, page, quote } : null);
+    },
+  }, {
     docId, page, docName, openDocId: pdfFileName ? currentDocId : null, numPages,
   });
   // A notification was clicked: a document opens as from the Library, an admin notice opens its console section.
@@ -754,8 +791,9 @@ export default function App() {
       const bytes = await (await workspace.readBlob(path)).arrayBuffer();
       const text = new TextDecoder().decode(bytes);
       const name = path.split('/').pop();
-      if (isMarkdownPath(path)) loadMarkdownDocument(text, name, { bytes });
-      else loadTextDocument(text, name, { bytes });
+      const session = workspace.kind === 'project' ? await readPosition(workspace.docId(path)) : null;
+      if (isMarkdownPath(path)) loadMarkdownDocument(text, name, { bytes, session });
+      else loadTextDocument(text, name, { bytes, session });
       if (workspace.kind !== 'project') saveWorkspaceState({ rootName: workspace.rootName, handle: workspace.handle || null, lastPath: path });
       if (anchor) {
         setTimeout(() => {
@@ -766,7 +804,7 @@ export default function App() {
     } catch {
       showToast('Could not open that file from the folder.', 3000);
     }
-  }, [workspace, loadMarkdownDocument, loadTextDocument, showToast]);
+  }, [workspace, loadMarkdownDocument, loadTextDocument, showToast, readPosition]);
 
   const adoptWorkspace = useCallback((ws) => {
     const entry = pickEntryFile(ws.listFiles());
@@ -1144,7 +1182,7 @@ export default function App() {
         state={auth.state}
         user={auth.user}
         onLogin={auth.login}
-        onLogout={auth.logout}
+        onLogout={signOut}
         onRetry={auth.refresh}
         identity={appIdentity}
       />
@@ -1308,7 +1346,7 @@ export default function App() {
           onCloseWorkspace={() => { setOwnedWorkspace(null); setWorkspaceEntryPath(null); clearWorkspaceState(); }}
           user={auth.user}
           apiHost={apiHost} apiPort={apiPort}
-          onLogout={() => leaveAdmin(auth.logout)}
+          onLogout={() => leaveAdmin(signOut)}
           narration={{ held: narrationHeld, docName: pdfFileName, currentPage, numPages, pausedForChat }}
           notifications={auth.state === 'active' ? notifications : null}
           onOpenNotice={handleOpenNotice}
@@ -1453,6 +1491,8 @@ export default function App() {
             textLayerRef={textLayerRef}
             pdfContainerRef={pdfContainerRef}
             playbackSpeed={playbackSpeed}
+            offline={ttsEngine.offline}
+            sleepTimer={ttsEngine.sleepTimer}
             onSpeed={speed => { setPlaybackSpeed(speed); clearCache(); }}
             fileInputRef={fileInputRef}
             recentBooks={recentBooks}

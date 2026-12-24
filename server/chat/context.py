@@ -41,7 +41,7 @@ from .config import ChatConfig
 from .project_scope import ScopeDoc
 from .prompt import ATTACHED_TAG, DIAGRAM_TAG, PASSAGES_TAG, PIN_TAG, USER_CONTEXT_TAG, display_name, fence, system_rules
 from .store import StoredMessage
-from .tools import result_text
+from .tools import result_text, tool_spec
 from .tools.search_documents import PREFETCH_CALL_ID, passages_result
 
 logger = logging.getLogger(__name__)
@@ -563,6 +563,11 @@ async def build_context(turn: TurnInput, cfg: ChatConfig) -> BuiltContext:
     current_files = sum(len(_attachment_text(a)) for a in turn.attachments if a.kind == "text")
     fixed_chars = (len(system.content) + len(volatile) + 2 + len(turn.text) + current_files
                    + (len(look_it_up) + 2 if look_it_up else 0) + (len(diagram_fix) + 2 if diagram_fix else 0) + sum(len(m.content) for m in exchange))
+    # Tool definitions travel alongside messages in the first request. Count
+    # the offered schemas once, using the same character estimate as history.
+    if turn.window is not None and turn.tools:
+        specs = [vars(tool_spec(t, turn.tool_ctx) if turn.tool_ctx is not None else t.spec) for t in turn.tools]
+        fixed_chars += len(json.dumps(specs, ensure_ascii=False, separators=(",", ":")))
     items, n_messages, n_attachments = _fit_history(turn.history, fixed_chars,
                                                     sum(1 for a in turn.attachments if a.kind != "text"),
                                                     turn.window, cfg, turn.model,

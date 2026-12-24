@@ -466,7 +466,7 @@ async def test_search_documents_covers_the_project_sorted_by_cosine(db_conn, mon
     assert [p["docId"] for p in summary["passages"]] == [A2, A2, B]
 
 
-async def test_a_project_search_that_finds_nothing_says_the_project_has_none(db_conn, monkeypatch):
+async def test_a_project_search_miss_is_limited_to_the_selection(db_conn, monkeypatch):
     """Task 14: "in the document" would be false of a project; document scope keeps its own wording
     (test_chat_tools: test_passages_below_the_floor_are_dropped_and_none_left_says_so)."""
     from dataclasses import replace
@@ -481,7 +481,11 @@ async def test_a_project_search_that_finds_nothing_says_the_project_has_none(db_
     strict = replace(ctx, cfg=ChatConfig(search_min_score=1.01))       # nothing reaches the floor
     run = await _call(strict, "search_documents", {"query": "zzzqx"})
     assert run.ok and run.result["passages"] == []
-    assert run.result["message"] == "No passages about this in the project's documents."
+    assert "no matching passages in the selected documents" in run.result["message"]
+    assert "without guessing or citing" in run.result["message"]
+    narrowed = await _call(strict, "search_documents", {"query": "zzzqx", "documents": [1]})
+    assert narrowed.result["message"] == run.result["message"]
+    assert not strict.evidence
 
 
 async def test_a_document_scope_turn_keeps_its_single_document_tools(db_conn, monkeypatch):
@@ -675,3 +679,155 @@ async def test_file_filter_applies_before_retrieval(db_conn, app):
     assert response.status_code == 200
     prompt = app[1].calls[0]["messages"][0].content
     assert "labs/starter/lesson.md" in prompt and "Beta.md" not in prompt
+
+
+async def test_follow_link_into_selected_handbook_without_reading_another_course(db_conn, monkeypatch):
+    from server.chat.project_scope import load_selected_scope
+    from unittest.mock import AsyncMock
+
+    shim_pool(monkeypatch, db_conn, sd_tool, rp_tool)
+    embed = AsyncMock(return_value=[1.0] + [0.0] * (EMBEDDING_DIM - 1))
+    monkeypatch.setattr(sd_tool, "embed_query", embed)
+    user = await member(db_conn, "student")
+    pid = await seed.make_project(db_conn, user.user_id)
+    ids = []
+    for doc, path, content in (
+        (A1, "first/Schedule.md", "Lab 7 requires Quartz. See Handbook.md."),
+        (B, "first/Handbook.md", "Quartz requires a timing plot."),
+        (C, "second/Handbook.md", "Quartz requires a voltage trace."),
+    ):
+        await _doc(db_conn, doc, user, path.split("/")[-1], pages=1)
+        ids.append(str(await seed.place_doc(db_conn, pid, doc, user.user_id)))
+        await db_conn.execute("UPDATE project_documents SET relative_path=%s WHERE project_doc_id=%s", (path, ids[-1]))
+        await _chunk(db_conn, doc, 0, 1, content)
+    selected = await load_selected_scope(db_conn, user.user_id, (str(pid),), {str(pid): set(ids[:2])})
+    ctx = ToolContext(user.user_id, None, project=selected)
+    first = await _call(ctx, "search_documents", {"query": "Lab 7", "documents": ["Schedule.md"]})
+    assert "Quartz" in first.result["passages"][0]["text"]
+    second = await _call(ctx, "read_document_pages", {"document": "Handbook.md", "first_page": 1})
+    assert "timing plot" in second.result["pages"][0]["text"]
+    assert {doc for doc, _, _ in ctx.evidence} == {A1, B}
+    denied = await _call(ctx, "read_document_pages", {"document": "second/Handbook.md", "first_page": 1})
+    assert not denied.ok
+    embed.assert_awaited_once()
+
+
+@pytest.mark.parametrize("action", ["stop", "reread", "search", "expand"])
+async def test_course_partial_evidence_across_tool_choices(db_conn, monkeypatch, tmp_path, action):
+    """Hold the answer fixed while changing which evidence reaches the router."""
+    from server import db
+    from server.evals import project_qa as pq
+
+    shim_pool(monkeypatch, db_conn, db, store, orchestrator, ctx_mod, sd_tool, rp_tool)
+    monkeypatch.setenv("DOC_STORAGE_DIR", str(tmp_path))
+    alice = await member(db_conn, "course")
+    docs = pq.project_documents("course")
+    pid, ids = await pq.seed_project(db_conn, alice.user_id, docs, name="Course")
+    case = next(c for c in pq.COURSE_CASES if c.name == "prerequisite")
+    schedule, handbook = case.pages
+    for (name, data), doc_id in zip(docs, ids, strict=True):
+        await db_conn.execute("UPDATE documents SET state='indexed', page_count=1, embedding_profile=%s "
+                              "WHERE doc_id=%s", (current_profile(), doc_id))
+        # In the expansion control only the first handbook excerpt matches by vector.
+        if action == "expand" and name == handbook[0]:
+            first, rest = data.decode().split(" and ", 1)
+            await _chunk(db_conn, doc_id, 0, 1, first, _vec(1))
+            await _chunk(db_conn, doc_id, 1, 1, "and " + rest, _vec(0, 1))
+            continue
+        vec = _vec(1) if name == schedule[0] else _vec(0, 1)
+        await _chunk(db_conn, doc_id, 0, 1, data.decode(), vec)
+
+    async def embed(text):
+        return [1.0] + [0.0] * (EMBEDDING_DIM - 1)
+
+    monkeypatch.setattr(ctx_mod, "embed_query", embed)
+    monkeypatch.setattr(sd_tool, "embed_query", embed)
+    steps = []
+    if action == "search":
+        steps.append([ToolCallReady(ToolCall("lookup", "search_documents", {"query": "Amber"})),
+                      Usage(5, 5), Finish("tool_calls")])
+    elif action in ("reread", "expand"):
+        doc = schedule[0] if action == "reread" else handbook[0]
+        steps.append([ToolCallReady(ToolCall("read", "read_document_pages", {"document": doc, "first_page": 1})),
+                      Usage(5, 5), Finish("tool_calls")])
+    steps.append(reply("Amber (modules/Schedule.md, page 1)."))
+    router = FakeRouter(steps=steps)
+    result = await pq._ask(case, names=list(pq.COURSE), web_offered=False, user_id=alice.user_id,
+                           project_id=pid, model="ollama:m", think="off", router=router,
+                           cfg=ChatConfig(prefetch="on"), budget=None)
+    assert not result.error and not result.passed
+    assert result.evidence[schedule] == {"Amber"}
+    if action in ("reread", "expand"):
+        assert result.tools == ["read_document_pages"]
+        read = router.calls[1]["messages"][-1]
+        assert (doc, 1) in [(name, page) for name, page, _ in pq._input_passages([read])]
+    first_input = list(pq._input_passages(router.calls[0]["messages"]))
+    assert not any("loopback log" in text for _, _, text in first_input)
+    if action == "expand":
+        assert any("timing diagram" in text for _, _, text in first_input)
+    if action in ("search", "expand"):
+        assert result.evidence[handbook] == {"timing diagram", "loopback log"}
+    else:
+        assert handbook not in result.evidence
+
+
+async def test_selected_project_followup_keeps_paths_filters_and_rechecks_access(db_conn, app, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    shim_pool(monkeypatch, db_conn, rp_tool)
+    monkeypatch.setattr(sd_tool, "embed_query", AsyncMock(return_value=[1.0] + [0.0] * (EMBEDDING_DIM - 1)))
+    owner = await member(db_conn, "owner")
+    reader = await member(db_conn, "reader", caps=("chat", "reader"))
+    north, south = [await seed.make_project(db_conn, owner.user_id, name) for name in ("North", "South")]
+    for pid in (north, south):
+        await seed.add_member(db_conn, pid, reader.user_id, role="reader")
+    files = {}
+    for pid, doc, path, text in (
+        (north, A1, "labs/Guide.md", "Quartz requires a diagram."),
+        (north, B, "archive/Guide.md", "Quartz requires a notebook."),
+        (south, C, "labs/Guide.md", "Quartz requires a trace."),
+    ):
+        await _doc(db_conn, doc, owner, "Guide.md", pages=1)
+        files[doc] = str(await seed.place_doc(db_conn, pid, doc, owner.user_id))
+        await db_conn.execute("UPDATE project_documents SET relative_path=%s WHERE project_doc_id=%s",
+                              (path, files[doc]))
+        await _chunk(db_conn, doc, 0, 1, text)
+
+    context = {"project_ids": [north, south, north], "project_files": {north: [files[A1]]}}
+
+    async def ask(text):
+        return await _post(app, reader, body={"message": {"content": text}, "model": "ollama:m",
+                                              "context": context})
+
+    router = app[1]
+    north_answer = "A diagram (North/labs/Guide.md, page 1)."
+    south_answer = "A trace (South/labs/Guide.md, page 1)."
+    router.steps = [
+        [ToolCallReady(ToolCall("search", "search_documents", {"query": "Quartz"})), Finish("tool_calls")],
+        reply(north_answer),
+        [ToolCallReady(ToolCall("read", "read_document_pages",
+                                {"document": "South/labs/Guide.md", "first_page": 1})), Finish("tool_calls")],
+        reply(south_answer),
+    ]
+    assert (await ask("What does Quartz require in North?")).status_code == 200
+    found = json.loads(router.calls[1]["messages"][-1].content)
+    assert {d["name"] for d in found["documents"]} == {"North/labs/Guide.md", "South/labs/Guide.md"}
+    assert {p["text"] for p in found["passages"]} == {"Quartz requires a diagram.", "Quartz requires a trace."}
+    assert (await ask("And in South?")).status_code == 200
+    messages = router.calls[3]["messages"]
+    assert any(m.role == "assistant" and "A diagram" in m.content for m in messages)
+    read = json.loads(messages[-1].content)
+    assert [d["name"] for d in read["documents"]] == ["South/labs/Guide.md"]
+    assert [p["text"] for p in read["pages"]] == ["Quartz requires a trace."]
+    await db_conn.execute("DELETE FROM project_members WHERE project_id=%s AND user_id=%s", (south, reader.user_id))
+    assert (await ask("Read it again.")).status_code == 404
+    rows = await (await db_conn.execute(
+        "SELECT content, doc_context FROM chat_messages WHERE session_id='s-1' AND role='assistant'")).fetchall()
+    assert len(rows) == 2
+    expected = {north_answer: A1, south_answer: C}
+    assert {answer for answer, _ in rows} == set(expected)
+    for answer, saved in rows:
+        sources = next(n["documents"] for n in saved["notes"] if n["kind"] == "sources")
+        assert all(d["docId"] in {A1, C} for d in sources)
+        assert [d["docId"] for d in sources if d["used"]] == [expected[answer]]
+    assert len(router.calls) == 4
