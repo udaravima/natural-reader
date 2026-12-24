@@ -194,3 +194,31 @@ async def test_requires_the_reader_capability(db_conn, as_user, stored):
     no_reader = deps.Principal(user_id=owner.user_id, email=owner.email, role="member",
                                capabilities=frozenset())
     assert (await _get(as_user, no_reader)).status_code == 403
+
+
+async def test_private_positions_conflicts_and_revocation(db_conn, as_user, stored):
+    owner, member = await _member(db_conn, "first"), await _member(db_conn, "second")
+    pid = await _project(db_conn, owner.user_id, member.user_id)
+    await seed.seed_doc(db_conn, DOC, owner.user_id, file_name="book.pdf",
+                        bytes_path=stored, project_ids=[pid])
+    path = f"/v1/docs/{DOC}/position"
+    async with as_user(member) as c:
+        response = await c.get(path)
+        assert response.headers["cache-control"] == "private, no-store"
+        first = response.json()
+        assert first == dict(owner=str(member.user_id), page=1, sentence_index=-1, revision=0)
+        assert (await c.put(path, json=dict(first, page=0))).status_code == 422
+        assert (await c.put(path, json=dict(first, page=3))).json() == {"revision": 1}
+        assert (await c.put(path, json=first)).status_code == 409
+        second = dict(first, page=2, sentence_index=4, revision=1)
+        assert (await c.put(path, json=second)).json() == {"revision": 2}
+        assert (await c.put(path, json=second)).status_code == 409
+        assert (await c.get(path)).json() == dict(second, revision=2)
+    async with as_user(owner) as c:
+        assert (await c.put(path, json=first)).status_code == 409
+        assert (await c.get(path)).json()["revision"] == 0
+    await db_conn.execute("DELETE FROM project_members WHERE project_id=%s AND user_id=%s",
+                          (pid, member.user_id))
+    async with as_user(member) as c:
+        assert (await c.get(path)).status_code == 404
+        assert (await c.put(path, json=first)).status_code == 404

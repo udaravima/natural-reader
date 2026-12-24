@@ -589,6 +589,49 @@ async def get_document(
     return status
 
 
+class ReadingPositionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # A tab may still be open after a different account signs in.
+    owner: str
+    page: int = Field(strict=True, ge=1, le=2147483647)
+    sentence_index: int = Field(strict=True, ge=-1, le=2147483647)
+    revision: int = Field(strict=True, ge=0, lt=2**53)
+
+
+@router.get("/{doc_id}/position")
+async def reading_position(doc_id: DocId, response: Response,
+                           reader: Principal = Depends(_require_doc_reader)):
+    response.headers["Cache-Control"] = "private, no-store"
+    async with get_pool().connection() as conn:
+        cur = await conn.execute(
+            "SELECT page, sentence_index, revision FROM reading_positions WHERE user_id=%s AND doc_id=%s",
+            (reader.user_id, doc_id))
+        page, index, revision = await cur.fetchone() or (1, -1, 0)
+    return dict(owner=str(reader.user_id), page=page, sentence_index=index, revision=revision)
+
+
+@router.put("/{doc_id}/position")
+async def save_reading_position(doc_id: DocId, body: ReadingPositionIn,
+                                reader: Principal = Depends(_require_doc_reader)):
+    if body.owner != str(reader.user_id):
+        raise refusal(409, "account_changed", "Reopen the document in your current account.")
+    async with get_pool().connection() as conn:
+        args = (body.page, body.sentence_index, reader.user_id, doc_id)
+        if body.revision == 0:
+            cur = await conn.execute(
+                "INSERT INTO reading_positions (page, sentence_index, user_id, doc_id, revision) "
+                "VALUES (%s,%s,%s,%s,1) ON CONFLICT DO NOTHING RETURNING revision", args)
+        else:
+            cur = await conn.execute(
+                "UPDATE reading_positions SET page=%s, sentence_index=%s, revision=revision+1 "
+                "WHERE user_id=%s AND doc_id=%s AND revision=%s RETURNING revision",
+                (*args, body.revision))
+        row = await cur.fetchone()
+        if not row:
+            raise refusal(409, "position_changed", "Reading position changed. Reopen to resume.")
+    return {"revision": row[0]}
+
+
 # What GET /{doc_id}/file serves each stored type as.
 _FILE_MEDIA_TYPES = {
     "pdf": "application/pdf",

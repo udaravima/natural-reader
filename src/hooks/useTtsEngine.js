@@ -338,6 +338,13 @@ export function useTtsEngine({
             audioRef.current.pause();
             window.speechSynthesis.cancel();
         } else {
+            // A saved sentence may have been interrupted halfway through.
+            // The loop increments before speaking. Replay it on a fresh
+            // start, preserving the existing paused-clip resume path.
+            if (!userPaused && !pausedForChat && currentSentenceIndex >= 0) {
+                playbackIndexRef.current = currentSentenceIndex < textItems.length
+                    ? currentSentenceIndex - 1 : -1;
+            }
             setIsPlaying(true);
             retryCountRef.current = 0;
         }

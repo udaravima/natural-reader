@@ -67,6 +67,23 @@ and simulates a visibility change. On a phone, also run a 15-minute timer
 with a longer synthetic document and the screen off. Record any delay,
 then resume and check the reading position.
 
+## Reading positions
+
+Migration 047 stores one page, sentence and revision per account and
+document. Run the document file route tests on a disposable database to
+check independent accounts, loss of project membership and stale revisions.
+The Chromium Library journey uses two isolated browser profiles with a
+shared simulated API. The local file journey checks that opening a device
+file makes no position requests.
+
+For a device check, open a multi-page sample from the Library. Start
+narration on page two, pause after several sentences and wait six seconds.
+Open the same Library entry on a second device. Confirm page two and
+replay of the paused sentence. Change pages there, wait six seconds, then
+turn a page in the old tab. Expect a conflict notice. Reopen the document
+and check the second device's position. Repeat with a chat citation and
+check that the cited page wins.
+
 ## Chat resource review
 
 Run `python -m scripts.bench_chat_context` from the repository root. It

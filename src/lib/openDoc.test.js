@@ -17,7 +17,7 @@ describe('openServerDoc', () => {
         const d = deps();
         expect(await openServerDoc(d, DOC, 'T.pdf')).toEqual({ numPages: 10 });
         expect(d.fetchDocFile).toHaveBeenCalledWith(DOC, 'T.pdf');
-        expect(d.processFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'T.pdf' }));
+        expect(d.processFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'T.pdf' }), DOC);
         expect(d.showReader).toHaveBeenCalled();
         expect(d.showToast).not.toHaveBeenCalled();
     });

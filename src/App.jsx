@@ -51,6 +51,7 @@ import ChatSidebar from './components/ChatSidebar';
 import { AdminConsole } from './components/admin/AdminConsole';
 import LibraryPage from './components/library/LibraryPage';
 import PhoneLinesPage from './components/phone/PhoneLinesPage';
+import { openPosition } from './lib/readingPosition';
 import { fetchDocFile } from './lib/serverDocFile';
 import { highlightQuote } from './lib/citedQuote';
 import { openServerDoc, openCitation, openNoticeTarget } from './lib/openDoc';
@@ -572,10 +573,15 @@ export default function App() {
   // a chat reply — goes through src/lib/openDoc.js: fetch the stored bytes,
   // open them like a picked file, then show the reader (a refusal is a toast
   // and the view stays put).
+  const readPosition = useCallback(async docId => {
+    const session = await openPosition(apiHost, apiPort, docId, signedInUserId, showToast);
+    if (signedInUserRef.current !== signedInUserId) throw new Error('Account changed.');
+    return session;
+  }, [apiHost, apiPort, signedInUserId, showToast]);
   const openDocDeps = {
     fetchDocFile: (docId, name) => fetchDocFile(apiHost, apiPort, docId, name),
-    processFile: async file => {
-      const opened = await processFile(file);
+    processFile: async (file, docId) => {
+      const opened = await processFile(file, await readPosition(docId));
       if (opened && workspace?.kind === 'project') {
         setOwnedWorkspace(null);
         setWorkspaceEntryPath(null);
@@ -597,6 +603,7 @@ export default function App() {
           hasFile: path => byPath.has(path),
           listFiles: () => [...byPath.keys()],
           readable: path => byPath.get(path)?.state !== 'attachment' && !/\.pdf$/i.test(path),
+          docId: path => byPath.get(path).doc_id,
           readBlob: path => projectApi.readFile(byPath.get(path).doc_id),
         };
         setOwnedWorkspace(ownedBy(signedInUserId, ws));
@@ -774,8 +781,9 @@ export default function App() {
       const bytes = await (await workspace.readBlob(path)).arrayBuffer();
       const text = new TextDecoder().decode(bytes);
       const name = path.split('/').pop();
-      if (isMarkdownPath(path)) loadMarkdownDocument(text, name, { bytes });
-      else loadTextDocument(text, name, { bytes });
+      const session = workspace.kind === 'project' ? await readPosition(workspace.docId(path)) : null;
+      if (isMarkdownPath(path)) loadMarkdownDocument(text, name, { bytes, session });
+      else loadTextDocument(text, name, { bytes, session });
       if (workspace.kind !== 'project') saveWorkspaceState({ rootName: workspace.rootName, handle: workspace.handle || null, lastPath: path });
       if (anchor) {
         setTimeout(() => {
@@ -786,7 +794,7 @@ export default function App() {
     } catch {
       showToast('Could not open that file from the folder.', 3000);
     }
-  }, [workspace, loadMarkdownDocument, loadTextDocument, showToast]);
+  }, [workspace, loadMarkdownDocument, loadTextDocument, showToast, readPosition]);
 
   const adoptWorkspace = useCallback((ws) => {
     const entry = pickEntryFile(ws.listFiles());

@@ -74,6 +74,13 @@ describe('the narration loop keeps going', () => {
         expect(h.state.index).toBe(0);
     };
 
+    it('starts at the saved sentence when reopening a document', async () => {
+        const h = start({ currentSentenceIndex: 1, playbackIndexRef: { current: 1 } });
+        act(() => h.result.current.handlePlayPause());
+        await waitFor(() => expect(plays).toBe(1));
+        expect(h.state.index).toBe(1);
+    });
+
     it('preserves the restored sentence when a new document replaces active narration', async () => {
         const h = start({ docLoadId: 1 });
         await play(h);
