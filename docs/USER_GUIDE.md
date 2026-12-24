@@ -139,6 +139,11 @@ document and page with **pause**, **stop**, and the name, which takes you back
 to the page being read. Pause keeps the control there; Stop removes it.
 Opening a different document pauses the narration.
 
+**Resuming a document.** This browser remembers your page and sentence
+for up to seven days under your account and the file name. Two files with
+the same name can share a position. Opening a Library file on another
+device does not transfer your reading position yet.
+
 **Sleep timer.** In Reading preferences, choose 15, 30, 45 or 60 minutes.
 The clock starts immediately and keeps counting while paused. A moon marks
 the preferences button until the timer ends. Open it to check the end time

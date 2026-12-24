@@ -26,7 +26,7 @@ import { getDocument } from 'pdfjs-dist';
 import { forgetDocHash } from '../utils/docHash';
 import { apiFetch } from '../utils/apiFetch';
 import { fetchDocFile } from '../lib/serverDocFile';
-import { saveReadingProgress } from './usePersistedState';
+import { loadReadingProgress, saveReadingProgress } from './usePersistedState';
 
 // Library → Open (App.jsx openServerDoc): fetch the stored bytes as a File,
 // then open it through processFile exactly as a picked file — so it is saved
@@ -118,8 +118,6 @@ describe('opening a server document', () => {
 
     it('a page set right after opening (a citation) keeps the saved sentence from taking over', async () => {
         // Saved position: page 2, sentence 1. The citation then goes to page 3.
-        // setTimeout is faked from the start, so the 500 ms restore timer that
-        // processFile schedules is the one advanced below.
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         try {
             saveReadingProgress('cited.txt', 2, 1);
@@ -136,19 +134,30 @@ describe('opening a server document', () => {
         }
     });
 
-    it('with no page change after opening, the saved sentence is still restored', async () => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    it('never applies the previous document’s sentence after a quick switch on page one', () => {
+        vi.useFakeTimers();
         try {
-            saveReadingProgress('resume.txt', 2, 1);
-            const text = Array.from({ length: 60 }, (_, i) => `Sentence number ${i + 1}.`).join(' ');
             const { result } = renderHook(() => usePdfEngine({ scale: 1, setStatus: vi.fn(), setToastMessage: vi.fn() }));
-            await act(async () => { await result.current.processFile(new File([text], 'resume.txt', { type: 'text/plain' })); });
-            act(() => { vi.advanceTimersByTime(600); });
-            expect(result.current.currentPage).toBe(2);
-            expect(result.current.currentSentenceIndex).toBe(1);
+            saveReadingProgress('first.txt', 1, 2);
+            saveReadingProgress('second.txt', 1, -1);
+            act(() => result.current.loadTextDocument('One. Two. Three.', 'first.txt'));
+            act(() => result.current.loadTextDocument('Other.', 'second.txt'));
+            act(() => vi.advanceTimersByTime(600));
+            expect(result.current.currentSentenceIndex).toBe(-1);
+            expect(loadReadingProgress('second.txt').sentenceIndex).toBe(-1);
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('restores and persists the saved sentence immediately on open', async () => {
+        saveReadingProgress('resume.txt', 2, 1);
+        const text = Array.from({ length: 60 }, (_, i) => `Sentence number ${i + 1}.`).join(' ');
+        const { result } = renderHook(() => usePdfEngine({ scale: 1, setStatus: vi.fn(), setToastMessage: vi.fn() }));
+        await act(async () => { await result.current.processFile(new File([text], 'resume.txt', { type: 'text/plain' })); });
+        expect(result.current.currentPage).toBe(2);
+        expect(result.current.currentSentenceIndex).toBe(1);
+        expect(loadReadingProgress('resume.txt').sentenceIndex).toBe(1);
     });
 
     it('a second document under the same name is a new load (App re-hashes on docLoadId, not the name)', async () => {

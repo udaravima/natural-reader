@@ -22,7 +22,7 @@ export function useTtsEngine({
     textItemsPage,
     currentSentenceIndex, setCurrentSentenceIndex,
     playbackIndexRef,
-    currentPage, setCurrentPage,
+    currentPage, setCurrentPage, docLoadId,
     numPages,
     selectedVoice,
     playbackSpeed,
@@ -428,9 +428,18 @@ export function useTtsEngine({
     // A page turned while reading (the arrows, a chapter, a citation): the old page's sentence stops now and
     // the new page is read from its top. Without this the old clip played on over the new page, the loop saw
     // audio still playing and didn't start, and when the clip ended nothing was listening.
+    const loopDocumentRef = useRef(docLoadId);
     const loopPageRef = useRef(currentPage);
     const pageDirectionRef = useRef(1);   // which way the page last moved: an empty page is passed over that way
     useEffect(() => {
+        // App pauses the old narration on document replacement. Preserve
+        // the new document's restored sentence even if its page differs.
+        if (loopDocumentRef.current !== docLoadId) {
+            loopDocumentRef.current = docLoadId;
+            loopPageRef.current = currentPage;
+            pageDirectionRef.current = 1;
+            return;
+        }
         if (loopPageRef.current === currentPage) return;
         pageDirectionRef.current = currentPage < loopPageRef.current ? -1 : 1;
         loopPageRef.current = currentPage;
@@ -440,7 +449,7 @@ export function useTtsEngine({
         playbackIndexRef.current = -1;
         setCurrentSentenceIndex(-1);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentPage]);
+    }, [currentPage, docLoadId]);
 
     // --- MAIN PLAYBACK LOOP ---
     useEffect(() => {

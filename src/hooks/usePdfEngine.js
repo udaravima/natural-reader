@@ -265,24 +265,16 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     // Apply saved reading progress (or reset to page 1) for the just-loaded document.
     const applySavedProgress = (fileName, totalPages) => {
         const savedProgress = loadReadingProgress(fileName);
-        if (savedProgress && savedProgress.page <= totalPages) {
-            setCurrentPage(savedProgress.page);
-            setTimeout(() => {
-                // Only if the reader is still on the saved page: a page set
-                // right after opening (a chat citation) wins, and a sentence
-                // index from another page would start playback mid-page.
-                if (prevPageRef.current !== savedProgress.page) return;
-                if (savedProgress.sentenceIndex >= 0) {
-                    setCurrentSentenceIndex(savedProgress.sentenceIndex);
-                    playbackIndexRef.current = savedProgress.sentenceIndex;
-                }
-            }, 500);
-            setStatus(`Resumed from page ${savedProgress.page}`);
-        } else {
-            setCurrentPage(1);
-            setCurrentSentenceIndex(-1);
-            playbackIndexRef.current = -1;
-        }
+        // Restore both fields in the document load. A delayed update can
+        // overwrite an intervening citation, playback or another document.
+        const valid = Number.isInteger(savedProgress?.page) &&
+            savedProgress.page >= 1 && savedProgress.page <= totalPages;
+        const index = valid && Number.isInteger(savedProgress.sentenceIndex)
+            ? Math.max(-1, savedProgress.sentenceIndex) : -1;
+        setCurrentPage(valid ? savedProgress.page : 1);
+        setCurrentSentenceIndex(index);
+        playbackIndexRef.current = index;
+        if (valid) setStatus(`Resumed from page ${savedProgress.page}`);
     };
 
     // Load a plain-text document from a UTF-8 string: paginate, set state,
