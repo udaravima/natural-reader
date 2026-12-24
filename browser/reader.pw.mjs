@@ -23,7 +23,9 @@ const projects = ['Hill', 'Harbor'].map(name => {
     return { id, name, body, doc_id: createHash('sha256').update(body).digest('hex') };
 });
 
-async function start(page, signedIn = true, citedPage = 2, admin = false) {
+async function start(page, signedIn = true, citedPage = 2, admin = false, pdf = null) {
+    const source = pdf ? { docId: createHash('sha256').update(pdf).digest('hex'), docName: 'Harbor.pdf' }
+        : { docId: projects[1].doc_id, docName: 'README.md' };
     const routes = {
         '/v1/auth/me': { id: 'test', role: admin ? 'admin' : 'member', email: 'reader@example.org', capabilities: admin ? ['reader', 'admin'] : ['reader', 'chat'] },
         '/v1/health': { status: 'ok', database: 'ok', model_loaded: true },
@@ -41,8 +43,13 @@ async function start(page, signedIn = true, citedPage = 2, admin = false) {
         if (path.endsWith('/turns')) {
             const events = loadFixture('context');
             events.find(e => e.type === 'text-delta').delta = `Twice every 30 seconds. “The harbor lighthouse flashes twice every 30 seconds.” (page ${citedPage}).`;
-            Object.assign(events[1].items[0], { docId: projects[1].doc_id, docName: 'README.md', pages: [citedPage] });
+            Object.assign(events[1].items[0], source, { pages: [citedPage] });
+            events.splice(-1, 0, { type: 'data-sources', ...source, pages: [citedPage], used: true });
+            events.forEach((event, i) => { event.seq = i + 1; });
             return route.fulfill({ contentType: 'text/event-stream', body: sseText(events) });
+        }
+        if (pdf && path === '/v1/docs/' + source.docId + '/file') {
+            return route.fulfill({ contentType: 'application/pdf', body: pdf });
         }
         const file = projects.find(doc => path === '/v1/docs/' + doc.doc_id + '/file');
         if (file) return route.fulfill({ contentType: 'text/markdown', body: file.body });
@@ -116,13 +123,13 @@ for (const width of [360, 1280]) {
         await expect(page.getByText('Harbor', { exact: true })).toHaveCount(0);
         await page.getByText('Hill', { exact: true }).click();
         await page.getByText('README.md', { exact: true }).click();
-        await expect(page.getByText(/observatory beacon flashes/).first()).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Document pages' }).getByText(/observatory beacon flashes/)).toBeVisible();
         await audit(page);
     });
 }
 
-async function askAboutLighthouse(page, citedPage = 2) {
-    await start(page, true, citedPage);
+async function askAboutLighthouse(page, citedPage = 2, pdf = null) {
+    await start(page, true, citedPage, false, pdf);
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
     await page.locator('textarea:visible').fill('Find the lighthouse');
@@ -143,14 +150,14 @@ test('out-of-range citation warns before the fallback page can be mistaken for e
     const citation = await askAboutLighthouse(page, 42);
     await citation.click();
     await expect(page.getByText('Cited page 42 is unavailable. Showing page 2 instead.').first()).toBeVisible();
-    await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Document pages' }).getByText(/harbor lighthouse flashes/)).toBeVisible();
     expect(await page.evaluate(() => CSS.highlights.has('cited-quote'))).toBe(false);
 });
 
 test('chat citation opens the cited passage on page two', async ({ page }) => {
     const citation = await askAboutLighthouse(page);
     await citation.click();
-    await expect(page.getByText(/harbor lighthouse flashes/).first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Document pages' }).getByText(/harbor lighthouse flashes/)).toBeVisible();
 });
 
 test('an exact quote highlights only on the cited page', async ({ page }) => {
@@ -160,8 +167,27 @@ test('an exact quote highlights only on the cited page', async ({ page }) => {
         .toEqual(['The harbor lighthouse flashes twice every 30 seconds.']);
 });
 
+for (const kind of ['Markdown', 'PDF', 'PDF with duplicate text', 'PDF without the quote']) {
+    test('cited page chip opens the correct passage in ' + kind, async ({ page }) => {
+        const quote = 'The harbor lighthouse flashes twice every 30 seconds.';
+        let pdf = null;
+        if (kind.startsWith('PDF')) {
+            const second = kind === 'PDF' ? quote : kind.includes('duplicate') ? quote + '<br>' + quote : 'Other text.';
+            await page.setContent(`<p>First page</p><p style="break-before: page">${second}</p>`);
+            pdf = await page.pdf();
+        }
+        await askAboutLighthouse(page, 2, pdf);
+        const chip = page.getByRole('group', { name: 'Cited' }).getByRole('button', { name: /Source: page 2/ });
+        await chip.click();
+        if (pdf) await expect(page.locator('.textLayer[data-page="2"] span').first()).toBeAttached();
+        const highlights = () => page.evaluate(() => [...(CSS.highlights.get('cited-quote') || [])].map(String));
+        await expect.poll(highlights).toEqual(kind === 'Markdown' || kind === 'PDF' ? [quote] : []);
+    });
+}
+
 test('extension toolbar pauses, resumes and stops playback', async ({ page }) => {
     await page.addInitScript(audio => {
+        window.chrome ??= {}; // Some headless shells omit the extension namespace.
         window.chrome.runtime = {
             async sendMessage({ type }) {
                 if (type === 'read-aloud:session') return { chunks: [['sample']] };

@@ -295,9 +295,20 @@ What it looks like:
 - **Measured** (eval §6.5, `gemma4:31b-cloud`, 3 runs, 2026-10-05): as a fenced block in the user's message, the passages anchored the model: it answered from them, and missed the two-hop and exact-label facts every time (21/27). As its own search result it checked them and searched again where they fell short: 27/27, with no extra model call for simple questions. The smaller `gemma4:e4b` still anchored on them (5/9; see "When Stage 0 runs"), which is why Stage 0 is off for models with tools by default.
 - **Providers checked live:** Ollama (cloud), and through OpenRouter, Gemma 4 and Mistral Small 3.2 (Mistral's API is reported to accept only 9-character alphanumeric tool-call ids; `prefetch1` is one).
 
-**Sources under the answer (v2.4).** Under a reply that used the open document, a row of page chips opens each page in the reader, like a "(page N)" link:
-- **Sources: p. 3 · p. 8** are the pages the answer drew on: those it cites, plus those whose text shares a run of 4 words with the answer, at least 2 of them not common words ("uses the ZEPHYR-9 dataset"). A run found on more than 2 of the pages the model had is boilerplate and counts for none.
-- **Searched (not cited): p. 2 · p. 5** appears when nothing matched (for example a reply saying the document doesn't cover the question): the pages the model was given, labelled as searched, not as sources.
+**Sources under the answer.** Select a page chip to open that page.
+The server selects cited pages and pages that share distinctive wording
+with the answer. If none match in a document, it lists the pages returned
+from that document. Each displayed page gets one label, in priority order.
+
+- **Cited** means a link in the answer points to the page. A single
+  unambiguous quotation can also highlight the passage.
+- **Read** means the page reader or extraction tool returned evidence.
+- **Matched** means source tracking linked the answer to the page without
+  an inline link. A text match requires four consecutive words, including
+  at least two uncommon words. Repeated headers on more than two pages
+  do not count.
+- **Searched** means search returned a passage and the saved reply has
+  no stronger evidence for this page.
 - The chips come from the server (`data-sources` event, saved with the reply as a `sources` note), so they show after a reload too. Pins aren't counted: a pin may come from a different document than the one the chips open.
 - **Why:** a correct answer without "(page N)" was the largest failure left in the eval (2026-10-05). The eval now counts a fact case's pages as cited inline or by a chip, and reports the model's own inline citation rate separately.
 
