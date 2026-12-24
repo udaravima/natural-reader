@@ -58,6 +58,15 @@ The follow-up may reuse earlier evidence. Check the tool trail and source
 chips separately from the answer score. These cases cover specific behaviors
 and do not establish an overall accuracy rate.
 
+For the four course questions with expected sources, each input line reports
+one file and page. `unseen` means no matching excerpt was observed. For
+example, `1/2 terms` means one of two expected terms appeared in excerpts
+from that page. The evaluator combines search passages, page reads, extracted
+quotes and prefetched excerpts across router calls in the scored turn, before
+provider formatting. Earlier material counts only if sent again as evidence.
+These observations do not change the score or prove that the provider kept
+the text or the model used it.
+
 For offline checks use `test_eval_project_qa.py`, `test_chat_project_scope.py`,
 `test_chat_tools.py`, `test_chat_sources.py` and `src/lib/citations.test.js`.
 The scoped search test follows a reference into a handbook while excluding a
