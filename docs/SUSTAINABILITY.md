@@ -5,7 +5,7 @@ The project already has an MIT license, self-hosting documentation, a contributi
 | Option | First experiment | Decision point |
 |---|---|---|
 | Voluntary contributions | Choose a payout account you control and confirm that you can receive funds. Add only a verified public sponsor URL to the repository. | Compare net contributions to actual hosting and testing costs over three months. |
-| Installation help | Offer one scheduled session on a system the customer controls. Cover installation, local speech, model sizing and a backup check. The customer enters credentials and retains access. | Track preparation, session and follow-up hours. Continue only if the fee covers all three. |
+| [Installation help](INSTALLATION_PILOT.md) | Offer one scheduled session on a system the customer controls. Cover installation, local speech, model sizing and a backup check. The customer enters credentials and retains access. | Track preparation, session and follow-up hours. Continue only if the fee covers all three. |
 | Hosted pilot | Start with synthetic files on one isolated deployment. Measure idle RAM, storage growth, queue wait times, model usage, backup recovery time and support load. | Before accepting private documents, establish per-user metering, deletion, incident response and backup restoration. |
 
 ## Estimate operating costs
