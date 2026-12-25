@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.26.0] — 2026-12-25
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.26.0.md) · Note your page in local files before updating.
+
+- Retry an interrupted Library position save while the document is open. A newer save on another device stays protected.
+- Local files with the same name and different contents now resume separately. Older filename-only positions are skipped.
+- Pausing narration now sends pending Library progress immediately so another device can resume sooner.
+
+- Clear an expired sleep timer when a frozen tab resumes while still hidden.
+
+- Choose Black Forest, Polar Bear or a combination in Settings → Appearance. Classic stays the default. The optional forest only appears on the welcome screen.
+- Try the static two-project walkthrough at `/showcase/index.html` without an account or model.
+
 ## [2.25.0] — 2026-12-25
 
 [Release notes and upgrade checks](docs/Release_notes/RELEASE_NOTES_v2.25.0.md)

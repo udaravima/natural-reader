@@ -223,14 +223,17 @@ export default function App() {
   useEffect(() => { workspaceRef.current = workspace; }, [workspace]);
 
   // --- HOOKS ---
-  const theme = useTheme(darkMode);
+  const [storedLook, setLook] = usePersistedState('appearance', 'classic');
+  const look = ['blackforest', 'polarbear', 'both'].includes(storedLook) ? storedLook : 'classic';
+  const [showForest, setShowForest] = usePersistedState('showForest', true);
+  const theme = useTheme(darkMode, look, showForest);
 
   const { effectiveIsMobile, sidebarOpen, setSidebarOpen } = useMobileDetect(mobileBreakpoint, layoutMode);
 
   const pdfEngine = usePdfEngine({ scale, setStatus, setToastMessage });
 
   const {
-    pdfDoc, pdfFileName, docLoadId, docInLibrary, docBytes, fileType, currentPage, setCurrentPage, numPages,
+    pdfDoc, pdfFileName, docLoadId, flushReadingPosition, docInLibrary, docBytes, fileType, currentPage, setCurrentPage, numPages,
     textItems, textItemsPage, isLibLoaded, pdfOutline, recentBooks,
     currentSentenceIndex, setCurrentSentenceIndex,
     canvasRef, textLayerRef, fileInputRef, sentenceRefs, playbackIndexRef,
@@ -373,6 +376,10 @@ export default function App() {
     downloadBookAudio, cancelBookDownload, clearCache,
     synthesizeChat, playChatUrl, playChatSpeech, stopChatPlayback,
   } = ttsEngine;
+
+  useEffect(() => {
+    if (narrationHeld && !isPlaying) flushReadingPosition?.();
+  }, [narrationHeld, isPlaying, flushReadingPosition]);
 
   const chatEngine = useChatEngine({
     authReady: auth.state === 'active',
@@ -1373,9 +1380,25 @@ export default function App() {
         chatSettings={{ chatTtsMode, setChatTtsMode, chatAutoTts, setChatAutoTts, speechLanguage, setSpeechLanguage, googleVoice, setGoogleVoice, googleAccent, setGoogleAccent, playbackSpeed, apiHost, apiPort, canChat }}
         talkSettings={canTalk ? { defaults: speechStatus?.window ?? null, choices: talkChoices, setChoices: setTalkChoices } : null}
         connectionSettings={{ apiHost, setApiHost, apiPort, setApiPort, backendAvailable }}
-        appearanceSettings={{ darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
+        appearanceSettings={{ look, setLook, showForest, setShowForest, darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
         accountProps={{ apiHost, apiPort, user: auth.user }}
       />
+
+      {viewMode === 'reader' && pdfEngine.positionSyncStatus && (
+        <div className={`flex shrink-0 items-center justify-center gap-3 px-3 py-2 text-sm ${theme.bgSecondary}`}>
+          <span role="status">
+            {pdfEngine.positionSyncStatus === 'retry' && 'Position save unconfirmed. Reconnect and retry before closing.'}
+            {pdfEngine.positionSyncStatus === 'saving' && 'Saving reading position…'}
+            {pdfEngine.positionSyncStatus === 'conflict' && 'Reading position changed elsewhere. Reopen from the Library to resume.'}
+            {pdfEngine.positionSyncStatus === 'blocked' && 'Position sync stopped. Reopen from the Library to check access.'}
+          </span>
+          {pdfEngine.positionSyncStatus === 'retry' && (
+            <button type="button" className="shrink-0 min-h-11 px-2 font-semibold underline" onClick={pdfEngine.retryPosition}>
+              Retry save
+            </button>
+          )}
+        </div>
+      )}
 
       <main id="reader-main" tabIndex={-1} className="flex-1 flex overflow-hidden relative">
         {!distractionFree && (inChat ? (

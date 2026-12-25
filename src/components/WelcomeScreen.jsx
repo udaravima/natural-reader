@@ -17,6 +17,12 @@ export default function WelcomeScreen({
     const [showLibrary, setShowLibrary] = useState(false);
     return (
         <div className="welcome">
+            {theme.scene && <iframe className="welcome-forest" src={theme.scene}
+                title="Forest landscape" aria-hidden="true" tabIndex={-1}
+                onLoad={event => {
+                    const frame = event.currentTarget;
+                    frame.hidden = !frame.contentDocument?.documentElement.dataset.forest;
+                }} />}
             <div className="welcome-layout">
                 <div className="welcome-intro">
                     <h2 className="reader-title">{canChat ? 'Read, listen and ask questions.' : 'Read at your own pace.'}</h2>

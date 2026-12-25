@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-25 · v2.26.0 release preparation
+
+Development through #49 completes P4. Read the [local bookmark transition
+and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.26.0.md) before
+upgrading. Schema 047 is unchanged. Deployment stays with the operator.
+P3.2 still needs a participant and written terms.
+
 ## 2026-12-25 · v2.25.0 release preparation
 
 Development through #41 includes Library sync, offline page audio and

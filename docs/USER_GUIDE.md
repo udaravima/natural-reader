@@ -51,6 +51,13 @@ Use the view switcher near the top left to move between Reader, Chat and
 Library. On narrow screens, tap the current view’s icon to see the choices.
 Your profile stays at the top right. On phones, open it to reach **Settings**.
 
+Under **Settings → Appearance → Theme**, choose **Classic** (the default),
+**Black Forest**, **Polar Bear**, or **Polar Bear by day, Black Forest by night**.
+The combined theme follows the **Dark mode** switch. The choice is saved in
+this browser. With a custom theme, use **Forest on welcome screen** to
+hide the artwork and keep the colours. Opening a document removes the scene.
+With reduced motion the scene stays still. Without WebGL the colours still work.
+
 **Since v2.17.1**, long sidebar lists have a search box.
 **Find a chat** searches saved session titles. **Find a chapter** searches
 the PDF outline. Both appear when there are more than eight entries.
@@ -142,19 +149,31 @@ Opening a different document pauses the narration.
 **Resuming across devices.** Open the same file from **From Library** on
 both devices using the same account. The reader saves your page and
 sentence on the server about every five seconds while you move through
-the document. It also tries to save when you hide or close the document.
+the document. It also tries to save when you pause narration, hide the tab
+or close the document.
 Wait a few seconds before switching devices. Reopen the document to pick
 up the latest position. Read aloud starts the saved sentence again.
 
 A chat citation takes you to the cited page. If another device has already
 saved a newer position, the older tab stops syncing and shows a notice.
-Reopen from the Library to resume syncing. A connection failure can leave
-your last few changes unsaved.
+Reopen from the Library to resume syncing.
+
+If a save cannot be confirmed, keep the document open. You can keep
+reading. Once connected, select **Retry save** to send your current page
+and sentence. The reader checks for a newer save before updating the
+position. If it finds one, reopen from the Library to use that position.
+Closing or reloading before a successful retry can lose unsaved progress.
+If sync was unavailable when you opened the document, reopen it from the
+Library once connected.
 
 **Local files and recent copies.** Picking a file from your device, a local
 folder or the browser's recent files keeps reading progress in that browser.
-These positions last up to seven days and use your account and the file
-name, so identically named local files can share a position. The first
+For up to seven days, the reader matches your account, the filename and a
+local fingerprint of the contents. Different files called `README.md` can
+resume separately. Identical copies with the same name share a position.
+Editing or renaming a file can start it on page one. Older positions saved
+by name alone are skipped. Recent files still keep only the latest copy
+under each name, so pick the original file again if needed. The first
 Library open starts on page one if there is no server position yet.
 
 **Offline listening (prototype).** While connected, choose a server voice,
@@ -182,7 +201,9 @@ browsers, look for **Natural Reader** in the system media controls. The app
 leaves the document name out of the media title. Use **Pause** and **Play**
 to hold and resume the current sentence. If the phone interrupts the audio,
 return to the reader and press **Read aloud** to continue. The position is
-kept while the same audio clip is loaded.
+kept while the same audio clip is loaded. A call can mute the sound while the
+playhead keeps moving. Pause before answering if you can, or go back to
+the last sentence you heard afterward.
 
 Available buttons vary by phone and browser. If the system ignores Stop,
 use the app's Stop button. Browser voices and suspended tabs may require

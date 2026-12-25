@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-look="both">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Natural Reader · A tour of two projects</title>
+<link rel="icon" href="../favicon.svg">
+<link rel="stylesheet" href="../appearance/looks.css">
+<link rel="stylesheet" href="tour.css">
+<script defer src="tour.js"></script>
+</head>
+<body>
+<header><strong><img width="34" height="34" src="../favicon.svg" alt="">Natural Reader</strong>
+<button id="mode" type="button">Switch theme</button></header>
+<main>
+<div class="spread">
+<section class="intro">
+<h1>Which light<br>flashes twice?</h1>
+<p>Two projects have a file called README.md. Ask about both, then follow each citation back to the sentence that answers the question.</p>
+<p class="caption">Interactive example with fictional documents. The answers are prepared in advance.</p>
+<a class="primary" href="https://github.com/udaravima/natural-reader/blob/master/README.md#quickstart-linux">Set up Natural Reader <span aria-hidden="true">↗</span></a>
+</section>
+<section class="demo" aria-label="Project chat example">
+<img src="crossing.svg" alt="A lighthouse shines over a sailing boat at dusk." width="600" height="220">
+<div class="copy">
+<div role="group" aria-label="Projects to search">
+<button type="button" aria-pressed="true" data-project="harbor">Harbor</button>
+<button type="button" aria-pressed="true" data-project="hill">Hill</button>
+</div>
+<p class="caption">Choose one or both projects.</p>
+<div aria-live="polite" aria-atomic="true">
+<p id="answer"></p>
+<div id="sources"></div>
+<blockquote id="quote" hidden></blockquote>
+</div>
+</div>
+</section>
+</div>
+<section class="further" aria-label="Using the reader">
+<div><h2>Listen on the move</h2><p>Open a Library file on your phone to resume at your saved sentence. Save pages before losing signal and keep the tab open to listen offline.</p></div>
+<div><h2>Plan your setup</h2><p>Start with one worker. In one CPU-only test, the voice and transcription container used 1.26 GB after loading and 1.95 GB after use. Allow extra memory for the database and any local chat model.</p></div>
+</section>
+</main>
+<footer>
+<a href="https://github.com/udaravima/natural-reader/blob/master/docs/demo/README.md">Try these files</a>
+<a href="https://github.com/udaravima/natural-reader/blob/master/docs/DEPLOYMENT.md">Deployment guide</a>
+<a href="https://github.com/udaravima/natural-reader/discussions">Discussions</a>
+<a href="https://github.com/sponsors/udaravima">Sponsor</a>
+</footer>
+</body>
+</html>

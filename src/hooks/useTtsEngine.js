@@ -403,10 +403,13 @@ export function useTtsEngine({
             else expireTimer(timer);
         };
         check();
+        // Chromium can resume a frozen tab while it is still hidden.
+        document.addEventListener('resume', check);
         document.addEventListener('visibilitychange', check);
         window.addEventListener('pageshow', check);
         return () => {
             clearTimeout(timeout);
+            document.removeEventListener('resume', check);
             document.removeEventListener('visibilitychange', check);
             window.removeEventListener('pageshow', check);
         };

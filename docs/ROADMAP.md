@@ -2,7 +2,7 @@
 
 [Track progress in issue #13](https://github.com/udaravima/natural-reader/issues/13) · [Release notes](Release_notes/) · [Testing](TESTING.md)
 
-Start from [v2.25.0](Release_notes/RELEASE_NOTES_v2.25.0.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
+Start from [v2.26.0](Release_notes/RELEASE_NOTES_v2.26.0.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
 
 ## Resume after a break
 
@@ -49,8 +49,10 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] Verify system Play and Pause on a hidden Android tab and document
   [playback limits](TESTING.md#mobile-narration-checks).
 - [x] Add a one-time sleep timer in Reading preferences.
-- [ ] Check visible lock-screen controls, real calls, browser suspension and a tall display.
-  Android testing covered sentence and page transitions on a low-memory phone.
+- [x] Check visible lock-screen controls, real calls, browser suspension and a tall display.
+  Android testing covered sentence and page transitions, lock-screen controls
+  and an incoming call. Desktop Chromium covered hidden tab resume. See
+  [mobile checks and limitations](TESTING.md#mobile-narration-checks).
 - [x] Verify local resume and isolate progress between browser profiles.
 - [x] Sync Library reading positions by account and document ID. Check
   access on reads and writes, keep local files private, and verify two
@@ -60,5 +62,20 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 
 ## P3 · Community and sustainability
 
-- **P3.1 Showcase.** Prepare a static walkthrough using sample data, captions, reduced motion, measured hardware guidance and links to setup, Discussions and Sponsors. Check mobile load size and links before publication.
-- **P3.2 Support pilot.** Follow the [sustainability guide](SUSTAINABILITY.md). Keep the core free. Trial one scoped installation session on a customer-controlled system only after agreeing terms. Track preparation, support time and costs privately. Review demand before expanding.
+- [x] **P3.1 Showcase.** The [static walkthrough](demo/README.md#preview-without-a-server-account)
+  uses fictional documents, text captions, measured hardware guidance and links to
+  setup, Discussions and Sponsors. CI builds a [standalone preview](demo/README.md#standalone-hosting-preview).
+  [Published on GitHub Pages](https://udaravima.github.io/natural-reader/) on 25 December 2026. The [deployment](https://github.com/udaravima/natural-reader/actions/runs/51726647918) matched the verified eight-file preview.
+- **P3.2 Support pilot.** Use the [session checklist](INSTALLATION_PILOT.md) and [sustainability guide](SUSTAINABILITY.md). Keep the core free. Trial one scoped installation session on a customer-controlled system only after agreeing terms. Track preparation, support time and costs privately. Review demand before expanding.
+
+## P4 · Reliable reading across sessions
+
+- [x] **P4.1 Save on pause.** Send pending Library progress before the next
+  periodic save. Verify the sentence in a second browser profile and keep
+  stale tabs from overwriting a newer position.
+- [x] **P4.2 Separate local files with matching names.** Open two different
+  files named `README.md` and verify each resumes independently after a
+  reload. Keep local reading positions on the device.
+- [x] **P4.3 Recover from interrupted sync.** Test a dropped connection,
+  reopen and a newer save from another device. Make the recovery action
+  clear and preserve the newer position.

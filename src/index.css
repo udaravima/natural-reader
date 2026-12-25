@@ -197,7 +197,7 @@ button:enabled { cursor: pointer; }
 }
 .sample-sky {
   aspect-ratio: 600 / 220;
-  background: url('./components/crossing.svg') center / cover;
+  background: url('/showcase/crossing.svg') center / cover;
   border-radius: 1.35rem 1.35rem 0 0;
 }
 .sample-copy { padding: 1.3rem clamp(1rem, 2.3cqi, 1.8rem) .6rem; }
@@ -405,4 +405,18 @@ button:enabled { cursor: pointer; }
 ::highlight(cited-quote) {
   background-color: #fde047;
   color: #1c1917;
+}
+
+:root[data-look] { --font-sans: var(--font); }
+:root[data-look] .welcome-intro button.bg-blue-600 {
+  background: var(--strong);
+  color: var(--on-strong);
+}
+:root[data-look] .welcome-intro button.bg-blue-600:hover { filter: brightness(1.1); }
+.welcome-forest {
+  width: 100%;
+  height: clamp(7rem, 20dvh, 14rem);
+  flex: none;
+  border: 0;
+  margin-bottom: 1rem;
 }

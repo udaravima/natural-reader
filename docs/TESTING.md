@@ -60,7 +60,12 @@ An Android 13 Chrome trial with a silent synthetic clip verified background
 Play and Pause with the tab hidden and with the screen off. A dispatched
 Stop left the sample playing.
 The test used system media commands and a simulated audio-element pause.
-Visible lock-screen controls and real call interruptions need separate checks.
+A later Android 13 check on a 720 × 1600 display confirmed visible
+lock-screen controls. During a real call the silent sample advanced without
+a pause event. This test measured the playhead and cannot establish whether
+the audio was audible. After returning to the tab, system Play resumed from
+the paused position. At the measured 384 × 669 browser viewport, the CI
+test scrolls to the last preference and back to Close.
 
 The mobile Chromium sleep timer test advances the clock past the deadline
 and simulates a visibility change. On a phone, also run a 15-minute timer
@@ -75,6 +80,15 @@ separate run the timer paused at 900 seconds while Android reported Dozing.
 The playhead held through wake and resumed with system Play. Chrome
 reported the tab as visible during the timer run, so this does not verify
 a fully suspended tab.
+
+A separate desktop Chromium check used a 412 × 960 viewport and a
+synthetic clip. After starting playback, detach Playwright so it no longer
+forces focus. Use the DevTools Protocol to set the page lifecycle to
+`frozen`, advance the test clock past the timer deadline, then set it to
+`active`. Confirm the document received `freeze` and `resume` while hidden.
+The browser can pause audio itself, so also verify the timer reads Off.
+The automated journey dispatches the wake events directly for repeatability.
+This does not cover an incoming call or an Android process being killed.
 
 ## Offline page audio
 
@@ -99,7 +113,14 @@ document. Run the document file route tests on a disposable database to
 check independent accounts, loss of project membership and stale revisions.
 The Chromium Library journey uses two isolated browser profiles with a
 shared simulated API. The local file journey checks that opening a device
-file makes no position requests.
+file makes no position requests. Open two equal-size Markdown files with
+the same name and different text. Save different pages and reload before
+reopening each original. Verify that each resumes independently.
+
+For interrupted sync, block one Library position write, advance while
+disconnected and retry once connected. Verify the current page is saved.
+Repeat with a newer save from another profile before retrying. Check that
+the older tab prompts you to reopen and the newer position survives.
 
 For a device check, open a multi-page sample from the Library. Start
 narration on page two, pause after several sentences and wait six seconds.

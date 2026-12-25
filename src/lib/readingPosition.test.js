@@ -58,3 +58,58 @@ it('refuses a response for a different signed-in user', async () => {
     apiFetch.mockResolvedValueOnce(Response.json({ ...initial, owner: 'other' }));
     await expect(open()).rejects.toThrow('Account changed');
 });
+
+it('retries the latest page explicitly, then resumes normal saves', async () => {
+    vi.useFakeTimers();
+    apiFetch.mockResolvedValueOnce(Response.json(initial))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(Response.json({ revision: 5 }))
+        .mockResolvedValueOnce(Response.json({ revision: 6 }));
+    const session = await open();
+    const status = vi.fn();
+    session.onSyncStatus(status);
+    session.update(2, 7);
+    await session.flush();
+    expect(status).toHaveBeenLastCalledWith('retry');
+    session.update(3, 1);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    await Promise.all([session.retry(), session.retry()]);
+    expect(apiFetch).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(apiFetch.mock.calls[2][3].body)).toEqual({
+        owner: 'reader', page: 3, sentence_index: 1, revision: 4,
+    });
+    expect(status).toHaveBeenLastCalledWith(null);
+    session.update(3, 2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(JSON.parse(apiFetch.mock.calls[3][3].body).revision).toBe(5);
+});
+
+it.each([[403, 'blocked'], [409, 'conflict']])('does not retry after HTTP %i', async (code, reason) => {
+    apiFetch.mockResolvedValueOnce(Response.json(initial))
+        .mockResolvedValueOnce(new Response(null, { status: code }));
+    const session = await open();
+    const status = vi.fn();
+    session.onSyncStatus(status);
+    session.update(2, 7);
+    await session.flush();
+    expect(status).toHaveBeenLastCalledWith(reason);
+    session.update(3, 1);
+    await session.retry();
+    await session.flush();
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+});
+
+it('never adopts a surprising revision from an unconfirmed write', async () => {
+    apiFetch.mockResolvedValueOnce(Response.json(initial))
+        .mockResolvedValueOnce(Response.json({ revision: 8 }))
+        .mockResolvedValueOnce(new Response(null, { status: 409 }));
+    const session = await open();
+    const status = vi.fn();
+    session.onSyncStatus(status);
+    session.update(2, 7);
+    await session.flush();
+    await session.retry();
+    expect(JSON.parse(apiFetch.mock.calls[2][3].body).revision).toBe(4);
+    expect(status).toHaveBeenLastCalledWith('conflict');
+});
