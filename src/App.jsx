@@ -1384,6 +1384,22 @@ export default function App() {
         accountProps={{ apiHost, apiPort, user: auth.user }}
       />
 
+      {viewMode === 'reader' && pdfEngine.positionSyncStatus && (
+        <div className={`flex shrink-0 items-center justify-center gap-3 px-3 py-2 text-sm ${theme.bgSecondary}`}>
+          <span role="status">
+            {pdfEngine.positionSyncStatus === 'retry' && 'Position save unconfirmed. Reconnect and retry before closing.'}
+            {pdfEngine.positionSyncStatus === 'saving' && 'Saving reading position…'}
+            {pdfEngine.positionSyncStatus === 'conflict' && 'Reading position changed elsewhere. Reopen from the Library to resume.'}
+            {pdfEngine.positionSyncStatus === 'blocked' && 'Position sync stopped. Reopen from the Library to check access.'}
+          </span>
+          {pdfEngine.positionSyncStatus === 'retry' && (
+            <button type="button" className="shrink-0 min-h-11 px-2 font-semibold underline" onClick={pdfEngine.retryPosition}>
+              Retry save
+            </button>
+          )}
+        </div>
+      )}
+
       <main id="reader-main" tabIndex={-1} className="flex-1 flex overflow-hidden relative">
         {!distractionFree && (inChat ? (
           // Mount gate mirroring the admin console below: hiding via

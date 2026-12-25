@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Retry an interrupted Library position save while the document is open. A newer save on another device stays protected.
 - Local files with the same name and different contents now resume separately. Older filename-only positions are skipped.
 - Pausing narration now sends pending Library progress immediately so another device can resume sooner.
 

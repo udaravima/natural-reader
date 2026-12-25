@@ -156,8 +156,15 @@ up the latest position. Read aloud starts the saved sentence again.
 
 A chat citation takes you to the cited page. If another device has already
 saved a newer position, the older tab stops syncing and shows a notice.
-Reopen from the Library to resume syncing. A connection failure can leave
-your last few changes unsaved.
+Reopen from the Library to resume syncing.
+
+If a save cannot be confirmed, keep the document open. You can keep
+reading. Once connected, select **Retry save** to send your current page
+and sentence. The reader checks for a newer save before updating the
+position. If it finds one, reopen from the Library to use that position.
+Closing or reloading before a successful retry can lose unsaved progress.
+If sync was unavailable when you opened the document, reopen it from the
+Library once connected.
 
 **Local files and recent copies.** Picking a file from your device, a local
 folder or the browser's recent files keeps reading progress in that browser.
