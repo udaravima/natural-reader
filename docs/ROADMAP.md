@@ -67,3 +67,15 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
   setup, Discussions and Sponsors. CI builds a [standalone preview](demo/README.md#standalone-hosting-preview).
   [Published on GitHub Pages](https://udaravima.github.io/natural-reader/) on 25 December 2026. The [deployment](https://github.com/udaravima/natural-reader/actions/runs/51726647918) matched the verified eight-file preview.
 - **P3.2 Support pilot.** Use the [session checklist](INSTALLATION_PILOT.md) and [sustainability guide](SUSTAINABILITY.md). Keep the core free. Trial one scoped installation session on a customer-controlled system only after agreeing terms. Track preparation, support time and costs privately. Review demand before expanding.
+
+## P4 · Reliable reading across sessions
+
+- [ ] **P4.1 Save on pause.** Send pending Library progress before the next
+  periodic save. Verify the sentence in a second browser profile and keep
+  stale tabs from overwriting a newer position.
+- [ ] **P4.2 Separate local files with matching names.** Open two different
+  files named `README.md` and verify each resumes independently after a
+  reload. Keep local reading positions on the device.
+- [ ] **P4.3 Recover from interrupted sync.** Test a dropped connection,
+  reopen and a newer save from another device. Make the recovery action
+  clear and preserve the newer position.

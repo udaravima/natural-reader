@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Pausing narration now sends pending Library progress immediately so another device can resume sooner.
+
 - Clear an expired sleep timer when a frozen tab resumes while still hidden.
 
 - Choose Black Forest, Polar Bear or a combination in Settings → Appearance. Classic stays the default. The optional forest only appears on the welcome screen.
