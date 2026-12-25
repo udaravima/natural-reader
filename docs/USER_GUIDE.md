@@ -189,7 +189,9 @@ browsers, look for **Natural Reader** in the system media controls. The app
 leaves the document name out of the media title. Use **Pause** and **Play**
 to hold and resume the current sentence. If the phone interrupts the audio,
 return to the reader and press **Read aloud** to continue. The position is
-kept while the same audio clip is loaded.
+kept while the same audio clip is loaded. A call can mute the sound while the
+playhead keeps moving. Pause before answering if you can, or go back to
+the last sentence you heard afterward.
 
 Available buttons vary by phone and browser. If the system ignores Stop,
 use the app's Stop button. Browser voices and suspended tabs may require

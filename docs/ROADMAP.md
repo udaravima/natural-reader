@@ -49,8 +49,10 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] Verify system Play and Pause on a hidden Android tab and document
   [playback limits](TESTING.md#mobile-narration-checks).
 - [x] Add a one-time sleep timer in Reading preferences.
-- [ ] Check visible lock-screen controls, real calls, browser suspension and a tall display.
-  Android testing covered sentence and page transitions on a low-memory phone.
+- [x] Check visible lock-screen controls, real calls, browser suspension and a tall display.
+  Android testing covered sentence and page transitions, lock-screen controls
+  and an incoming call. Desktop Chromium covered hidden tab resume. See
+  [mobile checks and limitations](TESTING.md#mobile-narration-checks).
 - [x] Verify local resume and isolate progress between browser profiles.
 - [x] Sync Library reading positions by account and document ID. Check
   access on reads and writes, keep local files private, and verify two
@@ -60,8 +62,8 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 
 ## P3 · Community and sustainability
 
-- **P3.1 Showcase.** The [static walkthrough](demo/README.md#preview-without-a-server-account)
+- [x] **P3.1 Showcase.** The [static walkthrough](demo/README.md#preview-without-a-server-account)
   uses fictional documents, text captions, measured hardware guidance and links to
   setup, Discussions and Sponsors. CI builds a [standalone preview](demo/README.md#standalone-hosting-preview).
-  The host and publication date are still open.
+  [Published on GitHub Pages](https://udaravima.github.io/natural-reader/) on 25 December 2026. The [deployment](https://github.com/udaravima/natural-reader/actions/runs/51726647918) matched the verified eight-file preview.
 - **P3.2 Support pilot.** Use the [session checklist](INSTALLATION_PILOT.md) and [sustainability guide](SUSTAINABILITY.md). Keep the core free. Trial one scoped installation session on a customer-controlled system only after agreeing terms. Track preparation, support time and costs privately. Review demand before expanding.
