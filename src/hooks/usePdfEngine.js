@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import { saveBook, getBook, getRecentBooks, deleteBook, updateBookMeta, detectFileType } from '../db';
-import { loadReadingProgress, saveReadingProgress } from './usePersistedState';
+import { localProgressId, loadReadingProgress, saveReadingProgress } from './usePersistedState';
 import { SENTENCES_PER_TEXT_PAGE } from '../constants';
 import { forgetDocHash } from '../utils/docHash';
 import { segmentSentences, paginateSentences, segmentMarkdown, paginateMarkdownBlocks } from '../utils/segmentation';
@@ -81,6 +81,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     }, []);
 
     // --- READING PROGRESS PERSISTENCE ---
+    const [progressId, setProgressId] = useState(null);
     const [position, setPosition] = useState(null);
     useEffect(() => {
         if (!position) return;
@@ -95,8 +96,8 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     }, [position]);
     useEffect(() => {
         if (position) position.update(currentPage, currentSentenceIndex);
-        else saveReadingProgress(pdfFileName, currentPage, currentSentenceIndex);
-    }, [pdfFileName, currentPage, currentSentenceIndex, position]);
+        else saveReadingProgress(progressId, currentPage, currentSentenceIndex);
+    }, [progressId, currentPage, currentSentenceIndex, position]);
 
     // --- AUTO-SCROLL TO CURRENT SENTENCE ---
     useEffect(() => {
@@ -276,9 +277,10 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
 
     // --- FILE PROCESSING ---
     // Apply saved reading progress (or reset to page 1) for the just-loaded document.
-    const applySavedProgress = (fileName, totalPages, session = null) => {
+    const applySavedProgress = (id, totalPages, session = null) => {
         setPosition(session);
-        const savedProgress = session?.initial ?? loadReadingProgress(fileName);
+        setProgressId(id);
+        const savedProgress = session?.initial ?? loadReadingProgress(id);
         // Restore both fields in the document load. A delayed update can
         // overwrite an intervening citation, playback or another document.
         const valid = Number.isInteger(savedProgress?.page) &&
@@ -306,7 +308,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         setDocLoadId((n) => n + 1);
         setDocInLibrary(inLibrary);
         setDocBytes(inLibrary ? null : bytes);
-        applySavedProgress(fileName, pages.length, session);
+        applySavedProgress(session ? null : localProgressId(fileName, rawText), pages.length, session);
         return pages.length;
     };
 
@@ -326,7 +328,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         setDocLoadId((n) => n + 1);
         setDocInLibrary(inLibrary);
         setDocBytes(inLibrary ? null : bytes);
-        applySavedProgress(fileName, pages.length, session);
+        applySavedProgress(session ? null : localProgressId(fileName, rawText), pages.length, session);
         return pages.length;
     };
 
@@ -368,6 +370,8 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
             reader.onerror = () => resolve(null);
             reader.onload = async (ev) => {
                 try {
+                    // PDF.js may transfer the buffer to its worker.
+                    const id = session ? null : localProgressId(fileName, ev.target.result);
                     const loadingTask = pdfjsLibRef.current.getDocument({ data: ev.target.result });
                     const doc = await loadingTask.promise;
 
@@ -385,7 +389,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
                     setDocInLibrary(true);
                     setDocBytes(null);
 
-                    applySavedProgress(fileName, doc.numPages, session);
+                    applySavedProgress(id, doc.numPages, session);
 
                     getRecentBooks().then(setRecentBooks);
 
@@ -460,6 +464,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
                 return;
             }
 
+            const id = localProgressId(fileName, bookData.data);
             const loadingTask = pdfjsLibRef.current.getDocument({ data: bookData.data });
             const doc = await loadingTask.promise;
 
@@ -473,7 +478,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
             setDocInLibrary(true);
             setDocBytes(null);
 
-            applySavedProgress(fileName, doc.numPages);
+            applySavedProgress(id, doc.numPages);
 
             updateBookMeta(fileName, {}).then(() => {
                 getRecentBooks().then(setRecentBooks);
@@ -589,6 +594,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     // doc will resume at the right spot the next time the user opens it.
     const closeDocument = () => {
         setPosition(null);
+        setProgressId(null);
         setPdfDoc(null);
         setPdfFileName('');
         setDocBytes(null);

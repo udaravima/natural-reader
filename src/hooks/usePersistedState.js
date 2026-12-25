@@ -87,28 +87,38 @@ export function migratePersisted(key, from, to) {
     }
 }
 
-/**
- * Save/load reading progress per PDF file.
- */
+// Local bookmark discriminator only. Keep this synchronous for workspace
+// opens and plain HTTP, where Web Crypto may be unavailable. Never use this
+// checksum as a server document ID or for access control.
+export function localProgressId(fileName, content) {
+    const text = typeof content === 'string';
+    const data = text ? content : new Uint8Array(content);
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < data.length; i++) {
+        hash = Math.imul(hash ^ (text ? data.charCodeAt(i) : data[i]), 0x01000193);
+    }
+    return `${text ? 'text' : 'pdf'}/${data.length}/${hash >>> 0}/${fileName}`;
+}
+
 // Reading positions belong to the signed-in user (see src/db.js): none are
 // saved or restored while no user is known.
-export function saveReadingProgress(fileName, currentPage, currentSentenceIndex) {
+export function saveReadingProgress(progressId, currentPage, currentSentenceIndex) {
     const owner = getLibraryOwner();
-    if (owner && fileName && currentPage > 0) {
+    if (owner && progressId && currentPage > 0) {
         const progress = {
             page: currentPage,
             sentenceIndex: currentSentenceIndex,
             timestamp: Date.now(),
         };
-        localStorage.setItem(readingProgressKey(owner, fileName), JSON.stringify(progress));
+        localStorage.setItem(readingProgressKey(owner, progressId), JSON.stringify(progress));
     }
 }
 
-export function loadReadingProgress(fileName) {
+export function loadReadingProgress(progressId) {
     const owner = getLibraryOwner();
     if (!owner) return null;
     try {
-        const stored = localStorage.getItem(readingProgressKey(owner, fileName));
+        const stored = localStorage.getItem(readingProgressKey(owner, progressId));
         if (stored) {
             const progress = JSON.parse(stored);
             // Only restore if less than 7 days old

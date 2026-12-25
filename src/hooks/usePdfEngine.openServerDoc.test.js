@@ -21,12 +21,12 @@ vi.mock('pdfjs-dist', () => ({
 vi.mock('../utils/apiFetch', () => ({ apiFetch: vi.fn() }));
 vi.mock('../utils/docHash', () => ({ forgetDocHash: vi.fn() }));
 
-import { saveBook, setLibraryOwner } from '../db';
+import { getBook, saveBook, setLibraryOwner } from '../db';
 import { getDocument } from 'pdfjs-dist';
 import { forgetDocHash } from '../utils/docHash';
 import { apiFetch } from '../utils/apiFetch';
 import { fetchDocFile } from '../lib/serverDocFile';
-import { loadReadingProgress, saveReadingProgress } from './usePersistedState';
+import { localProgressId, loadReadingProgress, saveReadingProgress } from './usePersistedState';
 
 // Library → Open (App.jsx openServerDoc): fetch the stored bytes as a File,
 // then open it through processFile exactly as a picked file — so it is saved
@@ -120,8 +120,8 @@ describe('opening a server document', () => {
         // Saved position: page 2, sentence 1. The citation then goes to page 3.
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         try {
-            saveReadingProgress('cited.txt', 2, 1);
             const text = Array.from({ length: 60 }, (_, i) => `Sentence number ${i + 1}.`).join(' ');
+            saveReadingProgress(localProgressId('cited.txt', text), 2, 1);
             const { result } = renderHook(() => usePdfEngine({ scale: 1, setStatus: vi.fn(), setToastMessage: vi.fn() }));
             await act(async () => { await result.current.processFile(new File([text], 'cited.txt', { type: 'text/plain' })); });
             expect(result.current.currentPage).toBe(2);
@@ -138,26 +138,47 @@ describe('opening a server document', () => {
         vi.useFakeTimers();
         try {
             const { result } = renderHook(() => usePdfEngine({ scale: 1, setStatus: vi.fn(), setToastMessage: vi.fn() }));
-            saveReadingProgress('first.txt', 1, 2);
-            saveReadingProgress('second.txt', 1, -1);
+            saveReadingProgress(localProgressId('first.txt', 'One. Two. Three.'), 1, 2);
+            saveReadingProgress(localProgressId('second.txt', 'Other.'), 1, -1);
             act(() => result.current.loadTextDocument('One. Two. Three.', 'first.txt'));
             act(() => result.current.loadTextDocument('Other.', 'second.txt'));
             act(() => vi.advanceTimersByTime(600));
             expect(result.current.currentSentenceIndex).toBe(-1);
-            expect(loadReadingProgress('second.txt').sentenceIndex).toBe(-1);
+            expect(loadReadingProgress(localProgressId('second.txt', 'Other.')).sentenceIndex).toBe(-1);
         } finally {
             vi.useRealTimers();
         }
     });
 
     it('restores and persists the saved sentence immediately on open', async () => {
-        saveReadingProgress('resume.txt', 2, 1);
         const text = Array.from({ length: 60 }, (_, i) => `Sentence number ${i + 1}.`).join(' ');
+        saveReadingProgress(localProgressId('resume.txt', text), 2, 1);
         const { result } = renderHook(() => usePdfEngine({ scale: 1, setStatus: vi.fn(), setToastMessage: vi.fn() }));
         await act(async () => { await result.current.processFile(new File([text], 'resume.txt', { type: 'text/plain' })); });
         expect(result.current.currentPage).toBe(2);
         expect(result.current.currentSentenceIndex).toBe(1);
-        expect(loadReadingProgress('resume.txt').sentenceIndex).toBe(1);
+        expect(loadReadingProgress(localProgressId('resume.txt', text)).sentenceIndex).toBe(1);
+    });
+
+    it('keeps equal-size PDFs separate across disk and recent opens without claiming legacy progress', async () => {
+        const name = 'notes.pdf';
+        saveReadingProgress(name, 3, 0);
+        const { result } = renderHook(() => usePdfEngine({ scale: 1, setStatus: vi.fn(), setToastMessage: vi.fn() }));
+        for (let i = 0; i < 3; i++) {
+            getDocument.mockReturnValueOnce({ promise: Promise.resolve({ numPages: 3, getOutline: async () => [] }) });
+        }
+        const open = body => act(async () => {
+            await result.current.processFile(new File([body], name, { type: 'application/pdf' }));
+        });
+        await open('%PDF-A');
+        expect(result.current.currentPage).toBe(1);
+        act(() => result.current.setCurrentPage(2));
+        await open('%PDF-B');
+        expect(result.current.currentPage).toBe(1);
+        getBook.mockResolvedValueOnce({ fileType: 'pdf', data: new TextEncoder().encode('%PDF-A').buffer });
+        await act(async () => { await result.current.openFromLibrary(name); });
+        expect(result.current.currentPage).toBe(2);
+        expect(loadReadingProgress(name).page).toBe(3);
     });
 
     it('a second document under the same name is a new load (App re-hashes on docLoadId, not the name)', async () => {

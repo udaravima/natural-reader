@@ -95,12 +95,12 @@ async function trackPlayback(page) {
 
 test('local file progress survives reopening only in the original browser profile', async ({ page, browser }) => {
     const requests = [];
-    const open = async target => {
+    const open = async (target, word = 'North') => {
         target.on('request', request => {
             if (request.url().endsWith('/position')) requests.push(request.method());
         });
         await target.locator('input[type=file]').first().setInputFiles({
-            name: 'local.txt', mimeType: 'text/plain', buffer: Buffer.from('A short sentence. '.repeat(80)),
+            name: 'README.md', mimeType: 'text/markdown', buffer: Buffer.from((word + ' is here.\n\n').repeat(90)),
         });
         return target.getByLabel('Page number', { exact: true });
     };
@@ -110,7 +110,15 @@ test('local file progress survives reopening only in the original browser profil
     await page.getByTitle('Next Page', { exact: true }).click();
     await expect(number).toHaveValue('2');
     await page.reload();
+    await expect(await open(page, 'South')).toHaveValue('1');
+    await page.getByTitle('Next Page', { exact: true }).click();
+    await page.getByTitle('Next Page', { exact: true }).click();
+    await expect(number).toHaveValue('3');
+    await page.reload();
     await expect(await open(page)).toHaveValue('2');
+
+    await page.reload();
+    await expect(await open(page, 'South')).toHaveValue('3');
 
     const other = await browser.newPage();
     try {
