@@ -1,0 +1,107 @@
+/* The colours, the typeface and the forest's place. Safe to add to any page: it styles no element of yours.
+ *
+ *   <html data-look="blackforest">   lamp light and black water by night, fog by day (this is also the default)
+ *   <html data-look="polarbear">     a polar bear's coat on sea ice by day, dark water by night
+ *   <html data-look="both">          ice by day, forest by night
+ *   data-theme="light" or "dark"     fixes day or night; without it the system decides
+ */
+@font-face { font-family: "Schibsted Grotesk"; font-weight: 400 900; font-display: swap; src: url("SchibstedGrotesk.woff2") format("woff2"); }
+
+:root {
+	--font: "Schibsted Grotesk", system-ui, sans-serif;
+	--mono: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+	--strip: 230px;		/* height of the forest in strip mode */
+}
+:root, :root[data-look="blackforest"] {
+	color-scheme: light;
+	--water: #d5e0dd;	/* the page itself, and the air behind the trees */
+	--floe: #f5f8f6;	/* a sheet that text lies on */
+	--melt: #e2ebe7;	/* fields and quiet buttons on a sheet */
+	--ink: #13282a;		/* text */
+	--lead: #48625f;	/* second voice: labels, notes */
+	--line: #c6d5d0;
+	--sun: #a84f0c;		/* where you are, what is on */
+	--on-sun: #fff; --ok: #1d6b46; --bad: #a32d1c;
+	--strong: #a84f0c; --on-strong: #fff;	/* the one important button */
+	--shade: rgba(19, 40, 42, .5);
+	--big: 4px; --small: 4px; --crack: 10px;	/* outer corners, inner corners, gap between sheets */
+}
+:root:is([data-look="polarbear"], [data-look="both"]) {
+	--water: #cbdade; --floe: #fafbf8; --melt: #e9f0f0; --ink: #0e2a35; --lead: #3e5b66; --line: #d3dfe1;
+	--sun: #e8963a; --on-sun: #2b1600; --ok: #1f7350; --bad: #a62b18;
+	--strong: #0e2a35; --on-strong: #fafbf8; --shade: rgba(14, 42, 53, .55);
+	--big: 20px; --small: 5px; --crack: 5px;
+}
+/* night: when the page says so, or when the system does and the page says nothing */
+:root[data-theme="dark"], :root[data-theme="dark"][data-look] {
+	color-scheme: dark;
+	--water: #050c0c; --floe: #0c1a19; --melt: #14302b; --ink: #e4efe9; --lead: #93aea5; --line: #21403a;
+	--sun: #ffc37a; --on-sun: #2a1700; --ok: #8fd3a4; --bad: #ff9a8a;
+	--strong: #ffc37a; --on-strong: #2a1700; --shade: rgba(0, 4, 4, .7);
+}
+:root[data-theme="dark"][data-look="polarbear"] {
+	color-scheme: dark;
+	--water: #06151b; --floe: #10272f; --melt: #1a3741; --ink: #e4edec; --lead: #94b0b8; --line: #26454f;
+	--sun: #f0a850; --on-sun: #2b1600; --ok: #74cba3; --bad: #f58d7b;
+	--strong: #e4edec; --on-strong: #0b2028; --shade: rgba(0, 0, 0, .65);
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme]), :root:not([data-theme])[data-look] {
+		color-scheme: dark;
+		--water: #050c0c; --floe: #0c1a19; --melt: #14302b; --ink: #e4efe9; --lead: #93aea5; --line: #21403a;
+		--sun: #ffc37a; --on-sun: #2a1700; --ok: #8fd3a4; --bad: #ff9a8a;
+		--strong: #ffc37a; --on-strong: #2a1700; --shade: rgba(0, 4, 4, .7);
+	}
+	:root:not([data-theme])[data-look="polarbear"] {
+		color-scheme: dark;
+		--water: #06151b; --floe: #10272f; --melt: #1a3741; --ink: #e4edec; --lead: #94b0b8; --line: #26454f;
+		--sun: #f0a850; --on-sun: #2b1600; --ok: #74cba3; --bad: #f58d7b;
+		--strong: #e4edec; --on-strong: #0b2028; --shade: rgba(0, 0, 0, .65);
+	}
+}
+
+/* the forest lies under everything and takes no clicks. No WebGL: the page simply stays plain */
+#forest { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .5s; background-color: var(--water); }
+#forest.on { opacity: 1; }
+:root[data-forest] { background: var(--water); } :root[data-forest] body { background: none; }
+/* strip mode: only the top of the window. It stays there while the content moves over it, and fades into the page */
+:root[data-forest="strip"] #forest { height: var(--strip); }
+:root[data-forest="strip"] body::after { content: ""; position: fixed; inset: 0 0 auto; height: calc(var(--strip) + 1px); z-index: -1; pointer-events: none; background: linear-gradient(transparent 55%, var(--water)); }
+/* the 3D tree is turned by dragging */
+:root[data-forest="full"][data-scene="tree"] body { cursor: grab; touch-action: pan-y pinch-zoom; }
+:root[data-scene="tree"] :is(main, form, .sheet, [data-over-forest]) { cursor: auto; }
+/* text that lies directly on the trees gets a soft ground of its own */
+.over-forest { text-shadow: 0 0 3px var(--water), 0 0 6px var(--water), 0 0 10px var(--water), 0 0 10px var(--water); }
+
+/* the small box with the choices */
+.forestbox { position: relative; font: 400 15px/1.4 var(--font); color: var(--ink); }
+.forestbox.corner { position: fixed; right: clamp(14px, 3vw, 36px); bottom: 20px; z-index: 40; }
+.forestbox summary { list-style: none; cursor: pointer; padding: 7px 14px; border-radius: 10px; background: color-mix(in srgb, var(--floe) 86%, transparent); }
+.forestbox summary::-webkit-details-marker { display: none; }
+.forestbox > div { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 40; width: 290px; max-width: calc(100vw - 28px); max-height: calc(100vh - 80px); overflow-y: auto; display: grid; gap: 8px; padding: 16px 18px; background: var(--floe); border-radius: var(--big); box-shadow: 0 10px 40px var(--shade); }
+.forestbox label { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: center; margin: 0; font-weight: 400; }
+.forestbox select { font: inherit; width: 100%; min-width: 0; height: 38px; margin: 0; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: var(--melt); color: inherit; }
+.forestbox p { margin: 0; color: var(--lead); font-size: .87rem; } .forestbox p:empty { display: none; }
+/* >> made by make-kit.py */
+/* the fine knobs, folded away under "Advanced" */
+.forestbox .advanced { margin: 2px -2px 0; }
+.forestbox .advanced > summary { list-style: none; cursor: pointer; padding: 5px 2px; color: var(--lead); font-size: .9rem; font-weight: 600; background: none; border-radius: 6px; }
+.forestbox .advanced > summary::-webkit-details-marker { display: none; }
+.forestbox .advanced > summary::before { content: "\203A"; display: inline-block; width: 1em; transition: transform .15s; }
+.forestbox .advanced[open] > summary { color: var(--ink); } .forestbox .advanced[open] > summary::before { transform: rotate(90deg); }
+.forestbox .advanced > div { display: grid; gap: 9px; padding: 6px 2px 2px; }
+.forestbox label.slide { display: grid; grid-template-columns: 1fr; gap: 3px; }
+.forestbox label.slide > span { display: flex; justify-content: space-between; align-items: baseline; font-size: .86rem; color: var(--lead); }
+.forestbox label.slide output { font-variant-numeric: tabular-nums; color: var(--ink); }
+.forestbox input[type="range"] { width: 100%; height: 20px; margin: 0; accent-color: var(--sun); cursor: pointer; }
+.forestbox .row { display: flex; gap: 6px; margin-top: 2px; }
+.forestbox .row button { flex: 1; font: inherit; font-size: .88rem; padding: 7px 8px; border: 0; border-radius: 8px; background: var(--melt); color: var(--ink); cursor: pointer; }
+.forestbox .row button:hover { background: color-mix(in srgb, var(--lead) 20%, var(--melt)); }
+.forestbox .row button.quiet { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.forestbox .words { width: 100%; font-family: var(--mono); font-size: .8rem; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--melt); color: var(--lead); }
+/* << */
+.forestbox :focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+
+@media (max-height: 700px) { :root { --strip: 150px; } }
+@media (max-width: 860px) { :root { --strip: 190px; } }
+@media print { #forest, .forestbox { display: none; } }
