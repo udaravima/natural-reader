@@ -12,6 +12,36 @@ All example answers are scripted. The tour has text captions, no audio or
 animation, and makes no API requests. The source files, illustration, icon,
 stylesheet and local font total about 63 KiB before HTTP compression.
 
+## Standalone hosting preview
+
+The Chromium CI job attaches a **showcase-preview** artifact for seven
+days. Download it from a successful run for the commit you want to review.
+Extract it into an empty directory. Its root should contain `index.html`,
+`tour.js`, `tour.css`, `crossing.svg`, `favicon.svg` and an `appearance`
+directory with the stylesheet, font and licence. The preview contains no
+app server, service worker, credentials or deployment configuration.
+
+To build the same files from a checkout with Node installed, run these
+commands from the repository root. Choose a fresh output directory each
+time. No package installation is needed for this step.
+
+```sh
+node scripts/build_showcase.mjs showcase-site
+python3 -m http.server 4178 --bind 127.0.0.1 --directory showcase-site
+```
+
+Visit <http://127.0.0.1:4178/>. At phone width, switch the theme, select
+both projects, open each citation and then deselect Harbor. Confirm the
+Harbor answer disappears. Check the setup, sample files, deployment,
+Discussions and Sponsor links before publication.
+
+For a project site such as GitHub Pages, serve only the contents of that
+directory at the approved project path with a trailing slash. Keep the
+relative paths intact. Never upload the repository root or a working
+installation. Keep the previous verified artifact privately for rollback.
+This CI job cannot publish the site. Choose the host and approve publication
+separately.
+
 ## Before you start
 
 You can listen without setting up AI. Choose **Open sample story** on Reader home, press **Play**, then **Stop**. Use the close-document button to return home.

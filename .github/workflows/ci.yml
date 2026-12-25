@@ -103,3 +103,11 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:browser
+      - name: Package standalone tour
+        run: node scripts/build_showcase.mjs
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: showcase-preview
+          path: showcase-site/
+          if-no-files-found: error
+          retention-days: 7
