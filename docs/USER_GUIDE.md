@@ -161,8 +161,12 @@ your last few changes unsaved.
 
 **Local files and recent copies.** Picking a file from your device, a local
 folder or the browser's recent files keeps reading progress in that browser.
-These positions last up to seven days and use your account and the file
-name, so identically named local files can share a position. The first
+For up to seven days, the reader matches your account, the filename and a
+local fingerprint of the contents. Different files called `README.md` can
+resume separately. Identical copies with the same name share a position.
+Editing or renaming a file can start it on page one. Older positions saved
+by name alone are skipped. Recent files still keep only the latest copy
+under each name, so pick the original file again if needed. The first
 Library open starts on page one if there is no server position yet.
 
 **Offline listening (prototype).** While connected, choose a server voice,

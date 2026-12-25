@@ -70,7 +70,7 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 
 ## P4 · Reliable reading across sessions
 
-- [ ] **P4.1 Save on pause.** Send pending Library progress before the next
+- [x] **P4.1 Save on pause.** Send pending Library progress before the next
   periodic save. Verify the sentence in a second browser profile and keep
   stale tabs from overwriting a newer position.
 - [ ] **P4.2 Separate local files with matching names.** Open two different

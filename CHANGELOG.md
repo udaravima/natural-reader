@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Local files with the same name and different contents now resume separately. Older filename-only positions are skipped.
 - Pausing narration now sends pending Library progress immediately so another device can resume sooner.
 
 - Clear an expired sleep timer when a frozen tab resumes while still hidden.
