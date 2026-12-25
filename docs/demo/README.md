@@ -4,6 +4,8 @@ This short tour uses fictional sites. You can try it without uploading private d
 
 ## Preview without a server account
 
+[Open the live showcase](https://udaravima.github.io/natural-reader/) to try the two projects on GitHub Pages. You do not need to sign in or upload files.
+
 Open `/showcase/index.html` on a build that includes the walkthrough.
 For local review run `python3 -m http.server 4178 --bind 127.0.0.1 --directory public`
 at the repository root and visit <http://127.0.0.1:4178/showcase/index.html>.
@@ -35,12 +37,17 @@ both projects, open each citation and then deselect Harbor. Confirm the
 Harbor answer disappears. Check the setup, sample files, deployment,
 Discussions and Sponsor links before publication.
 
-For a project site such as GitHub Pages, serve only the contents of that
-directory at the approved project path with a trailing slash. Keep the
-relative paths intact. Never upload the repository root or a working
-installation. Keep the previous verified artifact privately for rollback.
-This CI job cannot publish the site. Choose the host and approve publication
-separately.
+GitHub Pages serves the root of the dedicated `gh-pages` branch. A push
+to that branch publishes immediately. Merging into `development` or
+`master` only builds the preview.
+
+For an approved update, use a separate checkout of `gh-pages`. Replace
+only the eight files listed above with the verified artifact contents.
+Inspect the diff and record the previous commit before pushing. Never
+merge an application branch into the site branch. After the Pages build
+succeeds, compare all eight public files with the artifact and repeat the
+phone checks. To roll back, revert the publication commit on `gh-pages`
+and verify the site again.
 
 ## Before you start
 

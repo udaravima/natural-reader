@@ -60,7 +60,12 @@ An Android 13 Chrome trial with a silent synthetic clip verified background
 Play and Pause with the tab hidden and with the screen off. A dispatched
 Stop left the sample playing.
 The test used system media commands and a simulated audio-element pause.
-Visible lock-screen controls and real call interruptions need separate checks.
+A later Android 13 check on a 720 × 1600 display confirmed visible
+lock-screen controls. During a real call the silent sample advanced without
+a pause event. This test measured the playhead and cannot establish whether
+the audio was audible. After returning to the tab, system Play resumed from
+the paused position. At the measured 384 × 669 browser viewport, the CI
+test scrolls to the last preference and back to Close.
 
 The mobile Chromium sleep timer test advances the clock past the deadline
 and simulates a visibility change. On a phone, also run a 15-minute timer
