@@ -82,13 +82,16 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
 
     // --- READING PROGRESS PERSISTENCE ---
     const [progressId, setProgressId] = useState(null);
+    const [positionSyncStatus, setPositionSyncStatus] = useState(null);
     const [position, setPosition] = useState(null);
     useEffect(() => {
         if (!position) return;
+        const unsubscribe = position.onSyncStatus(setPositionSyncStatus);
         const hide = () => { if (document.hidden) position.flush(); };
         document.addEventListener('visibilitychange', hide);
         window.addEventListener('pagehide', position.flush);
         return () => {
+            unsubscribe();
             document.removeEventListener('visibilitychange', hide);
             window.removeEventListener('pagehide', position.flush);
             position.flush();
@@ -278,6 +281,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     // --- FILE PROCESSING ---
     // Apply saved reading progress (or reset to page 1) for the just-loaded document.
     const applySavedProgress = (id, totalPages, session = null) => {
+        setPositionSyncStatus(null);
         setPosition(session);
         setProgressId(id);
         const savedProgress = session?.initial ?? loadReadingProgress(id);
@@ -621,6 +625,8 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         pdfFileName,
         docLoadId,
         flushReadingPosition: position?.flush,
+        positionSyncStatus: position && positionSyncStatus,
+        retryPosition: position?.retry,
         docInLibrary,
         docBytes,
         fileType,

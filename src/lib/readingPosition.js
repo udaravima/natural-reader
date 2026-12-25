@@ -11,7 +11,7 @@ export async function openPosition(host, port, docId, owner, notify) {
         saved = await response.json();
         if (!Number.isSafeInteger(saved.revision)) throw new Error();
     } catch {
-        notify('Reading position sync unavailable. Using this browser only.', 5000);
+        notify('Reading position sync unavailable. Using this browser only. Reopen from the Library when connected.', 5000);
         return null;
     }
     if (saved.owner !== owner) throw new Error('Account changed. Reopen the document.');
@@ -22,42 +22,65 @@ export async function openPosition(host, port, docId, owner, notify) {
     let latest = saved;
     let timer, pending;
     let sending = false;
-    let stopped = false;
+    let failure = null;
+    let listener;
+    function stop(reason) {
+        clearTimeout(timer);
+        timer = null;
+        failure = reason;
+        if (listener) listener(reason);
+        else notify('Could not confirm the previous position. Reopen from the Library to check.', 6000);
+    }
     async function flush() {
         clearTimeout(timer);
         timer = null;
-        if (!pending || sending || stopped) return;
+        if (!pending || sending || failure) return;
         sending = true;
         const position = pending;
         pending = null;
         try {
             const response = await apiFetch(host, port, path, {
-                method: 'PUT', keepalive: true,
+                method: 'PUT', keepalive: true, signal: AbortSignal.timeout(10000),
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ owner, revision, ...position }),
             });
             if (!response.ok) {
-                stopped = true;
-                notify(response.status === 409
-                    ? 'Reading position changed elsewhere. Reopen the document to sync.'
-                    : 'Reading position sync stopped. Reopen the document to retry.', 6000);
+                if (response.status === 409) stop('conflict');
+                else if (response.status >= 500 || response.status === 408) stop('retry');
+                else stop('blocked');
                 return;
             }
-            revision = (await response.json()).revision;
+            const savedRevision = (await response.json()).revision;
+            if (savedRevision !== revision + 1) throw new Error();
+            revision = savedRevision;
+            listener?.(null);
         } catch {
-            stopped = true;
-            notify('Reading position sync stopped. Reopen the document to retry.', 6000);
+            stop('retry');
         } finally {
             sending = false;
-            if (!timer && pending && !stopped) void flush();
+            if (!timer && pending && !failure) void flush();
         }
     }
     return {
         initial: { page: saved.page, sentenceIndex: saved.sentence_index },
         update(page, sentenceIndex) {
-            if (stopped || (latest.page === page && latest.sentence_index === sentenceIndex)) return;
+            if ((failure && failure !== 'retry') || (latest.page === page && latest.sentence_index === sentenceIndex)) return;
             latest = pending = { page, sentence_index: sentenceIndex };
+            if (failure) return;
             timer ??= setTimeout(flush, 5000);
+        },
+        onSyncStatus(callback) {
+            listener = callback;
+            return () => { listener = null; };
+        },
+        retry() {
+            if (failure !== 'retry' || sending) return;
+            // A lost response may hide a committed save. Keep the original
+            // revision so the server can reject a stale or duplicate write.
+            failure = null;
+            pending = { page: latest.page, sentence_index: latest.sentence_index };
+            listener?.('saving');
+            return flush();
         },
         flush,
     };

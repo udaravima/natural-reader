@@ -73,7 +73,7 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] **P4.1 Save on pause.** Send pending Library progress before the next
   periodic save. Verify the sentence in a second browser profile and keep
   stale tabs from overwriting a newer position.
-- [ ] **P4.2 Separate local files with matching names.** Open two different
+- [x] **P4.2 Separate local files with matching names.** Open two different
   files named `README.md` and verify each resumes independently after a
   reload. Keep local reading positions on the device.
 - [ ] **P4.3 Recover from interrupted sync.** Test a dropped connection,

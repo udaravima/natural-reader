@@ -283,6 +283,64 @@ for (const width of [360, 1280]) {
     });
 }
 
+async function openHarborReader(target) {
+    await target.getByText('From Library', { exact: true }).click();
+    await target.getByText('Harbor collection', { exact: true }).click();
+    await target.getByText('Harbor', { exact: true }).click();
+    await target.getByText('README.md', { exact: true }).click();
+    return target.getByLabel('Page number', { exact: true });
+}
+
+test('Library position recovery retries a dropped save and reopens a newer position safely', async ({ page }) => {
+    let saved = { owner: 'test', page: 1, sentence_index: -1, revision: 0 };
+    let drop = true;
+    const writes = [];
+    await start(page);
+    await page.route('**/v1/docs/' + projects[1].doc_id + '/position', route => {
+        if (route.request().method() === 'PUT') {
+            const body = route.request().postDataJSON();
+            writes.push(body.revision);
+            if (drop) return route.abort('internetdisconnected');
+            if (body.revision !== saved.revision) return route.fulfill({ status: 409, json: {} });
+            saved = { ...body, revision: saved.revision + 1 };
+        }
+        return route.fulfill({ json: saved });
+    });
+    const number = page.getByLabel('Page number', { exact: true });
+    const retry = page.getByRole('button', { name: 'Retry save' });
+    const flush = () => page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    await openHarborReader(page);
+    await page.getByTitle('Next Page', { exact: true }).click();
+    await expect(number).toHaveValue('2');
+    await flush();
+    await expect(retry).toBeVisible();
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 384, height: 669 });
+    await expect(retry).toBeInViewport();
+    drop = false;
+    await retry.click();
+    await page.setViewportSize(desktop);
+    await expect.poll(() => saved.page).toBe(2);
+    await expect(retry).toHaveCount(0);
+
+    drop = true;
+    await page.getByTitle('Previous Page', { exact: true }).click();
+    await expect(number).toHaveValue('1');
+    await flush();
+    await expect(retry).toBeVisible();
+    saved = { ...saved, sentence_index: 2, revision: 2 };
+    drop = false;
+    await retry.click();
+    await expect(page.getByText(/Reading position changed elsewhere/)).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    await flush();
+    await page.reload();
+    await openHarborReader(page);
+    await expect(number).toHaveValue('2');
+    expect(saved.sentence_index).toBe(2);
+    expect(writes).toEqual([0, 0, 1, 1]);
+});
+
 test('Library position follows the reader across profiles and rejects a stale tab', async ({ page, browser }) => {
     let saved = { owner: 'test', page: 1, sentence_index: -1, revision: 0 };
     const open = async target => {
@@ -295,11 +353,7 @@ test('Library position follows the reader across profiles and rejects a stale ta
             }
             return route.fulfill({ json: saved });
         });
-        await target.getByText('From Library', { exact: true }).click();
-        await target.getByText('Harbor collection', { exact: true }).click();
-        await target.getByText('Harbor', { exact: true }).click();
-        await target.getByText('README.md', { exact: true }).click();
-        return target.getByLabel('Page number', { exact: true });
+        return openHarborReader(target);
     };
     const flush = target => target.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     const first = await open(page);
