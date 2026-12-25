@@ -2,7 +2,7 @@
 
 [Track progress in issue #13](https://github.com/udaravima/natural-reader/issues/13) · [Release notes](Release_notes/) · [Testing](TESTING.md)
 
-Start from [v2.25.0](Release_notes/RELEASE_NOTES_v2.25.0.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
+Start from [v2.26.0](Release_notes/RELEASE_NOTES_v2.26.0.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
 
 ## Resume after a break
 
@@ -76,6 +76,6 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] **P4.2 Separate local files with matching names.** Open two different
   files named `README.md` and verify each resumes independently after a
   reload. Keep local reading positions on the device.
-- [ ] **P4.3 Recover from interrupted sync.** Test a dropped connection,
+- [x] **P4.3 Recover from interrupted sync.** Test a dropped connection,
   reopen and a newer save from another device. Make the recovery action
   clear and preserve the newer position.

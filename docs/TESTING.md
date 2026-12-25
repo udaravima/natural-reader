@@ -113,7 +113,14 @@ document. Run the document file route tests on a disposable database to
 check independent accounts, loss of project membership and stale revisions.
 The Chromium Library journey uses two isolated browser profiles with a
 shared simulated API. The local file journey checks that opening a device
-file makes no position requests.
+file makes no position requests. Open two equal-size Markdown files with
+the same name and different text. Save different pages and reload before
+reopening each original. Verify that each resumes independently.
+
+For interrupted sync, block one Library position write, advance while
+disconnected and retry once connected. Verify the current page is saved.
+Repeat with a newer save from another profile before retrying. Check that
+the older tab prompts you to reopen and the newer position survives.
 
 For a device check, open a multi-page sample from the Library. Start
 narration on page two, pause after several sentences and wait six seconds.

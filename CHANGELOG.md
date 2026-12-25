@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.26.0] — 2026-12-25
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.26.0.md) · Note your page in local files before updating.
+
 - Retry an interrupted Library position save while the document is open. A newer save on another device stays protected.
 - Local files with the same name and different contents now resume separately. Older filename-only positions are skipped.
 - Pausing narration now sends pending Library progress immediately so another device can resume sooner.
