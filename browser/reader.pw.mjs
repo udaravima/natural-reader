@@ -183,6 +183,26 @@ test('saved audio plays through a network outage and can be deleted', async ({ p
     expect(await page.evaluate(() => window.clip.paused && !window.clip.hasAttribute('src'))).toBe(true);
 });
 
+test('phone preferences scroll to the last control and back to Close', async ({ page }) => {
+    await page.setViewportSize({ width: 384, height: 669 });
+    await start(page);
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('One sentence.'),
+    });
+    await page.getByTitle('Reading preferences').click();
+    const dialog = page.getByRole('dialog', { name: 'Reading preferences' });
+    const close = dialog.getByRole('button', { name: 'Close preferences' });
+    const follow = dialog.getByRole('checkbox', { name: 'Follow narration as it plays' });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await follow.scrollIntoViewIfNeeded();
+    await expect(follow).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await close.scrollIntoViewIfNeeded();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await close.click();
+    await expect(dialog).toBeHidden();
+});
+
 for (const [event, width, height] of [['visibilitychange', 384, 800], ['resume', 412, 960]]) {
     test(`mobile sleep timer catches up on ${event} at ${height}px`, async ({ page }) => {
         await page.setViewportSize({ width, height });
