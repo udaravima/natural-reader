@@ -302,6 +302,7 @@ test('Library position follows the reader across profiles and rejects a stale ta
     await expect.poll(() => saved.page).toBe(2);
     const other = await browser.newPage();
     try {
+        await trackPlayback(other);
         const second = await open(other);
         await expect(second).toHaveValue('2');
         await other.getByTitle('Previous Page', { exact: true }).click();
@@ -313,6 +314,11 @@ test('Library position follows the reader across profiles and rejects a stale ta
         await flush(page);
         await expect(page.getByText(/Reading position changed elsewhere/).first()).toBeVisible();
         expect(saved.revision).toBe(2);
+        await other.getByTitle('Play/Pause (Space)').click();
+        await other.waitForFunction(() => window.clip?.currentTime > 0.2);
+        await other.getByTitle('Play/Pause (Space)').click();
+        await expect.poll(() => saved.revision, { timeout: 2000 }).toBe(3);
+        expect(saved.sentence_index).toBe(0);
     } finally {
         await other.close();
     }

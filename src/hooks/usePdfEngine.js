@@ -614,6 +614,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         pdfDoc,
         pdfFileName,
         docLoadId,
+        flushReadingPosition: position?.flush,
         docInLibrary,
         docBytes,
         fileType,

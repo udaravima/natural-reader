@@ -149,7 +149,8 @@ Opening a different document pauses the narration.
 **Resuming across devices.** Open the same file from **From Library** on
 both devices using the same account. The reader saves your page and
 sentence on the server about every five seconds while you move through
-the document. It also tries to save when you hide or close the document.
+the document. It also tries to save when you pause narration, hide the tab
+or close the document.
 Wait a few seconds before switching devices. Reopen the document to pick
 up the latest position. Read aloud starts the saved sentence again.
 

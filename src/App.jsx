@@ -233,7 +233,7 @@ export default function App() {
   const pdfEngine = usePdfEngine({ scale, setStatus, setToastMessage });
 
   const {
-    pdfDoc, pdfFileName, docLoadId, docInLibrary, docBytes, fileType, currentPage, setCurrentPage, numPages,
+    pdfDoc, pdfFileName, docLoadId, flushReadingPosition, docInLibrary, docBytes, fileType, currentPage, setCurrentPage, numPages,
     textItems, textItemsPage, isLibLoaded, pdfOutline, recentBooks,
     currentSentenceIndex, setCurrentSentenceIndex,
     canvasRef, textLayerRef, fileInputRef, sentenceRefs, playbackIndexRef,
@@ -376,6 +376,10 @@ export default function App() {
     downloadBookAudio, cancelBookDownload, clearCache,
     synthesizeChat, playChatUrl, playChatSpeech, stopChatPlayback,
   } = ttsEngine;
+
+  useEffect(() => {
+    if (narrationHeld && !isPlaying) flushReadingPosition?.();
+  }, [narrationHeld, isPlaying, flushReadingPosition]);
 
   const chatEngine = useChatEngine({
     authReady: auth.state === 'active',
