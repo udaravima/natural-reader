@@ -1,5 +1,5 @@
 // Loaded as text into a disposable worker on an opaque origin.
-self.onmessage = async ({data: {assets, code, filename, helpers, testPath}, ports}) => {
+self.onmessage = async ({data: {assets, code, filename, helpers, testPath, recorder}, ports}) => {
   self.onmessage = null;
   const send = ports[0].postMessage.bind(ports[0]);
   // Require evidence of CSP enforcement in this worker before accepting code.
@@ -56,6 +56,17 @@ self.onmessage = async ({data: {assets, code, filename, helpers, testPath}, port
     return;
   }
   send({state: 'Running'});
+  let stopRecording;
+  function recorded() {
+    if (!recorder) return undefined;
+    try {
+      return stopRecording?.() ?? '';
+    } catch {
+      return '';
+    } finally {
+      stopRecording?.destroy();
+    }
+  }
   const root = helpers.some(file => file.fixture) ? '/workspace/script' : '/workspace';
   const script = root + '/' + filename;
   try {
@@ -79,6 +90,7 @@ self.onmessage = async ({data: {assets, code, filename, helpers, testPath}, port
       python.globals.set('__file__', root + '/' + testPath);
       python.runPython('sys.argv = [__file__]');
     }
+    if (recorder) stopRecording = python.runPython(recorder);
     python.runPython(`
 try:
     exec(compile(globals().pop('_playground_source'), __file__, 'exec', dont_inherit=True))
@@ -90,13 +102,13 @@ finally:
         if stream is not None and not stream.closed:
             stream.flush()
 `);
-    send({state: 'Finished', output});
+    send({state: 'Finished', output, trace: recorded()});
   } catch (error) {
     write(String(error));
     // Keep the message, source lines and stdout out of the proposed chat draft.
     const type = /^[A-Za-z_][A-Za-z0-9_]{0,79}$/.test(error?.type || '') ? error.type : 'a Python error';
     const frame = [...String(error).matchAll(/File "(\/workspace\/[^"]+)", line (\d{1,6})/g)].at(-1);
     const line = frame?.[1] === script ? frame[2] : null;
-    send({state: 'Python error', output, summary: line ? `${type} on line ${line}` : type});
+    send({state: 'Python error', output, trace: recorded(), summary: line ? `${type} on line ${line}` : type});
   }
 };

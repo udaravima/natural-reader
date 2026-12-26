@@ -1333,6 +1333,42 @@ Command+Z in the editor. Press Escape then Tab to leave the editor by keyboard.
 After a Python error, use **Go to line** when the reported location is in
 the open script.
 
+**Replay a Python run.** In the coding workspace, choose **Run with trace**
+to execute the open script once. When it finishes, use **Next step**,
+**Previous step** or the slider to explore the recording. Moving through
+a recording does not execute the code again. Try the following example.
+
+```python
+total = 0
+for value in [2, 3, 5]:
+    total += value
+print(total)
+```
+
+The highlighted line is about to run. **Local variables** shows short
+previews of the values at that point. Step past the addition to see the new
+total. Arrows show changes since the preceding step in the same scope.
+When a line repeats, the timeline marks its visits. **Next visit** jumps
+to the next time execution reaches that line. The loop header runs once
+more to check for the end of the sequence. The recording also marks
+exceptions and exits from functions.
+
+Recording covers the open script only. It keeps up to 200 events or 128 KiB
+of trace data, whichever comes first, with previews of up to 12 variables
+per event. The program continues after recording fills up. The usual run
+timeout still applies. A stopped or timed-out run has no replay.
+Tracing can slow a program down and expose values on screen. **Clear trace**
+removes the replay and binary view while keeping the printed output.
+Editing or starting another run also clears the recording. Traces stay in
+memory and are excluded from drafts and chat suggestions.
+
+**Inspect binary data.** Select a project `.bin` or `.raw` file before
+choosing **Run with trace**. Expand **Inspect binary data** to see the
+original input bytes in hexadecimal and printable text. Choose a byte to
+see its decimal and eight-bit binary values. The first byte has offset
+zero. Page through 64 bytes at a time or enter a decimal offset and choose
+**Jump to byte**. The inspector uses the input already loaded for the run.
+
 **Save an exercise and resume it later.** Open a project script in the
 project Playground or in Learn and Code. Choose **Save and autosave draft**
 to keep the current working copy and later edits on this browser. Saving

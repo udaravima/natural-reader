@@ -1,5 +1,6 @@
 import { useDraftEdits } from './useDraftEdits'
 import { DraftControls } from './DraftControls'
+import TracePanel from './TracePanel'
 import SolutionReview from './SolutionReview'
 import { labHint, labTests, pairedSolution } from './lab'
 import OfflinePython from './OfflinePython'
@@ -30,10 +31,10 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
   const tests = workspace && projectId ? labTests(entry, selected) : []
   const solution = workspace && projectId && pairedSolution(entry, documents ?? [])
   const blocked = result.busy || stale || !code.trim() || code.length > 100000
-  function run(testPath) {
+  function run(testPath, tracing = false) {
     setResult({state: 'Loading Python…', busy: true})
     dispose.current = runPython(code, update => setResult({...update, testPath}), entryName(entry),
-      signal => loadHelpers(api, projectId, entry, selected, signal), testPath)
+      signal => loadHelpers(api, projectId, entry, selected, signal), testPath, tracing)
   }
   const supportFiles = (choices.length > 0 || selected.length > 0) && <fieldset disabled={result.busy}
         className="min-w-0 rounded border border-current/20 p-2">
@@ -87,13 +88,15 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
       </details> : supportFiles)}
       {compact && stale && <p role="alert">A selected file changed. Review project files before running.</p>}
       {workspace ? <Suspense fallback={<p role="status">Loading editor…</p>}>
-        <CodeEditor code={code} onEdit={edit} busy={!!result.busy} summary={result.summary} theme={workspace} />
+        <CodeEditor code={code} onEdit={edit} busy={!!result.busy} traceLine={result.trace?.events[result.step]?.line} summary={result.summary} theme={workspace} />
       </Suspense> : <textarea aria-label="Python working copy" spellCheck={false} autoCapitalize="off"
         className="w-full rounded bg-black/10 p-2 font-mono text-sm" rows={12}
         value={code} readOnly={result.busy} onChange={e => { setCode(e.target.value); setResult({}) }} />}
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
           disabled={blocked} onClick={() => run()}>Run Python</button>
+        {workspace && <button type="button" className="min-h-10 underline disabled:opacity-50"
+          disabled={blocked} onClick={() => run(undefined, true)}>Run with trace</button>}
         {tests.map(file => <button type="button" className="min-h-10 underline disabled:opacity-50"
           key={file.id} disabled={blocked} onClick={() => run(file.path)}>Run tests · {file.path}</button>)}
         {result.busy && <button type="button" onClick={stop}>Stop</button>}
@@ -104,6 +107,9 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
         {workspace && <button type="button" onClick={() => downloadCopy(code, entryName(entry))}>Download copy</button>}
         <span role="status">{code.length > 100000 ? 'Limit of 100,000 characters' : result.state}</span>
       </div>
+      {workspace && result.binaries && <TracePanel result={result}
+        move={step => setResult(previous => ({...previous, step}))}
+        clear={() => setResult(({state, output, summary}) => ({state, output, summary}))} />}
       {workspace && <h3 className="border-t border-current/20 pt-2 font-semibold">Output{result.testPath && ' · ' + result.testPath}</h3>}
       {result.output && <pre aria-label="Python output" className="max-h-64 overflow-auto rounded bg-black/10 p-2 text-xs">{result.output}{result.output.length === 65536 && '\n[Output limit reached]'}</pre>}
       {workspace && <details key={result.summary ?? 'general'}>

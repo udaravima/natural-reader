@@ -949,8 +949,8 @@ assert not (folder / "skip.json").exists()
 assert not (folder.parent / "solution").exists()
 print(tool.value, next(csv.reader(open("numbers.csv")))[1],
       json.loads((folder / "map.json").read_text())["x"],
-      (folder / "sample.bin").read_bytes().hex(), (folder / "image.raw").read_bytes().hex())`,
-    'value = 7', 'a,8', '{"x":9}', Buffer.from([0, 255]), Buffer.from([128, 10])];
+      (folder / "sample.bin").read_bytes().hex(), (folder / "image.raw").read_bytes()[:2].hex())`,
+    'value = 7', 'a,8', '{"x":9}', Buffer.from([0, 255]), Buffer.from([128, 10, ...Array(62).fill(0), 65])];
     const reads = [];
     await page.route('**/v1/projects/hill', r => r.fulfill({json: {id:'hill', name:'Hill', my_role:'reader', can:{}}}));
     await page.route('**/v1/projects/hill/documents', r => r.fulfill({json:docs}));
@@ -973,6 +973,20 @@ print(tool.value, next(csv.reader(open("numbers.csv")))[1],
     const run = page.getByRole('button', {name:'Run Python', exact:true});
     await run.click();
     await expect(page.getByLabel('Python output')).toHaveText('7 8 9 00ff 800a', {timeout:15000});
+    expect(reads).toEqual([1,2,3,4,5]);
+    await expect(page.getByText('Inspect binary data')).toHaveCount(0);
+    reads.length = 0;
+    await page.getByRole('button', {name:'Run with trace'}).click();
+    await page.getByText('Inspect binary data').click({timeout:15000});
+    await page.getByRole('button', {name:'Byte 1 hex FF'}).click();
+    await expect(page.getByText('Byte 1 · 0xFF · 255 · 11111111')).toBeVisible();
+    await page.getByRole('combobox', {name:'Selected file', exact:true}).selectOption({label:'../fixtures/image.raw'});
+    await expect(page.getByText('Byte 0 · 0x80 · 128 · 10000000')).toBeVisible();
+    await page.getByLabel('Byte offset').fill('64');
+    await page.getByRole('button', {name:'Jump to byte'}).click();
+    await expect(page.getByText('Byte 64 · 0x41 · 65 · 01000001')).toBeVisible();
+    await page.getByRole('button', {name:'Previous bytes'}).click();
+    await expect(page.getByRole('button', {name:'Byte 0 hex 80'})).toHaveAttribute('aria-pressed', 'true');
     expect(reads).toEqual([1,2,3,4,5]);
     docs[5].version++;
     await run.click();
@@ -1144,4 +1158,47 @@ test('Python drafts are opt-in, scoped to the learner and resumable in Learn and
     page.once('dialog', d => d.accept());
     await button('Clear project drafts and progress').click();
     expect(await saved()).toHaveLength(0);
+});
+
+test('Python execution replay steps through a loop, records errors and bounds large runs', async ({page}) => {
+    test.setTimeout(60000);
+    await start(page);
+    await page.setViewportSize({width:360, height:760});
+    await page.goto('/?playground');
+    const editor = page.locator('.cm-content');
+    const trace = page.getByRole('button', {name:'Run with trace'});
+    const panel = page.getByRole('region', {name:'Execution replay'});
+    const edit = async code => {
+        await editor.press('Control+a');
+        await page.keyboard.insertText(code);
+    };
+    await edit('total = 0\nfor i in range(3):\n    total += i\nprint(total)');
+    await trace.click();
+    await expect(page.getByLabel('Python output')).toHaveText('3', {timeout:15000});
+    await expect(panel.getByText(/Before line 1/)).toBeVisible();
+    await panel.getByText('Next step').click();
+    await expect(panel.getByText(/visit 1 of 4/)).toBeVisible();
+    await panel.getByText('Next visit').click();
+    await panel.getByText('Next visit').click();
+    await expect(panel.getByText(/visit 3 of 4/)).toBeVisible();
+    await expect(panel.getByText('0 → 1')).toBeVisible();
+    await panel.getByText('Previous step').click();
+    await expect(panel.getByText(/Before line 3/)).toBeVisible();
+    await expect(page.locator('.cm-recorded-line')).toHaveText(/total \+= i/);
+    expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await edit('x = 0\nprint(1/x)');
+    await expect(panel).toHaveCount(0);
+    await trace.click();
+    await expect(page.getByLabel('Python output')).toContainText('ZeroDivisionError', {timeout:15000});
+    await panel.getByLabel('Recorded step').press('End');
+    await panel.getByText('Previous step').click();
+    await expect(panel.getByText('Exception at line 2', {exact:false})).toBeVisible();
+    await edit('for i in range(500):\n    x = i\nprint(x)');
+    await trace.click();
+    await expect(page.getByLabel('Python output')).toHaveText('499', {timeout:15000});
+    await expect(panel.getByText(/Recording limit reached/)).toBeVisible();
+    await expect(panel.getByText(/Step 1 of 200/)).toBeVisible();
+    await panel.getByText('Clear trace').click();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByLabel('Python output')).toHaveText('499');
 });

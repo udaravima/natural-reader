@@ -973,6 +973,12 @@ account sees no progress. Change the project version and verify the old
 copy is available only as a text download. Clear the project and check
 that editing an open copy does not recreate a cleared draft.
 
+For execution replay, trace a loop, revisit a line and replace the script
+with a shorter one while the last line is highlighted. Verify that the old
+marker disappears. Check exceptions, the 200-event cutoff and completion
+of the remaining code. Select BIN and RAW fixtures, switch between them,
+inspect a byte past offset 63 and check that no extra download occurs.
+
 For an offline check, open a disposable script and save Python. Disconnect
 the browser without reloading. Run the following code in the open preview.
 

@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-26 · P6.8 visual debugging
+
+Run with trace records a bounded replay inside the existing worker.
+Variable previews, line visits and input bytes stay in memory. See the
+[playground guide](docs/USER_GUIDE.md#python-playground). In packaged
+Chromium with simulated project endpoints, three course labs passed ten
+checkpoints with recording enabled. The binary inspector matched the last
+byte of a 1,280-byte RAW10 fixture. P6 implementation is complete.
+Physical phone and distribution checks remain open before release.
+
 ## 2026-12-26 · P6.7 learner progress and draft recovery
 
 Project Playground and Learn and Code share opt-in browser drafts. Saving

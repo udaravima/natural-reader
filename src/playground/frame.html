@@ -12,9 +12,10 @@
     worker.onerror = () => port.postMessage({state: 'Python worker unavailable. Try a current Chromium browser.'});
     const channel = new MessageChannel();
     channel.port1.onmessage = e => {
-      const {state, output, summary} = e.data || {};
+      const {state, output, summary, trace} = e.data || {};
       if (typeof state !== 'string') return;
       port.postMessage({state: state.slice(0, 64),
+        trace: typeof trace === 'string' && trace.length <= 131072 ? trace : undefined,
         summary: typeof summary === 'string' ? summary.slice(0, 100) : undefined,
         output: typeof output === 'string' ? output.slice(0, 65536) : ''});
       if (state !== 'Running') worker.terminate();

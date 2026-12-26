@@ -1,12 +1,24 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { basicSetup } from 'codemirror'
 import { python } from '@codemirror/lang-python'
-import { EditorView, keymap } from '@codemirror/view'
-import { EditorState, Compartment, Transaction } from '@codemirror/state'
+import { Decoration, EditorView, keymap } from '@codemirror/view'
+import { EditorState, Compartment, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { indentWithTab, isolateHistory } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting, indentUnit } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 
+const markStep = StateEffect.define()
+const marker = Decoration.line({attributes: {class: 'cm-recorded-line'}})
+const highlight = StateField.define({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    if (transaction.docChanged) return Decoration.none
+    const effect = transaction.effects.find(item => item.is(markStep))
+    if (!effect) return value
+    return effect.value == null ? Decoration.none : Decoration.set([marker.range(effect.value)])
+  },
+  provide: field => EditorView.decorations.from(field),
+})
 const lock = new Compartment()
 const colors = HighlightStyle.define([
   { tag: tags.keyword, color: 'var(--keyword)', fontWeight: '600' },
@@ -17,6 +29,7 @@ const colors = HighlightStyle.define([
 const style = EditorView.theme({
   '&': { height: '100%', background: 'transparent', color: 'inherit' },
   '.cm-scroller': { fontFamily: 'ui-monospace, monospace', lineHeight: '1.65' },
+  '.cm-recorded-line': { backgroundColor: '#e6a62333', boxShadow: 'inset 3px 0 #e6a623' },
   '.cm-content': { caretColor: 'currentColor' },
   '.cm-gutters, .cm-panels': { color: 'inherit', background: 'transparent', borderColor: '#8885' },
   '.cm-activeLine, .cm-activeLineGutter': { background: '#729bc31a' },
@@ -24,7 +37,7 @@ const style = EditorView.theme({
   '.cm-search input': { color: 'inherit', background: 'transparent' },
 })
 
-export default function CodeEditor({ code, onEdit, busy, summary, theme }) {
+export default function CodeEditor({ code, onEdit, busy, summary, traceLine, theme }) {
   const host = useRef(null)
   const initial = useRef(code)
   const view = useRef(null)
@@ -37,7 +50,7 @@ export default function CodeEditor({ code, onEdit, busy, summary, theme }) {
       parent: host.current, doc: initial.current,
       extensions: [
         basicSetup, python(), indentUnit.of('    '), keymap.of([indentWithTab]),
-        lock.of([]), style, syntaxHighlighting(colors),
+        highlight, lock.of([]), style, syntaxHighlighting(colors),
         EditorView.contentAttributes.of({ 'aria-label': 'Python working copy' }),
         EditorView.updateListener.of(update => {
           if (update.docChanged) {
@@ -64,6 +77,15 @@ export default function CodeEditor({ code, onEdit, busy, summary, theme }) {
       editor.dispatch({changes: {from: 0, to: editor.state.doc.length, insert: code}})
     }
   }, [busy, code])
+
+  useLayoutEffect(() => {
+    const editor = view.current
+    const row = traceLine && traceLine <= editor.state.doc.lines ? editor.state.doc.line(traceLine) : null
+    editor.dispatch({effects: [
+      markStep.of(row?.from),
+      ...(row ? [EditorView.scrollIntoView(row.from, {y: 'nearest'})] : []),
+    ]})
+  }, [traceLine])
 
   function format() {
     const editor = view.current

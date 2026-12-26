@@ -130,4 +130,6 @@ temporary copies and the browser sandbox. Never send code to chat automatically.
 - [x] **P6.7 Progress and recovery.** Save project scripts on this browser
   by choice. Resume, pause autosave, mark completion, download older drafts
   and clear saved work per learner and project.
-- [ ] **P6.8 Visual debugging.** Explore execution steps and data diagrams.
+- [x] **P6.8 Visual debugging.** Replay recorded lines, compare local
+  variables across steps, jump between visits to a loop line and inspect
+  selected binary inputs by offset. Recording is optional and bounded.
