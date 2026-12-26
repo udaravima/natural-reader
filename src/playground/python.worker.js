@@ -69,8 +69,20 @@ self.onmessage = async ({data: {assets, code, filename, helpers}, ports}) => {
     }
     python.globals.set('__file__', script);
     python.runPython("sys.path.insert(0, '/workspace'); sys.argv = [__file__]");
-    python.runPython(code, {filename: script});
-    python.runPython("__import__('sys').stdout.flush(); __import__('sys').stderr.flush()");
+    // unittest.main() and command-line programs commonly exit with status zero.
+    // Check the actual exit code in Python rather than parsing the traceback.
+    python.globals.set('_playground_source', code);
+    python.runPython(`
+try:
+    exec(compile(globals().pop('_playground_source'), __file__, 'exec', dont_inherit=True))
+except SystemExit as exit_status:
+    if exit_status.code is not None and exit_status.code != 0:
+        raise
+finally:
+    for stream in (__import__('sys').stdout, __import__('sys').stderr):
+        if stream is not None and not stream.closed:
+            stream.flush()
+`);
     send({state: 'Finished', output});
   } catch (error) {
     write(String(error));

@@ -30,7 +30,9 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
     </button>
     {open && <div className="space-y-2 rounded-lg border border-current/20 p-3">
       <p>Run a temporary copy on this device. Only run code you trust. Large programs can freeze this tab.</p>
-      <p className="text-xs">Python · 10 seconds per run · Runtime about 13 MB</p>
+      <p className="text-xs">Python · 10 seconds per run · Runtime about 13 MB ·{' '}
+        <a href="/python-notices.txt" className="underline" target="_blank" rel="noopener noreferrer">Runtime licenses (new tab)</a>
+      </p>
       <OfflinePython busy={result.busy} loadFailed={!!result.loadFailed} />
       {(choices.length > 0 || selected.length > 0) && <fieldset disabled={result.busy}
         className="min-w-0 rounded border border-current/20 p-2">

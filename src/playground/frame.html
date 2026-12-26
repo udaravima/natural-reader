@@ -9,7 +9,7 @@
     const port = event.ports[0];
     const url = URL.createObjectURL(new Blob([bootstrap], {type: 'text/javascript'}));
     const worker = new Worker(url);
-    worker.onerror = e => port.postMessage({state: 'Worker failed', output: e.message || 'Startup failed'});
+    worker.onerror = () => port.postMessage({state: 'Python worker unavailable. Try a current Chromium browser.'});
     const channel = new MessageChannel();
     channel.port1.onmessage = e => {
       const {state, output, summary} = e.data || {};

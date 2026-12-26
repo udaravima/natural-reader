@@ -726,6 +726,7 @@ async function previewPythonError(page) {
     await page.getByRole('button', { name: 'Open project Hill' }).click();
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await page.getByText('Open Python playground').click();
+    await page.setViewportSize({ width: 360, height: 720 });
     await page.getByText('Run Python', { exact: true }).click();
     await page.getByText('Review error for chat').click({ timeout: 15000 });
 }
@@ -742,7 +743,9 @@ test('Python error review transfers only edited text and waits for Send', async 
     await review.fill('Explain ValueError in simple terms.');
     await page.getByText('Open draft in Chat').click();
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Explain ValueError in simple terms.');
+    await page.getByRole('button', { name: 'Show Sidebar' }).click();
     await page.locator('select:visible').selectOption('ollama:test');
+    await page.getByRole('button', { name: 'Close sidebar' }).click();
     expect(turns).toHaveLength(0);
     await page.getByTitle('Send (Enter)').click();
     await expect.poll(() => turns.length).toBe(1);
@@ -758,7 +761,8 @@ test('Python error review preserves an existing chat draft', async ({ page }) =>
     await expect(page.getByText('Open draft in Chat')).toBeDisabled();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(page.getByLabel('Message for a new chat')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await page.getByRole('button', { name: 'View: Library' }).click();
+    await page.getByRole('menuitemradio', { name: 'Chat' }).click();
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Original draft');
 });
 
@@ -789,6 +793,7 @@ test('Python workspace imports selected modules only and refuses a changed versi
     await page.getByRole('button', { name: 'Open project Hill' }).click();
     await page.getByRole('button', { name: 'Open main.py' }).locator('..').getByText('Preview').click();
     await page.getByText('Open Python playground').click();
+    await page.setViewportSize({ width: 360, height: 720 });
     await page.getByRole('checkbox', { name: 'util.py' }).check();
     await page.getByRole('checkbox', { name: 'parts/math_ops.py' }).check();
     expect([...new Set(reads)]).toEqual([0]);
@@ -796,6 +801,7 @@ test('Python workspace imports selected modules only and refuses a changed versi
     const run = page.getByText('Run Python', { exact: true });
     await run.click();
     await expect(page.getByLabel('Python output')).toHaveText('42 False', { timeout: 15000 });
+    await audit(page);
     expect(reads).toEqual([1, 2]);
     docs[1].version = 2;
     await run.click();

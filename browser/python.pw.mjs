@@ -108,3 +108,44 @@ test('Python still runs online when browser storage is unavailable', async ({pag
   await page.getByText('Run Python', {exact: true}).click()
   await expect(page.getByLabel('Python output')).toHaveText('42', {timeout: 15000})
 })
+
+test('Python treats successful unittest exits as success and keeps nonzero exits visible', async ({page}) => {
+  await page.route('**/v1/**', route => route.fulfill({status: 401}))
+  await page.goto('/')
+  await page.evaluate(async () => (await import('/browser/python.fixture.jsx')).mount())
+  await page.getByText('Open Python playground').click()
+  const editor = page.getByLabel('Python working copy')
+  const run = page.getByText('Run Python', {exact: true})
+  await editor.fill(`import unittest
+class Example(unittest.TestCase):
+    def test_sum(self):
+        self.assertEqual(1 + 1, 2)
+unittest.main()`)
+  await run.click()
+  await expect(page.getByText('Finished', {exact: true})).toBeVisible({timeout: 15000})
+  await expect(page.getByLabel('Python output')).toContainText('OK')
+  await editor.fill("print('failed', end='')\nraise SystemExit(1)")
+  await run.click()
+  await expect(page.getByText('Python error', {exact: true})).toBeVisible()
+  await expect(page.getByLabel('Python output')).toContainText('SystemExit: 1')
+})
+
+test('only one interpreter can start in a tab and cancelling releases it', async ({page}) => {
+  await page.route('**/v1/**', route => route.fulfill({status: 401}))
+  await page.goto('/')
+  const states = await page.evaluate(async () => {
+    const {runPython} = await import('/src/playground/run.js')
+    const results = []
+    const start = () => runPython('', result => results.push(result.state), 'example.py', () => new Promise(() => {}))
+    const first = start()
+    start()()
+    first()
+    const next = start()
+    first()
+    start()()
+    next()
+    return results
+  })
+  expect(states).toHaveLength(2)
+  expect(states.every(state => state.includes('Another Python script is active'))).toBe(true)
+})

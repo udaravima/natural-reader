@@ -97,7 +97,12 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
   for single-file execution in an open tab. Test missing, damaged and removed
   caches, unavailable storage and a production build with networking off.
   Keep project files out of this cache and recheck helper access online.
-- [ ] **P5.7 Release review.** Check mobile memory pressure, browser compatibility,
-  accessibility, distribution notices and isolation on the packaged build.
-- [ ] **P5.8 Server execution decision.** Review unmet needs and operating costs
-  before considering a separate service.
+- [ ] **P5.7 Release review.** Desktop browser checks, a narrow-screen
+  accessibility scan and primary runtime license notices are in place.
+  Finish the [physical phone and distribution checks](TESTING.md#python-playground-release-checks).
+- [x] **P5.8 Server execution decision.** Defer a separate service. Browser
+  Python handles small module-based exercises. The next gap is selecting
+  local data files for exercises, which a server would still need to solve.
+  A separate service adds per-run compute, queue management, patching
+  and isolation costs. Revisit if measured demand for native packages or
+  device memory limits justifies those costs.

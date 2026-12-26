@@ -1201,7 +1201,8 @@ loads about 13 MB from the app. Each run starts a fresh Python interpreter
 in your browser with the working copy and any helpers you explicitly select.
 Use the bundled standard library. Interactive input and installing packages
 are unsupported.
-Runs have a 10-second timer after startup. The editor accepts up to 100,000
+Each tab runs one script at a time. Stop the active script before starting
+one in another preview. Runs have a 10-second timer after startup. The editor accepts up to 100,000
 characters and displays up to 65,536 characters of output after completion.
 There is no hard memory limit. Large programs can freeze the tab.
 If the browser cannot confirm isolation, execution stays unavailable.
@@ -1233,6 +1234,12 @@ or underscore). Each multi-file run needs a connection to recheck the
 project and download the selected versions. If a file changes or access
 is denied, refresh the project and review your selection. **Clear selection**
 keeps your edits and removes the helpers from the next run.
+
+For a small Python exercise, open the test script and select its helper
+modules from the same exercise folder. Keep starter and solution files
+separate. A successful `unittest.main()` run shows **Finished**. A test
+that reads a separate JSON file or binary sample needs a local Python
+environment until the playground supports those files.
 
 If you have Chat access and Python reports an error, choose **Review error
 for chat**. The suggested question includes the exception type and, when

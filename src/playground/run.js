@@ -2,7 +2,15 @@ import { loadRuntime } from './runtime'
 import bootstrap from './python.worker.js?raw'
 import frameHtml from './frame.html?raw'
 
+// Multiple project previews can be open. Bound interpreter startup and
+// execution to one at a time per tab, including while files are loading.
+let activeRun = null
+
 export function runPython(code, update, filename, loadHelpers) {
+  if (activeRun) {
+    update({state: 'Another Python script is active. Stop it or wait for it to finish.', busy: false})
+    return () => {}
+  }
   const controller = new AbortController()
   const frame = document.createElement('iframe')
   frame.hidden = true
@@ -11,7 +19,9 @@ export function runPython(code, update, filename, loadHelpers) {
   frame.referrerPolicy = 'no-referrer'
   const { port1, port2 } = new MessageChannel()
   let timer = setTimeout(() => finish('Python startup timed out'), 60000)
+  activeRun = controller
   function dispose() {
+    if (activeRun === controller) activeRun = null
     clearTimeout(timer)
     controller.abort()
     port1.close()
