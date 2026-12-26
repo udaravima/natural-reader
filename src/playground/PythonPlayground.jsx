@@ -1,14 +1,17 @@
 import OfflinePython from './OfflinePython'
 import ErrorReview from './ErrorReview'
 import { entryName, helperChoices, loadHelpers, matchesFile, MAX_HELPERS } from './workspace'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { runPython } from './run'
 
-export default function PythonPlayground({ source, api, entry, projectId, documents, embedded = false }) {
+const CodeEditor = lazy(() => import('./CodeEditor'))
+
+export default function PythonPlayground({ source, api, entry, projectId, documents, embedded = false, workspace }) {
   const [open, setOpen] = useState(embedded)
   const [code, setCode] = useState(source)
   const [result, setResult] = useState({})
   const [selected, setSelected] = useState([])
+  const edit = useCallback(value => { setCode(value); setResult({}) }, [])
   const choices = useMemo(() => open && projectId ? helperChoices(entry, documents ?? []) : [],
     [open, entry, projectId, documents])
   const stale = selected.some(file => !choices.some(candidate => matchesFile(candidate, file)))
@@ -23,17 +26,23 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
     dispose.current = runPython(code, setResult, entryName(entry),
       signal => loadHelpers(api, projectId, entry, selected, signal))
   }
+  const runtimeInfo = <>
+      <p className="text-xs">Python · 10 seconds per run · Runtime about 13 MB ·{' '}
+        <a href="/python-notices.txt" className="underline" target="_blank" rel="noopener noreferrer">Runtime licenses (new tab)</a>
+      </p>
+      <OfflinePython busy={result.busy} loadFailed={!!result.loadFailed} />
+  </>
   return <section className="my-2 min-w-0 text-sm" data-own-keys>
     {!embedded && <button type="button" className="underline min-h-10" aria-expanded={open}
       onClick={() => { if (result.busy) stop(); setOpen(!open) }}>
       {open ? 'Close playground' : 'Open Python playground'}
     </button>}
     {open && <div className="space-y-2 rounded-lg border border-current/20 p-3">
-      <p>Run a temporary copy on this device. Only run code you trust. Large programs can freeze this tab.</p>
-      <p className="text-xs">Python · 10 seconds per run · Runtime about 13 MB ·{' '}
-        <a href="/python-notices.txt" className="underline" target="_blank" rel="noopener noreferrer">Runtime licenses (new tab)</a>
-      </p>
-      <OfflinePython busy={result.busy} loadFailed={!!result.loadFailed} />
+      <p>Run a temporary copy on this device. Only run code you trust. Large programs can freeze this tab. {workspace && 'Runs stop after 10 seconds.'}</p>
+      {workspace ? <details>
+        <summary className="cursor-pointer py-2 text-xs">Offline settings and licenses</summary>
+        {runtimeInfo}
+      </details> : runtimeInfo}
       {(choices.length > 0 || selected.length > 0) && <fieldset disabled={result.busy}
         className="min-w-0 rounded border border-current/20 p-2">
         <legend className="px-1">Include Python files ({selected.length}/{MAX_HELPERS})</legend>
@@ -59,16 +68,26 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
         {selected.length > 0 && <button type="button" className="min-h-10 underline"
           onClick={() => { setSelected([]); setResult({}) }}>Clear selection</button>}
       </fieldset>}
-      <textarea aria-label="Python working copy" spellCheck={false} autoCapitalize="off"
+      {workspace ? <Suspense fallback={<p role="status">Loading editor…</p>}>
+        <CodeEditor code={code} onEdit={edit} busy={!!result.busy} summary={result.summary} theme={workspace} />
+      </Suspense> : <textarea aria-label="Python working copy" spellCheck={false} autoCapitalize="off"
         className="w-full rounded bg-black/10 p-2 font-mono text-sm" rows={12}
-        value={code} readOnly={result.busy} onChange={e => { setCode(e.target.value); setResult({}) }} />
+        value={code} readOnly={result.busy} onChange={e => { setCode(e.target.value); setResult({}) }} />}
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
           disabled={result.busy || stale || !code.trim() || code.length > 100000} onClick={run}>Run Python</button>
         {result.busy && <button type="button" onClick={stop}>Stop</button>}
         <button type="button" onClick={() => { stop(); setSelected([]); setCode(source); setResult({}) }}>Reset copy</button>
+        {workspace && <button type="button" onClick={() => {
+          const link = document.createElement('a')
+          link.href = URL.createObjectURL(new Blob([code], {type: 'text/plain'}))
+          link.download = entryName(entry)
+          link.click()
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+        }}>Download copy</button>}
         <span role="status">{code.length > 100000 ? 'Limit of 100,000 characters' : result.state}</span>
       </div>
+      {workspace && <h3 className="border-t border-current/20 pt-2 font-semibold">Output</h3>}
       {result.output && <pre aria-label="Python output" className="max-h-64 overflow-auto rounded bg-black/10 p-2 text-xs">{result.output}{result.output.length === 65536 && '\n[Output limit reached]'}</pre>}
       {result.summary && <ErrorReview summary={result.summary} />}
     </div>}

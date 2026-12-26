@@ -6,6 +6,15 @@
 
 ---
 
+## 2026-12-26 · P6.1–P6.3 coding workspace
+
+The [roadmap](docs/ROADMAP.md) targets v2.28.0. The Library and project
+Playground tabs load CodeMirror on demand. The separate browser tab starts
+a fresh example. Project working copies live in memory. Helper imports still
+read the selected project versions. Ruff runs in a worker only on request.
+Check the editor and formatter distribution notices and physical phone
+memory use before release. P6.4 covers explicitly selected supporting data.
+
 ## 2026-12-26 · v2.27.1 release preparation
 
 The [playground shortcuts](docs/Release_notes/RELEASE_NOTES_v2.27.1.md)

@@ -26,6 +26,7 @@ export function useTheme(darkMode, look = 'classic', showForest = true) {
     }, [custom, darkMode, look]);
     const palette = look === 'both' ? (darkMode ? 'blackforest' : 'polarbear') : look;
     return useMemo(() => custom ? {
+        dark: darkMode,
         bg: 'bg-[var(--water)]',
         bgSecondary: 'bg-[var(--floe)]',
         bgTertiary: 'bg-[var(--melt)]',
@@ -40,6 +41,7 @@ export function useTheme(darkMode, look = 'classic', showForest = true) {
         viewportBg: 'bg-[var(--water)]',
         scene: showForest ? `/appearance/scene.html?look=${palette}${darkMode ? '&dark' : ''}` : null,
     } : ({
+        dark: darkMode,
         bg: darkMode ? 'bg-slate-900' : 'bg-slate-50',
         bgSecondary: darkMode ? 'bg-slate-800' : 'bg-white',
         bgTertiary: darkMode ? 'bg-slate-700' : 'bg-slate-100',

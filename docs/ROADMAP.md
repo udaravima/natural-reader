@@ -106,3 +106,23 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
   A separate service adds per-run compute, queue management, patching
   and isolation costs. Revisit if measured demand for native packages or
   device memory limits justifies those costs.
+
+## P6 — Engineering coursework in the Python playground
+
+Aim for P6.1–P6.3 in v2.28.0. Keep the quick editor, explicit runs,
+temporary copies and the browser sandbox. Never send code to chat automatically.
+
+- [x] **P6.1 Dedicated workspace.** Load CodeMirror on demand, follow the
+  reader theme and support a separate browser tab and narrow screens.
+- [x] **P6.2 Files and working copies.** Browse project paths, switch between
+  open files without losing edits and download a copy.
+- [x] **P6.3 Feedback.** Show output, jump to errors in the current script
+  and format Python on demand with undo.
+- [ ] **P6.4 Supporting data.** Explicitly select bounded JSON, CSV and binary
+  fixtures. Recheck access and versions. Keep starter and solution files separate.
+- [ ] **P6.5 Learn and Code.** Read or listen alongside a related exercise.
+- [ ] **P6.6 Lab feedback.** Run tests, request hints and reveal a solution
+  comparison only when requested.
+- [ ] **P6.7 Progress and recovery.** Offer opt-in draft recovery, resume and
+  clear controls scoped to the learner and project.
+- [ ] **P6.8 Visual debugging.** Explore execution steps and data diagrams.

@@ -1303,8 +1303,23 @@ of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 
 Opening an editor never executes code. Choose **Run Python** inside the editor
 to start. Use `print()` to see a result. **Stop** ends a run. **Reset copy**
-restores the initial text and clears selected helpers. Closing the editor,
-switching scripts or leaving the tab discards edits. The original stays unchanged.
+restores the initial text and clears selected helpers. Closing the editor
+or leaving the Playground view discards edits. The original stays unchanged.
+
+**Coding workspace.** In Library or a project, choose **Playground** for a
+syntax-highlighted editor. From the welcome playground or Library, the new
+tab link opens a fresh example. It does not copy your project or current edits.
+In a project, choose a path in the file list or the phone picker. Switching
+open scripts keeps each temporary copy in memory. A running script continues
+when you switch scripts. Return to it to stop it. Imported helpers always use
+the selected project versions, even when you edited a helper in another tab.
+
+Use **Download copy** to keep your changes before leaving. **Format code**
+loads Ruff on demand (about 11 MB uncompressed) and formats locally. It may
+need a connection even if Python was saved offline. Undo with Ctrl+Z or
+Command+Z in the editor. Press Escape then Tab to leave the editor by keyboard.
+After a Python error, use **Go to line** when the reported location is in
+the open script.
 
 This experimental feature is for small scripts you trust. The first run
 loads about 13 MB from the app. Each run starts a fresh Python interpreter

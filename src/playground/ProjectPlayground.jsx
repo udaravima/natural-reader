@@ -6,6 +6,7 @@ import ScratchPlayground from './ScratchPlayground'
 export default function ProjectPlayground({ api, projectId, theme }) {
   const [files, setFiles] = useState(null)
   const [selected, setSelected] = useState('')
+  const [opened, setOpened] = useState([''])
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
@@ -18,22 +19,58 @@ export default function ProjectPlayground({ api, projectId, theme }) {
   if (failed) return <p role="alert">Could not load Python files. Reopen the project to retry.</p>
   if (!files) return <p role="status">Loading Python files…</p>
   const duplicates = duplicateFileLabels(files)
-  const doc = files.find(file => file.id === selected)
+  const label = file => duplicates.has(file.id)
+    ? `${file.name} · ${duplicates.get(file.id)} · v${file.version}` : file.name
+  function select(id) {
+    if (!opened.includes(id)) setOpened([...opened, id])
+    setSelected(id)
+  }
+  function close(id) {
+    if (!window.confirm('Close this script and discard its temporary edits?')) return
+    setOpened(opened.filter(key => key !== id))
+    if (selected === id) setSelected('')
+  }
   return <section className="min-w-0 space-y-2" data-own-keys>
     <h2 className="font-semibold text-lg">Python playground</h2>
-    {files.length ? <div className="grid gap-1 text-sm">
-      <label className="grid gap-1">Python script
-        <select className={`w-full min-w-0 rounded-lg border p-2 ${theme.bgSecondary} ${theme.border}`}
-          value={selected} onChange={event => setSelected(event.target.value)}>
-          <option value="">New temporary script</option>
-          {files.map(file => <option key={file.id} value={file.id}>
-            {duplicates.has(file.id) ? `${file.name} · ${duplicates.get(file.id)} · v${file.version}` : file.name}
-          </option>)}
-        </select>
-      </label>
-      <span className="text-xs">Switching scripts discards edits. Select a file to open its working copy.</span>
-    </div> : <p>No Python files here yet. Add a .py file in Documents or try a temporary script.</p>}
-    {doc ? <ProjectPreview key={doc.id} editorOnly api={api} doc={doc} projectId={projectId} documents={files} />
-      : <ScratchPlayground />}
+    <p className="text-sm">Edits last until you close a script or leave the playground.
+      Imported helpers use the project originals. Stop a run before running another script.</p>
+    <div className="grid gap-3 lg:grid-cols-[13rem_minmax(0,1fr)]">
+      <aside className="min-w-0">
+        <label className="grid gap-1 text-sm lg:sr-only lg:focus-within:not-sr-only">Python script
+          <select className={`w-full min-w-0 rounded-lg border p-2 ${theme.bgSecondary} ${theme.border}`}
+            value={selected} onChange={event => select(event.target.value)}>
+            <option value="">New temporary script</option>
+            {files.map(file => <option key={file.id} value={file.id}>{label(file)}</option>)}
+          </select>
+        </label>
+        <div className="hidden lg:block">
+          <h3 className="py-2 font-semibold">Project files</h3>
+          <div className="max-h-[65dvh] overflow-auto">
+            {files.map(file => <button type="button" key={file.id} aria-pressed={selected === file.id}
+              className={`block w-full break-all rounded p-2 text-left text-sm ${selected === file.id ? theme.bgTertiary : theme.hover}`}
+              onClick={() => select(file.id)}>{label(file)}</button>)}
+          </div>
+        </div>
+        {!files.length && <p>Add a .py file in Documents or try the example.</p>}
+      </aside>
+      <div className="min-w-0">
+        <div className="flex flex-wrap gap-1 text-sm" role="group" aria-label="Open scripts">
+          {opened.map(id => {
+            const name = id ? label(files.find(file => file.id === id)) : 'playground.py'
+            return <div key={id} className={`flex min-w-0 rounded-t border-b-2 ${selected === id ? theme.bgSecondary + ' border-blue-500' : 'border-transparent'}`}>
+              <button type="button" aria-pressed={selected === id} className="min-h-10 break-all px-2"
+                onClick={() => select(id)}>{name}</button>
+              {id && <button type="button" className="min-w-10" aria-label={'Close ' + name}
+                onClick={() => close(id)}>×</button>}
+            </div>
+          })}
+        </div>
+        {opened.map(id => <div key={id} hidden={selected !== id}>
+          {id ? <ProjectPreview editorOnly workspace={theme} api={api}
+            doc={files.find(file => file.id === id)} projectId={projectId} documents={files} />
+            : <ScratchPlayground workspace={theme} />}
+        </div>)}
+      </div>
+    </div>
   </section>
 }

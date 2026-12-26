@@ -6,6 +6,7 @@ import { usePersistedState, migratePersisted, resetPersisted, runOnce } from './
 import { useMobileDetect } from './hooks/useMobileDetect';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { usePageTurns } from './hooks/usePageTurns';
+import ScratchPlayground from './playground/ScratchPlayground'
 import { useTheme } from './hooks/useTheme';
 import { usePdfEngine } from './hooks/usePdfEngine';
 import { useReaderMediaSession } from './hooks/useReaderMediaSession';
@@ -1219,6 +1220,15 @@ export default function App() {
         identity={appIdentity}
       />
     );
+  }
+
+  if (new URLSearchParams(window.location.search).has('playground')) {
+    return <main data-own-keys className={`h-dvh overflow-auto p-3 md:p-6 ${theme.bg} ${theme.text}`}>
+      <div className="mx-auto max-w-6xl">
+        <h1 className="mb-2 text-xl font-semibold">Python playground</h1>
+        <ScratchPlayground workspace={theme} />
+      </div>
+    </main>
   }
 
   // --- LOADING STATE ---
