@@ -1,3 +1,4 @@
+import PythonPlayground from '../../playground/PythonPlayground';
 import { useEffect, useState } from 'react';
 import { highlightToElements, loadHighlighter, useHighlighterReady } from '../markdown/highlight';
 
@@ -20,7 +21,9 @@ export default function ProjectPreview({ api, doc }) {
   if (!content) return <p role="status">Loading preview…</p>;
   if (content.error) return <p role="alert">File unavailable.</p>;
   if (image) return <img className="max-h-96 object-contain" src={content.value} alt={doc.name} />;
-  return <pre className="max-h-96 overflow-auto rounded-lg p-3 bg-black/5 text-xs">
+  return <><pre className="max-h-96 overflow-auto rounded-lg p-3 bg-black/5 text-xs">
     <code className="hljs">{(ready && highlightToElements(content.value, ext === 'h' ? 'c' : ext)) || content.value}</code>
-  </pre>;
+  </pre>
+    {ext === 'py' && <PythonPlayground source={content.value} />}
+  </>;
 }

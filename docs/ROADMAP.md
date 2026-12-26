@@ -79,3 +79,19 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] **P4.3 Recover from interrupted sync.** Test a dropped connection,
   reopen and a newer save from another device. Make the recovery action
   clear and preserve the newer position.
+
+## P5 · Local Python playground
+
+- [x] **P5.1 Browser isolation prototype.** Use an opaque sandbox and a disposable
+  worker. Require a browser-enforced network policy check before execution.
+- [x] **P5.2 Single-file execution.** Load the bundled interpreter on demand
+  and start each run with a fresh filesystem.
+- [x] **P5.3 Editing and controls.** Run an editable copy from project preview,
+  display plain text, stop long runs and reset without saving.
+- [ ] **P5.4 Explain errors.** Let the user review exactly what goes to chat.
+- [ ] **P5.5 Multiple files.** Select each input explicitly and verify access.
+- [ ] **P5.6 Offline use.** Test cold and warm starts and review package sizes.
+- [ ] **P5.7 Release review.** Check mobile memory pressure, browser compatibility,
+  accessibility, distribution notices and isolation on the packaged build.
+- [ ] **P5.8 Server execution decision.** Review unmet needs and operating costs
+  before considering a separate service.

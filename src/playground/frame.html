@@ -1,0 +1,23 @@
+<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob: 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<script>
+  // No user text is interpolated into HTML or JavaScript.
+  window.onmessage = event => {
+    if (event.source !== parent || !event.ports.length) return;
+    window.onmessage = null;
+    const { bootstrap, ...inputs } = event.data;
+    const port = event.ports[0];
+    const url = URL.createObjectURL(new Blob([bootstrap], {type: 'text/javascript'}));
+    const worker = new Worker(url);
+    worker.onerror = e => port.postMessage({state: 'Worker failed', output: e.message || 'Startup failed'});
+    const channel = new MessageChannel();
+    channel.port1.onmessage = e => {
+      const {state, output} = e.data || {};
+      if (typeof state !== 'string') return;
+      port.postMessage({state: state.slice(0, 64), output: typeof output === 'string' ? output.slice(0, 65536) : ''});
+      if (state !== 'Running') worker.terminate();
+    };
+    worker.postMessage(inputs, [channel.port2, ...Object.values(inputs.assets)]);
+    window.onpagehide = () => worker.terminate();
+  };
+</script>

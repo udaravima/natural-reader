@@ -35,12 +35,27 @@ function vadFiles() {
   }
 }
 
+// Serve untransformed runtime modules in dev. Vite HMR imports cannot resolve inside blob workers.
+function pythonFiles() {
+  return {
+    name: "python-runtime",
+    configureServer(server) {
+      server.middlewares.use("/node_modules/pyodide", (req, res, next) => {
+        if (!/^\/pyodide(\.asm)?\.mjs$/.test(req.url)) return next()
+        res.setHeader("Content-Type", "text/javascript")
+        createReadStream(fileURLToPath(new URL("node_modules/pyodide" + req.url, import.meta.url))).pipe(res)
+      })
+    },
+  }
+}
+
 export default defineConfig({
   define: mermaidDefine,
   plugins: [
     react(),
     tailwindcss(),
     vadFiles(),
+    pythonFiles(),
     mermaidFiles(),
   ],
   // Dev-only reverse proxy so `npm run dev` (:5173) is same-origin with the

@@ -1185,12 +1185,25 @@ following filename rules apply.
 
 Project uploads accept PDFs, Markdown, plain text and supported UTF-8
 source and configuration files, including Python, C/C++, JavaScript,
-shell scripts, JSON, YAML and Makefiles. Source previews display code
-without running it. PNG, JPEG, WebP, `.raw` and `.bin` files are downloadable
+shell scripts, JSON, YAML and Makefiles. Opening a source preview never runs code. PNG, JPEG, WebP, `.raw` and `.bin` files are downloadable
 attachments excluded from indexing and chat. Raster images also have a
 preview. The default non-PDF limit is 10 MB per file. Unsupported files
 are counted separately. Hidden files, hidden directories and `node_modules`
 are skipped silently.
+
+For a Python file, choose **Preview → Open Python playground**. Edit the
+temporary copy and choose **Run Python**. Use `print()` to see a result.
+**Stop** ends a run. **Reset copy** restores the preview text. Closing the
+preview discards edits. The original project file stays unchanged.
+
+This experimental feature is for small scripts you trust. The first run
+loads about 13 MB from the app. Each run starts a fresh Python interpreter
+in your browser with only the current copy. It has no project folder,
+interactive input or package installer. Use the bundled standard library.
+Runs have a 10-second timer after startup. The editor accepts up to 100,000
+characters and displays up to 65,536 characters of output after completion.
+There is no hard memory limit. Large programs can freeze the tab.
+If the browser cannot confirm isolation, execution stays unavailable.
 
 Files are sent two at a time, each with its progress. **Stop** finishes the two
 in flight and sends no more; a file that fails keeps the server's reason and a
