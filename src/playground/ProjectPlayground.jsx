@@ -1,9 +1,12 @@
 import { duplicateFileLabels } from '../lib/projectFileLabels'
-import { useEffect, useState } from 'react'
+import { ProjectProgress } from './DraftControls'
+import { projectDrafts } from './drafts'
+import { useEffect, useMemo, useState } from 'react'
 import ProjectPreview from '../components/projects/ProjectPreview'
 import ScratchPlayground from './ScratchPlayground'
 
-export default function ProjectPlayground({ api, projectId, theme, compact = false }) {
+export default function ProjectPlayground({ api, projectId, owner, theme, compact = false }) {
+  const drafts = useMemo(() => projectDrafts(owner, projectId), [owner, projectId])
   const [documents, setDocuments] = useState(null)
   const [selected, setSelected] = useState('')
   const [opened, setOpened] = useState([''])
@@ -27,15 +30,16 @@ export default function ProjectPlayground({ api, projectId, theme, compact = fal
     setSelected(id)
   }
   function close(id) {
-    if (!window.confirm('Close this script and discard its temporary edits?')) return
+    if (!window.confirm('Close this script? Unsaved edits will be lost.')) return
     setOpened(opened.filter(key => key !== id))
     if (selected === id) setSelected('')
   }
   return <section className="min-w-0 space-y-2" data-own-keys>
     {!compact && <h2 className="font-semibold text-lg">Python playground</h2>}
-    {compact ? <p className="text-xs">Download edits before leaving this lesson. Helpers use project originals.</p>
-      : <p className="text-sm">Edits last until you close a script or leave the playground.
+    {compact ? <p className="text-xs">Save or download edits before leaving this lesson. Helpers use project originals.</p>
+      : <p className="text-sm">Save or download edits before closing a script or leaving the playground.
       Imported helpers use the project originals. Stop a run before running another script.</p>}
+    {drafts && <ProjectProgress store={drafts} files={files} select={select} label={label} />}
     <div className={compact ? 'grid gap-3' : 'grid gap-3 lg:grid-cols-[13rem_minmax(0,1fr)]'}>
       <aside className="min-w-0">
         <label className={compact ? 'grid gap-1 text-sm' : 'grid gap-1 text-sm lg:sr-only lg:focus-within:not-sr-only'}>Python script
@@ -70,7 +74,7 @@ export default function ProjectPlayground({ api, projectId, theme, compact = fal
           })}
         </div>
         {opened.map(id => <div key={id} hidden={selected !== id}>
-          {id ? <ProjectPreview editorOnly compact={compact} workspace={theme} api={api}
+          {id ? <ProjectPreview editorOnly drafts={drafts} compact={compact} workspace={theme} api={api}
             doc={files.find(file => file.id === id)} projectId={projectId} documents={documents} />
             : <ScratchPlayground workspace={theme} />}
         </div>)}

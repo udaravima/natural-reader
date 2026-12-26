@@ -1070,3 +1070,78 @@ test('Learn and Code offers the selected project scripts beside a PDF lesson', a
     await expect(page.getByLabel('Python script')).toContainText('exercise.py');
     await expect(page.locator('[data-reading-pane] canvas')).toBeVisible();
 });
+
+test('Python drafts are opt-in, scoped to the learner and resumable in Learn and Code', async ({page}) => {
+    test.setTimeout(60000);
+    await page.setViewportSize({width:1500, height:920});
+    await start(page);
+    const script = {id:'one', name:'add.py', doc_id:'1'.repeat(64), version:1, state:'indexed'};
+    const lesson = {id:'two', name:'lesson.md', doc_id:'2'.repeat(64), version:1, state:'indexed'};
+    await page.route('**/v1/projects/hill', r => r.fulfill({json:{id:'hill', name:'Hill', my_role:'reader', can:{}}}));
+    await page.route('**/v1/projects/hill/documents', r => r.fulfill({json:[script,lesson]}));
+    await page.route('**/v1/docs/*/file', r => r.fulfill({body:r.request().url().includes(script.doc_id)
+        ? 'print("original")' : '# Lesson'}));
+    const openProject = async (reader = false) => {
+        await page.getByRole('button', {name:'Library', exact:true}).click();
+        await page.getByRole('button', {name:'Open project Hill'}).click();
+        if (reader) {
+            await page.getByRole('button', {name:'Open lesson.md'}).click();
+            await page.getByRole('button', {name:'Learn and Code'}).click();
+        } else await page.getByRole('tab', {name:'Playground'}).click();
+        await page.getByLabel('Python script').selectOption({label:'add.py'});
+        await expect(editor).toContainText('original');
+    };
+    const editor = page.locator('.cm-content:visible');
+    const button = name => page.getByRole('button', {name, exact:true});
+    const replace = async text => {
+        await editor.press('Control+a');
+        await page.keyboard.insertText(text);
+    };
+    const saved = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('nr-python-v1:')));
+    await openProject();
+    await replace('print(40)');
+    expect(await saved()).toHaveLength(0);
+    await button('Save and autosave draft').click();
+    await replace('print(41)');
+    await button('Mark complete').click();
+    await expect(page.getByText(/My progress · 1 saved · 1 complete/)).toBeVisible();
+    await button('Pause autosave').click();
+    await replace('print("unsaved")');
+    await page.reload();
+    await openProject(true);
+    await button('Resume draft').click();
+    await expect(editor).toContainText('print(41)');
+    await expect(page.locator('iframe[title="Isolated Python worker"]')).toHaveCount(0);
+    await replace('print(42)');
+    await expect(page.getByText(/My progress · 1 saved · 0 complete/)).toBeVisible();
+    await page.route('**/v1/auth/me', r => r.fulfill({json:{id:'second',role:'member',capabilities:['reader','chat']}}));
+    await page.reload();
+    await openProject();
+    await expect(button('Resume draft')).toHaveCount(0);
+    await expect(button('Save and autosave draft')).toBeVisible();
+    await page.unroute('**/v1/auth/me');
+    await page.reload();
+    await openProject();
+    await button('Resume draft').click();
+    await expect(editor).toContainText('print(42)');
+    page.once('dialog', d => d.accept());
+    await button('Clear draft').click();
+    await expect(editor).toContainText('print(42)');
+    await replace('print(43)');
+    expect(await saved()).toHaveLength(0);
+    await button('Save and autosave draft').click();
+    script.version++;
+    await page.reload();
+    await openProject();
+    await expect(page.getByText('Draft from another version')).toBeVisible();
+    await expect(button('Resume draft')).toHaveCount(0);
+    const download = page.waitForEvent('download');
+    await button('Download previous draft').click();
+    const old = await download;
+    expect(old.suggestedFilename()).toBe('previous-draft.txt');
+    expect(readFileSync(await old.path(), 'utf8')).toBe('print(43)');
+    await page.getByText(/My progress/).click();
+    page.once('dialog', d => d.accept());
+    await button('Clear project drafts and progress').click();
+    expect(await saved()).toHaveLength(0);
+});

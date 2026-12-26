@@ -966,6 +966,13 @@ and working edits survive. Select a test that imports the edited module.
 Check that it fails before the fix and succeeds after the edit. Confirm the
 solution request happens only after reveal and comparison leaves edits intact.
 
+For project draft recovery, edit before opting in and check that no draft
+appears. Save, mark complete, pause autosave and change the copy. Reload
+in Learn and Code and resume the earlier saved copy. Check that a second
+account sees no progress. Change the project version and verify the old
+copy is available only as a text download. Clear the project and check
+that editing an open copy does not recreate a cleared draft.
+
 For an offline check, open a disposable script and save Python. Disconnect
 the browser without reloading. Run the following code in the open preview.
 

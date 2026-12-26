@@ -64,3 +64,11 @@ export async function loadHelpers(api, projectId, entry, selected, signal) {
   }
   return files
 }
+
+export function downloadCopy(code, filename) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([code], {type: 'text/plain'}))
+  link.download = filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}

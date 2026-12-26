@@ -127,6 +127,7 @@ temporary copies and the browser sandbox. Never send code to chat automatically.
 - [x] **P6.6 Lab feedback.** Run a selected same-folder test script against
   the working copy, request local debugging hints and reveal a matching
   solution comparison only on request.
-- [ ] **P6.7 Progress and recovery.** Offer opt-in draft recovery, resume and
-  clear controls scoped to the learner and project.
+- [x] **P6.7 Progress and recovery.** Save project scripts on this browser
+  by choice. Resume, pause autosave, mark completion, download older drafts
+  and clear saved work per learner and project.
 - [ ] **P6.8 Visual debugging.** Explore execution steps and data diagrams.

@@ -1299,8 +1299,8 @@ Opening an ordinary local lesson gives you a temporary example instead.
 On wide screens the lesson and editor scroll independently. When there is
 less room, switch between **Lesson** and **Code**. The reading controls
 still work and changing panes keeps your edits. Switching to another
-document, leaving Reader or closing the workspace discards temporary work.
-Use **Download copy** first.
+document, leaving Reader or closing the workspace discards unsaved work.
+Save a project draft or use **Download copy** first.
 
 
 - **Start without a file.** Choose **Python playground** on the Reader welcome
@@ -1316,7 +1316,7 @@ Use **Download copy** first.
 Opening an editor never executes code. Choose **Run Python** inside the editor
 to start. Use `print()` to see a result. **Stop** ends a run. **Reset copy**
 restores the initial text and clears selected helpers. Closing the editor
-or leaving the Playground view discards edits. The original stays unchanged.
+or leaving the Playground view discards unsaved edits. The original stays unchanged.
 
 **Coding workspace.** In Library or a project, choose **Playground** for a
 syntax-highlighted editor. From the welcome playground or Library, the new
@@ -1332,6 +1332,35 @@ need a connection even if Python was saved offline. Undo with Ctrl+Z or
 Command+Z in the editor. Press Escape then Tab to leave the editor by keyboard.
 After a Python error, use **Go to line** when the reported location is in
 the open script.
+
+**Save an exercise and resume it later.** Open a project script in the
+project Playground or in Learn and Code. Choose **Save and autosave draft**
+to keep the current working copy and later edits on this browser. Saving
+is off by default for each script. Scratch scripts and quick previews stay
+temporary. Use **Pause autosave** to experiment without changing the saved
+copy. Resetting the editor while autosave is on also resets the saved copy.
+
+Open **My progress** to find saved scripts in this project. Choose a script,
+then **Resume draft** to load your saved code and restart autosave. Opening a
+script first shows the project original. Resuming clears file selections
+and output and never runs code. Select the needed tests and data again.
+**Mark complete** records your own assessment. A later edit moves that
+script back to **In progress**. These markers are personal, not grades.
+
+Drafts are tied to this account, project, file and version. If the file
+changes, **Download previous draft** lets you recover your edits as plain
+text. Review them against the new original. **Clear draft** deletes the
+saved copy and progress without changing the open editor. **Clear project
+drafts and progress** removes this project's saved work for your account on
+this browser, including unavailable files.
+
+Use a private browser profile. Drafts remain on this device after sign-out
+and are stored as plain text. They do not sync to another browser. Each
+saved record contains code, file identity, a timestamp and completion status.
+Test output, helpers, selected data and the solution comparison are excluded.
+Use one tab per exercise. If a conflicting save is detected, storage fills
+up or the copy exceeds 100,000 characters, download your edits before leaving.
+Keep a download of important work in case browser storage is cleared.
 
 This experimental feature is for small scripts you trust. The first run
 loads about 13 MB from the app. Each run starts a fresh Python interpreter
@@ -1428,7 +1457,7 @@ for chat**. The suggested question includes the exception type and, when
 available, a line number. Review the text and add only the details you want
 to share. Leave out private data. **Cancel** returns to the working copy.
 
-**Open draft in Chat** closes the editor, discards playground edits and
+**Open draft in Chat** closes the editor, discards unsaved playground edits and
 stores the reviewed draft on this device. It opens a new chat with no
 documents selected. Existing drafts and pending attachments must be cleared
 or sent separately first. Check the model and message, then choose **Send**

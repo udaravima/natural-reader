@@ -6,6 +6,15 @@
 
 ---
 
+## 2026-12-26 · P6.7 learner progress and draft recovery
+
+Project Playground and Learn and Code share opt-in browser drafts. Saving
+is scoped by learner, project and document. Changed versions require
+manual review via text download. Completion is self-reported. See the
+[Playground guide](docs/USER_GUIDE.md#python-playground). No server schema
+changes. P6.8 covers visual debugging. Physical phone and distribution
+checks are still open.
+
 ## 2026-12-26 · P6.5–P6.6 Learn and Code and lab feedback
 
 Open a project lesson from Documents, then choose Learn and Code.

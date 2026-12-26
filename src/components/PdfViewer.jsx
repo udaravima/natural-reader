@@ -24,7 +24,7 @@ export default function PdfViewer({
     darkMode,
     effectiveIsMobile,
     pdfDoc,
-    fileType, pythonFile, docLoadId, lessonApi, lessonProjectId, codingRef,
+    fileType, pythonFile, docLoadId, lessonApi, lessonProjectId, lessonOwner, codingRef,
     textItems,
     currentSentenceIndex,
     currentPage, setCurrentPage, goToNextPage, goToPrevPage, goToPage,
@@ -80,7 +80,7 @@ export default function PdfViewer({
     const isPdf = !isText && !isMarkdown;
     const hasDoc = (isText || isMarkdown) ? numPages > 0 : !!pdfDoc;
     const [coding, setCoding] = useState(null);
-    const lessonKey = JSON.stringify([lessonProjectId, docLoadId]);
+    const lessonKey = JSON.stringify([lessonOwner, lessonProjectId, docLoadId]);
     const learning = hasDoc && !pythonFile && coding?.key === lessonKey;
     const split = learning && !distractionFree;
     const canShowConvert = isPdf && !!onOpenConvertDialog;
@@ -180,7 +180,7 @@ export default function PdfViewer({
                     {!pythonFile && lessonApi && <button type="button" aria-expanded={learning}
                         className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold ${theme.bgTertiary} ${theme.hover}`}
                         onClick={() => {
-                            if (learning && !window.confirm('Close the workspace and discard its temporary edits?')) return;
+                            if (learning && !window.confirm('Close the workspace? Unsaved edits will be lost.')) return;
                             setCoding(learning ? null : {key: lessonKey, code: true});
                         }}>
                         <Columns2 size={16} aria-hidden="true" />{learning ? 'Close workspace' : 'Learn and Code'}
@@ -480,7 +480,7 @@ export default function PdfViewer({
                 className={`min-w-0 flex-1 overflow-auto border-l p-2 md:p-4 ${theme.bg} ${theme.border} ${
                     distractionFree ? 'hidden' : coding.code ? 'block' : 'hidden @min-[52rem]/lesson:block'}`}>
                 {lessonProjectId
-                    ? <ProjectPlayground compact api={lessonApi} projectId={lessonProjectId} theme={theme} />
+                    ? <ProjectPlayground compact owner={lessonOwner} api={lessonApi} projectId={lessonProjectId} theme={theme} />
                     : <ScratchPlayground workspace={theme} />}
             </aside>}
             </div>

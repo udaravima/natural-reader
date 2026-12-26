@@ -17,7 +17,7 @@ export default function ErrorReview({ summary }) {
         spellCheck={false} rows={5} maxLength={4000} value={draft}
         onChange={event => setDraft(event.target.value)} />
     </label>
-    <p>Add any relevant code here and remove private details. Opening Chat discards playground edits
+    <p>Add any relevant code here and remove private details. Opening Chat discards unsaved playground edits
       and saves this draft on this device. No documents are selected. You choose when to send.</p>
     {chat.blocked && <p role="status">{chat.blocked}</p>}
     <div className="flex flex-wrap gap-4">

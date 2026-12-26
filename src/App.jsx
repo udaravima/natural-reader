@@ -1549,6 +1549,7 @@ export default function App() {
             effectiveIsMobile={effectiveIsMobile}
             pdfDoc={pdfDoc}
             pythonFile={pdfEngine.pythonFile}
+            lessonOwner={signedInUserId}
             codingRef={codingRef}
             lessonApi={projectApi}
             lessonProjectId={pdfDoc ? visibleTo(pdfEngine.pdfProject, signedInUserId)

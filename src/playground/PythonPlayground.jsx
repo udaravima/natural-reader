@@ -1,19 +1,23 @@
+import { useDraftEdits } from './useDraftEdits'
+import { DraftControls } from './DraftControls'
 import SolutionReview from './SolutionReview'
 import { labHint, labTests, pairedSolution } from './lab'
 import OfflinePython from './OfflinePython'
 import ErrorReview from './ErrorReview'
-import { displayPath, entryName, helperChoices, loadHelpers, matchesFile, MAX_HELPERS } from './workspace'
+import { displayPath, downloadCopy, entryName, helperChoices, loadHelpers, matchesFile, MAX_HELPERS } from './workspace'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { runPython } from './run'
 
 const CodeEditor = lazy(() => import('./CodeEditor'))
 
-export default function PythonPlayground({ source, api, entry, projectId, documents, embedded = false, workspace, compact }) {
+export default function PythonPlayground({ source, api, entry, projectId, documents, embedded = false, workspace, compact, drafts }) {
   const [open, setOpen] = useState(embedded)
   const [code, setCode] = useState(source)
   const [result, setResult] = useState({})
   const [selected, setSelected] = useState([])
-  const edit = useCallback(value => { setCode(value); setResult({}) }, [])
+  const edits = useDraftEdits(drafts, entry)
+  const {autosave} = edits
+  const edit = useCallback(value => { setCode(value); setResult({}); autosave(value) }, [autosave])
   const choices = useMemo(() => open && projectId ? helperChoices(entry, documents ?? []) : [],
     [open, entry, projectId, documents])
   const stale = selected.some(file => !choices.some(candidate => matchesFile(candidate, file)))
@@ -71,6 +75,8 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
     </button>}
     {open && <div className="space-y-2 rounded-lg border border-current/20 p-3">
       <p>Run a temporary copy on this device. Only run code you trust. Large programs can freeze this tab. {workspace && 'Runs stop after 10 seconds.'}</p>
+      {drafts && <DraftControls store={drafts} edits={edits} entry={entry} code={code} source={source}
+        busy={result.busy} resume={value => { setSelected([]); setResult({}); setCode(value) }} />}
       {workspace ? <details>
         <summary className="cursor-pointer py-2 text-xs">Offline settings and licenses</summary>
         {runtimeInfo}
@@ -91,14 +97,11 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
         {tests.map(file => <button type="button" className="min-h-10 underline disabled:opacity-50"
           key={file.id} disabled={blocked} onClick={() => run(file.path)}>Run tests · {file.path}</button>)}
         {result.busy && <button type="button" onClick={stop}>Stop</button>}
-        <button type="button" onClick={() => { stop(); setSelected([]); setCode(source); setResult({}) }}>Reset copy</button>
-        {workspace && <button type="button" onClick={() => {
-          const link = document.createElement('a')
-          link.href = URL.createObjectURL(new Blob([code], {type: 'text/plain'}))
-          link.download = entryName(entry)
-          link.click()
-          setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-        }}>Download copy</button>}
+        <button type="button" onClick={() => {
+          if (drafts && code !== source && !window.confirm('Reset to the project original? Autosave will update an active draft.')) return
+          stop(); setSelected([]); edit(source)
+        }}>Reset copy</button>
+        {workspace && <button type="button" onClick={() => downloadCopy(code, entryName(entry))}>Download copy</button>}
         <span role="status">{code.length > 100000 ? 'Limit of 100,000 characters' : result.state}</span>
       </div>
       {workspace && <h3 className="border-t border-current/20 pt-2 font-semibold">Output{result.testPath && ' · ' + result.testPath}</h3>}
