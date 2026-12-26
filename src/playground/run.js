@@ -1,8 +1,4 @@
-import loader from 'pyodide/pyodide.mjs?url'
-import asm from 'pyodide/pyodide.asm.mjs?url'
-import wasm from 'pyodide/pyodide.asm.wasm?url'
-import stdlib from 'pyodide/python_stdlib.zip?url'
-import lock from 'pyodide/pyodide-lock.json?url'
+import { loadRuntime } from './runtime'
 import bootstrap from './python.worker.js?raw'
 import frameHtml from './frame.html?raw'
 
@@ -21,10 +17,10 @@ export function runPython(code, update, filename, loadHelpers) {
     port1.close()
     frame.remove()
   }
-  function finish(state, output = '', summary) {
+  function finish(state, output = '', summary, loadFailed = false) {
     if (controller.signal.aborted) return
     dispose()
-    update({state, output, summary, busy: false})
+    update({state, output, summary, busy: false, loadFailed})
   }
   port1.onmessage = ({data}) => {
     if (data.state !== 'Running') return finish(data.state, data.output, data.summary)
@@ -37,14 +33,8 @@ export function runPython(code, update, filename, loadHelpers) {
       finish(error.message)
     })
     if (controller.signal.aborted) return
-    const files = Object.entries({loader, asm, wasm, stdlib, lock})
-    const entries = await Promise.all(files.map(async ([key, url]) => {
-      const response = await fetch(url, {signal: controller.signal, credentials: 'omit', mode: 'same-origin'})
-      if (!response.ok) throw new Error()
-      return [key, await response.arrayBuffer()]
-    }))
+    const assets = await loadRuntime(controller.signal)
     if (controller.signal.aborted) return
-    const assets = Object.fromEntries(entries)
     frame.onload = () => {
       frame.onload = null
       if (controller.signal.aborted) return
@@ -53,6 +43,6 @@ export function runPython(code, update, filename, loadHelpers) {
     frame.srcdoc = frameHtml
     document.body.append(frame)
   }
-  start().catch(() => finish('Could not load Python. Check your connection and retry.'))
+  start().catch(() => finish('Could not load Python. Reconnect and retry or save Python for offline use.', '', undefined, true))
   return dispose
 }

@@ -1,3 +1,4 @@
+import { pythonDefine } from './vite.python.js'
 import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -50,7 +51,7 @@ function pythonFiles() {
 }
 
 export default defineConfig({
-  define: mermaidDefine,
+  define: { ...mermaidDefine, ...pythonDefine },
   plugins: [
     react(),
     tailwindcss(),

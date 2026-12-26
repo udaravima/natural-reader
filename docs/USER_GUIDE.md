@@ -1206,6 +1206,20 @@ characters and displays up to 65,536 characters of output after completion.
 There is no hard memory limit. Large programs can freeze the tab.
 If the browser cannot confirm isolation, execution stays unavailable.
 
+**Run a single script offline.** While connected, choose **Save Python for
+offline use** and wait for **Python saved**. Keep this tab and preview open.
+Clear any selected helpers, disconnect and run the working copy. You can
+continue editing and running it without a connection. Reloading the app,
+opening project files, fetching helpers and sending chat messages need a
+connection.
+
+This option saves only the five public Python runtime files (about 13 MB)
+in browser storage. It does not save your script, helpers, edits or output.
+The runtime is shared by users of the same site and browser profile. Choose
+**Remove offline Python** to clear it. Storage requires a secure browser
+context such as HTTPS. If the browser clears storage or the runtime changes,
+save Python again while connected.
+
 To import a helper, select it under **Include Python files** before running.
 For example, if `main.py` uses `from parts.math_ops import double`, select
 `parts/math_ops.py`. Select any other modules that helper imports too,

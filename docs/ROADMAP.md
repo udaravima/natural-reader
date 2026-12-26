@@ -93,7 +93,10 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] **P5.5 Multiple files.** Select Python helpers explicitly and recheck
   access and versions on each multi-file run. Verify nested imports, omitted
   files, changed versions and denied downloads.
-- [ ] **P5.6 Offline use.** Test cold and warm starts and review package sizes.
+- [x] **P5.6 Offline use.** Save and verify five runtime assets (13.5 MB)
+  for single-file execution in an open tab. Test missing, damaged and removed
+  caches, unavailable storage and a production build with networking off.
+  Keep project files out of this cache and recheck helper access online.
 - [ ] **P5.7 Release review.** Check mobile memory pressure, browser compatibility,
   accessibility, distribution notices and isolation on the packaged build.
 - [ ] **P5.8 Server execution decision.** Review unmet needs and operating costs
