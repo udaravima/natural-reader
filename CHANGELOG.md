@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.27.0] — 2026-12-26
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.27.0.md)
+
+- Run small trusted Python exercises in a temporary browser workspace from project preview. Select helper modules explicitly and reset without changing the project.
+- Save the interpreter for offline single-file runs in an open tab.
+- Review an editable error question before opening a new chat. This experimental playground has no hard memory limit.
+
 ## [2.26.0] — 2026-12-25
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.26.0.md) · Note your page in local files before updating.

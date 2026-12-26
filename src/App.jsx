@@ -46,6 +46,7 @@ import { AuthGate } from './components/auth/AuthGate';
 import { useAppIdentity } from './lib/appIdentity';
 import { hasAccess } from './lib/access';
 import PdfViewer from './components/PdfViewer';
+import { DebugChat } from './playground/debugChat';
 import ChatView from './components/ChatView';
 import ChatSidebar from './components/ChatSidebar';
 import { AdminConsole } from './components/admin/AdminConsole';
@@ -432,6 +433,20 @@ export default function App() {
     addPin: chatAddPin,
     removePin: chatRemovePin,
   } = chatEngine;
+
+  const debugBlocked = chatDraft || chatPendingAttachments.length
+    ? 'There is already a draft or attachment in Chat. Finish or clear it first.'
+    : chatIsStreaming || chatFollowUp?.item ? 'Wait for the current chat to finish first.' : '';
+  const debugChat = canChat && signedInUserId ? {
+    blocked: debugBlocked,
+    open(text) {
+      if (debugBlocked) return;
+      chatNewSession();
+      chatEngine.docUse.setEnabledFor(null, false);
+      setChatDraft(text);
+      setViewMode('chat');
+    },
+  } : null;
 
   // Library → a project → "Ask about this project": a new chat about it, in the Chat view.
   const handleAskProject = useCallback((project) => {
@@ -1481,17 +1496,19 @@ export default function App() {
             onBack={() => setViewMode('library')}
           />
         ) : inLibrary ? (
-          <LibraryPage
-            theme={theme}
-            apiHost={apiHost}
-            apiPort={apiPort}
-            showToast={showToast}
-            onOpen={handleOpenLibraryDoc}
-            currentUserId={auth.user?.id}
-            isAdmin={canAdmin}
-            onProjectsChanged={() => setProjectsVersion((v) => v + 1)}
-            onAskProject={canChat ? handleAskProject : undefined}
-          />
+          <DebugChat.Provider value={debugChat}>
+            <LibraryPage
+              theme={theme}
+              apiHost={apiHost}
+              apiPort={apiPort}
+              showToast={showToast}
+              onOpen={handleOpenLibraryDoc}
+              currentUserId={auth.user?.id}
+              isAdmin={canAdmin}
+              onProjectsChanged={() => setProjectsVersion((v) => v + 1)}
+              onAskProject={canChat ? handleAskProject : undefined}
+            />
+          </DebugChat.Provider>
         ) : (
         // Mount gate mirroring the admin console above: hiding via
         // ViewSwitcher is cosmetic, this is the render-time boundary that
