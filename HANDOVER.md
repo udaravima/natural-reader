@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-26 · v2.27.1 release preparation
+
+The [playground shortcuts](docs/Release_notes/RELEASE_NOTES_v2.27.1.md)
+cover the welcome screen, Library, project documents and Reader.
+Schema 047 is unchanged. The physical phone check remains open.
+Deployment stays with the operator.
+
 ## 2026-12-26 · v2.27.0 release preparation
 
 The experimental [Python playground](docs/Release_notes/RELEASE_NOTES_v2.27.0.md)
