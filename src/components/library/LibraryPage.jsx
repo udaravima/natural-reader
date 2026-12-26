@@ -1,4 +1,5 @@
 import { SearchableSelect } from '../SearchableList';
+import ScratchPlayground from '../../playground/ScratchPlayground';
 import SectionTabs from '../SectionTabs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, FolderOpen, FolderPlus, Share2, X, Check, Trash2, Loader2, BookOpen, Plus, Sparkles } from 'lucide-react';
@@ -473,9 +474,14 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
           />
         ) : (
         <SectionTabs label="Library sections" theme={theme}
-          tabs={[['projects', 'Projects'], ['documents', 'Documents']]}
+          tabs={[['projects', 'Projects'], ['documents', 'Documents'], ['playground', 'Playground']]}
           active={view} onSelect={setView}>
-        {view === 'projects' && projectsFailed ? (
+        {view === 'playground' ? (
+          <section data-own-keys>
+            <h2 className="font-semibold text-lg">Python playground</h2>
+            <ScratchPlayground />
+          </section>
+        ) : view === 'projects' && projectsFailed ? (
           <div role="alert">Projects could not be loaded. <button className="underline" onClick={loadProjects}>Retry projects</button></div>
         ) : view === 'projects' ? (
           <ProjectsTab api={api} reload={loadProjects} theme={theme} projects={projects} onOpenProject={setOpenProjectId} />

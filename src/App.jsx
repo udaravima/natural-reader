@@ -591,13 +591,13 @@ export default function App() {
       file.type === 'text/plain' ||
       file.type === 'text/markdown' ||
       name.endsWith('.pdf') ||
-      name.endsWith('.txt') ||
+      name.endsWith('.txt') || name.endsWith('.py') ||
       name.endsWith('.md') ||
       name.endsWith('.markdown');
     if (isSupported) {
       processFile(file);
     } else {
-      setStatus("Please drop a PDF, TXT, or Markdown file");
+      setStatus("Please drop a PDF, TXT, Markdown or Python file");
     }
   };
 
@@ -625,16 +625,20 @@ export default function App() {
     goToPage,
   };
   const handleOpenLibraryDoc = async doc => {
-    if (doc.projectId && isMarkdownPath(doc.file_name)) {
+    if (doc.projectId && (isMarkdownPath(doc.file_name) || /\.py$/i.test(doc.file_name))) {
       try {
         const rows = await projectApi.documents(doc.projectId);
         const byPath = new Map(rows.map(row => [row.name, row]));
-        if (byPath.get(doc.file_name)?.doc_id !== doc.doc_id) throw new Error('The file changed. Reopen the project.');
+        const chosen = rows.find(row => row.name === doc.file_name && row.doc_id === doc.doc_id);
+        if (!chosen) throw new Error('The file changed. Reopen the project.');
+        // A project can contain multiple current rows with the same path.
+        byPath.set(doc.file_name, chosen);
         const ws = {
-          kind: 'project', rootName: doc.file_name.split('/')[0],
+          kind: 'project', projectId: doc.projectId, documents: rows, rootName: doc.file_name.split('/')[0],
           hasFile: path => byPath.has(path),
           listFiles: () => [...byPath.keys()],
           readable: path => byPath.get(path)?.state !== 'attachment' && !/\.pdf$/i.test(path),
+          entry: path => byPath.get(path),
           docId: path => byPath.get(path).doc_id,
           readBlob: path => projectApi.readFile(byPath.get(path).doc_id),
         };
@@ -815,7 +819,13 @@ export default function App() {
       const name = path.split('/').pop();
       const session = workspace.kind === 'project' ? await readPosition(workspace.docId(path)) : null;
       if (isMarkdownPath(path)) loadMarkdownDocument(text, name, { bytes, session });
-      else loadTextDocument(text, name, { bytes, session });
+      else loadTextDocument(text, name, {
+        bytes, session,
+        pythonProject: workspace.kind === 'project' ? {
+          api: projectApi, projectId: workspace.projectId, documents: workspace.documents,
+          entry: workspace.entry(path),
+        } : null,
+      });
       if (workspace.kind !== 'project') saveWorkspaceState({ rootName: workspace.rootName, handle: workspace.handle || null, lastPath: path });
       if (anchor) {
         setTimeout(() => {
@@ -826,7 +836,7 @@ export default function App() {
     } catch {
       showToast('Could not open that file from the folder.', 3000);
     }
-  }, [workspace, loadMarkdownDocument, loadTextDocument, showToast, readPosition]);
+  }, [workspace, projectApi, loadMarkdownDocument, loadTextDocument, showToast, readPosition]);
 
   const adoptWorkspace = useCallback((ws) => {
     const entry = pickEntryFile(ws.listFiles());
@@ -1514,12 +1524,15 @@ export default function App() {
         // ViewSwitcher is cosmetic, this is the render-time boundary that
         // covers the brief window before useViewModeGuard's effect fires.
         canReader && (
+        <DebugChat.Provider value={debugChat}>
         <WorkspaceProvider workspace={workspace} initialPath={workspaceEntryPath} onOpenDoc={onOpenDoc} onMissing={(path) => showToast(`"${path}" isn't in this folder`, 3000)}>
           <PdfViewer
             theme={theme}
             darkMode={darkMode}
             effectiveIsMobile={effectiveIsMobile}
             pdfDoc={pdfDoc}
+            pythonFile={pdfEngine.pythonFile}
+            docLoadId={docLoadId}
             fileType={fileType}
             textItems={textItems}
             currentSentenceIndex={currentSentenceIndex}
@@ -1578,6 +1591,7 @@ export default function App() {
             </div>
           )}
         </WorkspaceProvider>
+        </DebugChat.Provider>
         )
         )}
         {showChatPanel && (

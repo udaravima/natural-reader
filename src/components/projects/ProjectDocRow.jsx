@@ -1,3 +1,4 @@
+import PlaygroundLauncher from '../../playground/PlaygroundLauncher';
 import ProjectPreview from './ProjectPreview';
 import { SearchableSelect } from '../SearchableList';
 import { useRef, useState } from 'react';
@@ -85,6 +86,11 @@ export default function ProjectDocRow({ theme, api, project, doc, documents, sam
               Retry index
             </button>
           )}
+          {api.readFile && !attachment && /\.py$/i.test(doc.name) && (
+            <PlaygroundLauncher key={doc.doc_id} theme={theme} label="Playground" filename={label}>
+              <ProjectPreview editorOnly projectId={project.id} documents={documents} api={api} doc={doc} />
+            </PlaygroundLauncher>
+          )}
           {api.readFile && (attachment ? /\.(png|jpe?g|webp)$/i.test(doc.name) : !/\.(pdf|md|markdown|txt)$/i.test(doc.name)) &&
             <button className="underline text-xs min-h-10" aria-expanded={preview} onClick={() => setPreview(!preview)}>
               {preview ? 'Close preview' : 'Preview'}
@@ -92,7 +98,7 @@ export default function ProjectDocRow({ theme, api, project, doc, documents, sam
           {attachment && <button className="underline text-xs min-h-10" disabled={busy}
             onClick={() => run(() => api.downloadFile(doc.doc_id, doc.name), 'Downloaded file.')}>Download</button>}
           {!attachment && onOpenDoc && (
-            <button onClick={() => onOpenDoc({ doc_id: doc.doc_id, file_name: doc.name, ...(doc.name.includes('/') && { projectId: project.id }) })} aria-label={`Open ${label}`}
+            <button onClick={() => onOpenDoc({ doc_id: doc.doc_id, file_name: doc.name, ...((doc.name.includes('/') || /\.py$/i.test(doc.name)) && { projectId: project.id }) })} aria-label={`Open ${label}`}
               className="flex items-center gap-1 px-2 py-0.5 text-xs rounded bg-blue-500 text-white hover:bg-blue-600">
               <BookOpen size={10} /> Open
             </button>

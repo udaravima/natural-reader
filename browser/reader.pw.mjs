@@ -818,3 +818,82 @@ test('Python workspace imports selected modules only and refuses a changed versi
     await expect(page.getByLabel('Python output')).toContainText('ModuleNotFoundError');
     expect(reads).toEqual([1, 2, 1]);
 });
+
+test('standalone Python starts without a file and closing stops the worker', async ({page}) => {
+    await start(page);
+    await page.setViewportSize({width: 360, height: 720});
+    const launch = page.getByRole('button', {name: 'Python playground', exact: true});
+    await launch.click();
+    const dialog = page.getByRole('dialog', {name: 'Python playground'});
+    await expect(dialog.getByLabel('Python working copy')).toHaveValue(/Hello, Python/);
+    await expect(page.locator('iframe[title="Isolated Python worker"]')).toHaveCount(0);
+    await audit(page);
+    await dialog.getByLabel('Python working copy').fill('while True: pass');
+    await dialog.getByRole('button', {name: 'Run Python'}).click();
+    await expect(dialog.getByText('Running', {exact:true})).toBeVisible({timeout:15000});
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('iframe[title="Isolated Python worker"]')).toHaveCount(0);
+    await expect(launch).toBeFocused();
+    await page.setViewportSize({width: 1280, height: 800});
+    await page.getByRole('button', {name: 'Library', exact: true}).click();
+    await page.getByRole('tab', {name: 'Playground'}).click();
+    await page.getByRole('button', {name: 'Run Python'}).click();
+    await expect(page.getByLabel('Python output')).toHaveText('Hello, Python!');
+});
+
+test('Reader opens local Python with original indentation and never executes on open', async ({page}) => {
+    await start(page);
+    const source = 'def greet():\n    print("local")\n\ngreet()\n';
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'greeting.py', mimeType: 'text/x-python', buffer: Buffer.from(source),
+    });
+    await page.getByRole('button', {name: 'Run Python for greeting.py'}).click();
+    const dialog = page.getByRole('dialog', {name: 'Python playground'});
+    await expect(dialog.getByLabel('Python working copy')).toHaveValue(source);
+    await expect(dialog.getByLabel('Python output')).toHaveCount(0);
+    await dialog.getByRole('button', {name: 'Run Python', exact:true}).click();
+    await expect(dialog.getByLabel('Python output')).toHaveText('local', {timeout:15000});
+    await dialog.getByLabel('Python working copy').fill('print("changed")');
+    await dialog.getByRole('button', {name: 'Close playground'}).click();
+    await page.getByRole('button', {name: 'Run Python for greeting.py'}).click();
+    await expect(dialog.getByLabel('Python working copy')).toHaveValue(source);
+});
+
+test('project Python shortcuts and Reader keep helper selection explicit', async ({page}) => {
+    await start(page);
+    const docs = ['main.py', 'helper.py', 'solution/main.py', 'notes.txt'].map((name, i) => ({
+        id: String(i), name, doc_id: String(i).repeat(64), version: 1, state: 'indexed',
+    }));
+    const source = 'from helper import answer\nprint(answer)';
+    const reads = [];
+    await page.route('**/v1/projects/hill', route => route.fulfill({
+        json: { id: 'hill', name: 'Hill', my_role: 'reader', can: {} },
+    }));
+    await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: docs }));
+    await page.route('**/v1/docs/*/file', route => {
+        const index = docs.findIndex(doc => route.request().url().includes(doc.doc_id));
+        reads.push(index);
+        return route.fulfill({contentType: 'text/plain', body: [source, 'answer = 42', 'print("solution")', 'notes'][index]});
+    });
+    await page.getByRole('button', {name: 'Library', exact: true}).click();
+    await page.getByRole('button', {name: 'Open project Hill'}).click();
+    await expect(page.getByRole('button', {name: 'Playground for notes.txt'})).toHaveCount(0);
+    await page.getByRole('button', {name: 'Playground for main.py'}).click();
+    const editor = page.getByLabel('Python working copy');
+    await expect(editor).toHaveValue(source);
+    await page.getByRole('button', {name: 'Close playground'}).click();
+    await page.getByRole('tab', {name: 'Playground'}).click();
+    await expect(page.getByLabel('Python script')).toHaveValue('');
+    expect([...new Set(reads)]).toEqual([0]);
+    await page.getByLabel('Python script').selectOption({label: 'solution/main.py'});
+    await expect(editor).toHaveValue('print("solution")');
+    await page.getByRole('tab', {name: 'Documents'}).click();
+    await page.getByRole('button', {name: 'Open main.py'}).click();
+    await page.getByRole('button', {name: 'Run Python for main.py'}).click();
+    await expect(editor).toHaveValue(source);
+    expect(reads).not.toContain(1);
+    await page.getByRole('checkbox', {name: 'helper.py'}).check();
+    await page.getByRole('dialog').getByRole('button', {name: 'Run Python', exact: true}).click();
+    await expect(page.getByLabel('Python output')).toHaveText('42', {timeout:15000});
+});

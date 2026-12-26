@@ -1,3 +1,4 @@
+import { duplicateFileLabels } from '../../lib/projectFileLabels';
 import FolderTree from './FolderTree';
 import { Folder } from 'lucide-react';
 import ProjectHistory from './ProjectHistory';
@@ -157,16 +158,7 @@ export default function ProjectDocsTab({ theme, api, project, showToast, onOpenD
     return <p className={`text-xs ${theme.textMuted}`}>Only members can see this project&apos;s documents.</p>;
   }
   // Count across the project so filtering never hides a name collision.
-  const names = new Map();
-  const sameNames = new Map();
-  for (const doc of docs || []) {
-    const group = names.get(doc.name.trim().toLowerCase()) || [];
-    group.push(doc);
-    names.set(doc.name.trim().toLowerCase(), group);
-  }
-  for (const group of names.values()) {
-    if (group.length > 1) group.forEach((doc, i) => sameNames.set(doc.id, `${i + 1} of ${group.length}`));
-  }
+  const sameNames = duplicateFileLabels(docs);
   const unfiled = mine.filter((d) => !(d.projects || []).some((p) => p.id === project.id));
   const needle = filterText.trim().toLowerCase();
   const allFiles = docs || [];

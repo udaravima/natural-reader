@@ -32,6 +32,8 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     // its bytes are in the library.
     const [docBytes, setDocBytes] = useState(null);
     const [fileType, setFileType] = useState('pdf'); // 'pdf' | 'text' | 'markdown'
+    // Narration normalizes whitespace. Keep exact Python text for the editor.
+    const [pythonFile, setPythonFile] = useState(null);
     const [textPages, setTextPages] = useState([]); // sentences[][] for .txt files
     const [markdownPages, setMarkdownPages] = useState([]); // page objects for .md files
     const [currentPage, setCurrentPage] = useState(1);
@@ -299,12 +301,14 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
 
     // Load a plain-text document from a UTF-8 string: paginate, set state,
     // and clear PDF-only state so the viewer renders the text path.
-    const loadTextDocument = (rawText, fileName, { inLibrary = false, bytes = null, session } = {}) => {
+    const loadTextDocument = (rawText, fileName, { inLibrary = false, bytes = null, session, pythonProject } = {}) => {
         const sentences = segmentSentences(rawText);
         const pages = paginateSentences(sentences, SENTENCES_PER_TEXT_PAGE);
         setPdfDoc(null);
         setPdfOutline([]);
         setMarkdownPages([]);
+        setPythonFile(/\.py$/i.test(fileName)
+            ? { source: rawText, entry: { name: fileName }, ...pythonProject } : null);
         setTextPages(pages);
         setNumPages(pages.length);
         setFileType('text');
@@ -324,6 +328,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         const pages = paginateMarkdownBlocks(blocks, SENTENCES_PER_TEXT_PAGE);
         setPdfDoc(null);
         setPdfOutline([]);
+        setPythonFile(null);
         setTextPages([]);
         setMarkdownPages(pages);
         setNumPages(pages.length);
@@ -384,6 +389,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
                     await persistBook(file, { page: 1, sentenceIndex: -1 });
 
                     setFileType('pdf');
+                    setPythonFile(null);
                     setTextPages([]);
                     setMarkdownPages([]);
                     setPdfDoc(doc);
@@ -473,6 +479,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
             const doc = await loadingTask.promise;
 
             setFileType('pdf');
+            setPythonFile(null);
             setTextPages([]);
             setMarkdownPages([]);
             setPdfDoc(doc);
@@ -607,6 +614,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         setCurrentPage(1);
         setTextItems([]);
         setTextItemsPage(null);
+        setPythonFile(null);
         setTextPages([]);
         setMarkdownPages([]);
         setPdfOutline([]);
@@ -629,6 +637,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         retryPosition: position?.retry,
         docInLibrary,
         docBytes,
+        pythonFile,
         fileType,
         currentPage, setCurrentPage,
         numPages,

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Open the Python playground from the welcome screen, Library, project tabs or a Python file row. The Reader also accepts local `.py` files and opens an editable copy with **Run Python**. Execution still requires a separate click in the editor.
+
 ## [2.27.0] — 2026-12-26
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.27.0.md)

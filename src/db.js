@@ -192,7 +192,7 @@ export const detectFileType = (file) => {
     if (!file) return 'pdf';
     const name = (file.name || '').toLowerCase();
     if (file.type === 'text/markdown' || name.endsWith('.md') || name.endsWith('.markdown')) return 'markdown';
-    if (file.type === 'text/plain' || name.endsWith('.txt')) return 'text';
+    if (file.type === 'text/plain' || name.endsWith('.txt') || name.endsWith('.py')) return 'text';
     return 'pdf';
 };
 
