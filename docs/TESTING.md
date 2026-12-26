@@ -951,13 +951,20 @@ outside the automated fixtures.
 
 ## Python playground release checks
 
-Run `npm run test:browser -- --grep Python` with the matching Playwright
+Run `npm run test:browser -- --grep "Python|Learn and Code"` with the matching Playwright
 Chromium installed. Use synthetic files and mocked application endpoints.
 Check a 360 × 720 viewport for keyboard access, horizontal overflow and
 accessibility violations. Run the production build with `npm run build`.
 Verify that `dist/python-notices.txt` accompanies the assets. When upgrading
 Pyodide, compare its version and the lockfile's Python version with the
 notices. Review the bundled third-party components before distribution.
+
+For Learn and Code, open a Markdown lesson and a PDF from project Documents.
+Check that each offers the correct project scripts. Start reading a text
+lesson at 360 px, switch between Lesson and Code and check that playback
+and working edits survive. Select a test that imports the edited module.
+Check that it fails before the fix and succeeds after the edit. Confirm the
+solution request happens only after reveal and comparison leaves edits intact.
 
 For an offline check, open a disposable script and save Python. Disconnect
 the browser without reloading. Run the following code in the open preview.

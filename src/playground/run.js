@@ -6,7 +6,7 @@ import frameHtml from './frame.html?raw'
 // execution to one at a time per tab, including while files are loading.
 let activeRun = null
 
-export function runPython(code, update, filename, loadHelpers) {
+export function runPython(code, update, filename, loadHelpers, testPath) {
   if (activeRun) {
     update({state: 'Another Python script is active. Stop it or wait for it to finish.', busy: false})
     return () => {}
@@ -48,7 +48,7 @@ export function runPython(code, update, filename, loadHelpers) {
     frame.onload = () => {
       frame.onload = null
       if (controller.signal.aborted) return
-      frame.contentWindow.postMessage({bootstrap, code, filename, helpers, assets}, '*', [port2, ...Object.values(assets)])
+      frame.contentWindow.postMessage({bootstrap, code, filename, helpers, assets, testPath}, '*', [port2, ...Object.values(assets)])
     }
     frame.srcdoc = frameHtml
     document.body.append(frame)

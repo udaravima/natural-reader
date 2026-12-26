@@ -1,5 +1,5 @@
 // Loaded as text into a disposable worker on an opaque origin.
-self.onmessage = async ({data: {assets, code, filename, helpers}, ports}) => {
+self.onmessage = async ({data: {assets, code, filename, helpers, testPath}, ports}) => {
   self.onmessage = null;
   const send = ports[0].postMessage.bind(ports[0]);
   // Require evidence of CSP enforcement in this worker before accepting code.
@@ -71,7 +71,14 @@ self.onmessage = async ({data: {assets, code, filename, helpers}, ports}) => {
     python.runPython("sys.path.insert(0, __file__.rsplit('/', 1)[0]); sys.argv = [__file__]");
     // unittest.main() and command-line programs commonly exit with status zero.
     // Check the actual exit code in Python rather than parsing the traceback.
-    python.globals.set('_playground_source', code);
+    if (testPath && !helpers.some(file => !file.fixture && file.path === testPath && /^(?:test\w*|\w+_test)\.py$/.test(file.path))) {
+      throw new Error('Select a test script from this folder.');
+    }
+    python.globals.set('_playground_source', testPath ? python.FS.readFile(root + '/' + testPath, {encoding: 'utf8'}) : code);
+    if (testPath) {
+      python.globals.set('__file__', root + '/' + testPath);
+      python.runPython('sys.argv = [__file__]');
+    }
     python.runPython(`
 try:
     exec(compile(globals().pop('_playground_source'), __file__, 'exec', dont_inherit=True))

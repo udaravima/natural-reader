@@ -1291,6 +1291,18 @@ of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 
 ### Python playground
 
+**Learn and Code.** In Library, open a project and choose **Open** on a
+Markdown, text or PDF lesson in Documents. Choose **Learn and Code** on the
+Reader toolbar. Use **Python script** to pick an exercise from that project.
+Opening an ordinary local lesson gives you a temporary example instead.
+
+On wide screens the lesson and editor scroll independently. When there is
+less room, switch between **Lesson** and **Code**. The reading controls
+still work and changing panes keeps your edits. Switching to another
+document, leaving Reader or closing the workspace discards temporary work.
+Use **Download copy** first.
+
+
 - **Start without a file.** Choose **Python playground** on the Reader welcome
   screen or **Library → Playground**. Edit the example in the temporary script.
 - **Open a project script.** Choose **Playground** beside a Python file in
@@ -1389,6 +1401,27 @@ with open("numbers.csv", newline="") as rows:
 
 If CSV files were skipped on a previous upload, add them to the project
 after updating both the app and server.
+
+**Test your working copy.** Open the module you are editing, for example
+`starter/calc.py`. Under **Include project files and tests** in Learn and Code
+or **Include project files** in the project Playground, select a trusted
+test script from the same folder, such as `test_calc.py`. Select any other
+modules and data it needs. Choose **Run tests** for that script. It runs as
+a Python program and can import your edited `calc.py`. The selected test
+and other helpers come from the project. Changes in their tabs are ignored.
+
+Tests must have names starting with `test` or ending in `_test` before the
+`.py` extension. Use ordinary Python module names for the exercise.
+The runner executes one script at a time. It does not discover tests or
+install packages. **Finished** means the script exited normally. Check
+**Output** to confirm that the expected tests actually ran.
+
+Choose **Give me a hint** for a local debugging suggestion. This uses the
+error type when available and sends nothing to chat. If there is exactly
+one matching `solution/calc.py` beside the `starter` folder, choose
+**Reveal solution for comparison** to fetch and display it alongside your
+working copy. The comparison is read-only and limited to 100,000 bytes.
+**Hide solution** closes it. The comparison never runs or applies the answer.
 
 If you have Chat access and Python reports an error, choose **Review error
 for chat**. The suggested question includes the exception type and, when

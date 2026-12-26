@@ -979,3 +979,94 @@ print(tool.value, next(csv.reader(open("numbers.csv")))[1],
     await expect(page.getByText(/A selected file changed or is unavailable/)).toBeVisible();
     expect(reads).toEqual([1,2,3,4,5]);
 });
+
+test('Learn and Code runs a selected Python test against edits and reveals the solution only on request', async ({page}) => {
+    await page.setViewportSize({width: 1600, height: 950});
+    await start(page);
+    const docs = ['lesson.md', 'starter/calc.py', 'starter/test_calc.py', 'solution/calc.py'].map((name,i) => ({
+        name, id: String(i), doc_id: String(i).repeat(64), state: 'indexed', version: 1,
+    }));
+    const reads = [];
+    const sources = ['# Add two numbers\n\nImplement addition.', 'def add(a,b): return 0',
+        'from calc import add\nassert add(1,2) == 3\nprint("addition passed")', 'def add(a,b): return sum([a,b])'];
+    await page.route('**/v1/projects/hill', r => r.fulfill({json:{id:'hill', name:'Hill', my_role:'reader', can:{}}}));
+    await page.route('**/v1/projects/hill/documents', r => r.fulfill({json:docs}));
+    await page.route('**/v1/docs/*/file', r => {
+        const i = docs.findIndex(d => r.request().url().includes(d.doc_id));
+        reads.push(i);
+        return r.fulfill({body:sources[i], contentType:'text/plain'});
+    });
+    await page.getByRole('button', {name:'Library', exact:true}).click();
+    await page.getByRole('button', {name:'Open project Hill'}).click();
+    await page.getByRole('button', {name:'Open lesson.md'}).click();
+    await page.getByRole('button', {name:'Learn and Code'}).click();
+    const pane = page.getByRole('complementary', {name:'Coding workspace'});
+    const lesson = page.getByRole('region', {name:'Document pages'});
+    await expect(lesson).toBeVisible();
+    await expect(pane).toBeVisible();
+    expect((await pane.boundingBox()).x).toBeGreaterThan((await lesson.boundingBox()).x);
+    await pane.getByLabel('Python script').selectOption({label:'starter/calc.py'});
+    const editor = pane.locator('.cm-content:visible');
+    await expect(editor).toContainText('return 0');
+    await expect(page.getByText('Read Selection', {exact:true})).toBeHidden();
+    await pane.getByText(/Include project files and tests/).click();
+    await pane.getByRole('checkbox', {name:'test_calc.py'}).check();
+    expect(reads).not.toContain(2);
+    const run = pane.getByRole('button', {name:/Run tests/});
+    await run.click();
+    await expect(pane.getByLabel('Python output')).toContainText('AssertionError', {timeout:15000});
+    await pane.getByText('Give me a hint').filter({visible:true}).click();
+    await expect(pane.getByText(/first failing assertion/)).toBeVisible();
+    await editor.press('Control+a');
+    await page.keyboard.insertText('def add(a,b): return a+b');
+    await run.click();
+    await expect(pane.getByLabel('Python output')).toHaveText('addition passed', {timeout:15000});
+    expect(reads).not.toContain(3);
+    await pane.getByText('Reveal solution for comparison').click();
+    await expect(pane.getByText('def add(a,b): return sum([a,b])')).toBeVisible();
+    await pane.getByText('Hide solution').click();
+    await expect(editor).toContainText('return a+b');
+    expect(reads.filter(i => i === 3)).toHaveLength(1);
+});
+
+test('Learn and Code preserves audio and edits across narrow screen switches', async ({page}) => {
+    await page.setViewportSize({width:360, height:740});
+    await trackPlayback(page);
+    await start(page);
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'lesson.txt', mimeType:'text/plain', buffer:Buffer.from('Listen to this lesson while experimenting with Python.'),
+    });
+    await page.getByRole('navigation', {name:'Reading controls'}).getByRole('button', {name:'Read aloud'}).click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.1);
+    await page.evaluate(() => { window.lessonClip = window.clip; });
+    await page.getByRole('button', {name:'Learn and Code'}).click();
+    const editor = page.locator('.cm-content');
+    await editor.press('Control+a');
+    await page.keyboard.insertText('print(42)');
+    await page.getByRole('button', {name:'Lesson', exact:true}).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByRole('region', {name:'Document pages'})).toBeVisible();
+    await page.getByRole('button', {name:'Code', exact:true}).click();
+    await expect(editor).toContainText('print(42)');
+    expect(await page.evaluate(() => window.clip === window.lessonClip && !window.clip.paused)).toBe(true);
+    expect(await page.locator('aside[aria-label="Coding workspace"]').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('Learn and Code offers the selected project scripts beside a PDF lesson', async ({page}) => {
+    await page.setViewportSize({width:1600, height:900});
+    await page.setContent('<p>Lesson one</p>');
+    const pdf = await page.pdf();
+    const id = createHash('sha256').update(pdf).digest('hex');
+    await start(page, true, 1, false, pdf);
+    await page.route('**/v1/projects/hill', r => r.fulfill({json:{id:'hill', name:'Hill', my_role:'reader', can:{}}}));
+    await page.route('**/v1/projects/hill/documents', r => r.fulfill({json:[
+        {id:'a', name:'lesson.pdf', doc_id:id, state:'indexed', version:1},
+        {id:'b', name:'exercise.py', doc_id:'b'.repeat(64), state:'indexed', version:1},
+    ]}));
+    await page.getByRole('button', {name:'Library', exact:true}).click();
+    await page.getByRole('button', {name:'Open project Hill'}).click();
+    await page.getByRole('button', {name:'Open lesson.pdf'}).click();
+    await page.getByRole('button', {name:'Learn and Code'}).click();
+    await expect(page.getByLabel('Python script')).toContainText('exercise.py');
+    await expect(page.locator('[data-reading-pane] canvas')).toBeVisible();
+});

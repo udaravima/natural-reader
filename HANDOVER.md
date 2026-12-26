@@ -6,6 +6,17 @@
 
 ---
 
+## 2026-12-26 · P6.5–P6.6 Learn and Code and lab feedback
+
+Open a project lesson from Documents, then choose Learn and Code.
+Markdown, text and PDF lessons offer project scripts. Local lessons use a
+temporary example. Selected test scripts use the current module edits and
+the selected project versions of other files. Hints are local. Solution
+comparison is opt-in. See the [workflow](docs/USER_GUIDE.md#python-playground).
+A packaged Chromium check with simulated project endpoints passed ten
+checkpoints in three lab solutions using the test runner. Physical phone
+testing remains open. P6.7 is opt-in progress and recovery.
+
 ## 2026-12-26 · P6.4 project data files
 
 Python runs accept selected project data and adjacent lab fixtures. CSV

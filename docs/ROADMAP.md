@@ -122,9 +122,11 @@ temporary copies and the browser sandbox. Never send code to chat automatically.
   files within the shared eight-file, 512 KiB limit. Recheck project access
   and versions. Share adjacent fixtures between starter and solution scripts
   while keeping their modules separate.
-- [ ] **P6.5 Learn and Code.** Read or listen alongside a related exercise.
-- [ ] **P6.6 Lab feedback.** Run tests, request hints and reveal a solution
-  comparison only when requested.
+- [x] **P6.5 Learn and Code.** Read or listen alongside a related exercise.
+  Narrow screens switch panes while retaining the working copy.
+- [x] **P6.6 Lab feedback.** Run a selected same-folder test script against
+  the working copy, request local debugging hints and reveal a matching
+  solution comparison only on request.
 - [ ] **P6.7 Progress and recovery.** Offer opt-in draft recovery, resume and
   clear controls scoped to the learner and project.
 - [ ] **P6.8 Visual debugging.** Explore execution steps and data diagrams.

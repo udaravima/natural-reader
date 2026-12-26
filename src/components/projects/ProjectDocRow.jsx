@@ -98,7 +98,7 @@ export default function ProjectDocRow({ theme, api, project, doc, documents, sam
           {attachment && <button className="underline text-xs min-h-10" disabled={busy}
             onClick={() => run(() => api.downloadFile(doc.doc_id, doc.name), 'Downloaded file.')}>Download</button>}
           {!attachment && onOpenDoc && (
-            <button onClick={() => onOpenDoc({ doc_id: doc.doc_id, file_name: doc.name, ...((doc.name.includes('/') || /\.py$/i.test(doc.name)) && { projectId: project.id }) })} aria-label={`Open ${label}`}
+            <button onClick={() => onOpenDoc({ doc_id: doc.doc_id, file_name: doc.name, projectId: project.id })} aria-label={`Open ${label}`}
               className="flex items-center gap-1 px-2 py-0.5 text-xs rounded bg-blue-500 text-white hover:bg-blue-600">
               <BookOpen size={10} /> Open
             </button>
