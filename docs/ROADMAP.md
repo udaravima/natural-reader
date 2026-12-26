@@ -2,7 +2,7 @@
 
 [Track progress in issue #13](https://github.com/udaravima/natural-reader/issues/13) · [Release notes](Release_notes/) · [Testing](TESTING.md)
 
-Start from [v2.26.0](Release_notes/RELEASE_NOTES_v2.26.0.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
+Start from [v2.27.0](Release_notes/RELEASE_NOTES_v2.27.0.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
 
 ## Resume after a break
 
@@ -79,3 +79,30 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 - [x] **P4.3 Recover from interrupted sync.** Test a dropped connection,
   reopen and a newer save from another device. Make the recovery action
   clear and preserve the newer position.
+
+## P5 · Local Python playground
+
+- [x] **P5.1 Browser isolation prototype.** Use an opaque sandbox and a disposable
+  worker. Require a browser-enforced network policy check before execution.
+- [x] **P5.2 Single-file execution.** Load the bundled interpreter on demand
+  and start each run with a fresh filesystem.
+- [x] **P5.3 Editing and controls.** Run an editable copy from project preview,
+  display plain text, stop long runs and reset without saving.
+- [x] **P5.4 Explain errors.** Review an editable question, preserve existing drafts
+  and verify that only an explicit Send submits the message without project files.
+- [x] **P5.5 Multiple files.** Select Python helpers explicitly and recheck
+  access and versions on each multi-file run. Verify nested imports, omitted
+  files, changed versions and denied downloads.
+- [x] **P5.6 Offline use.** Save and verify five runtime assets (13.5 MB)
+  for single-file execution in an open tab. Test missing, damaged and removed
+  caches, unavailable storage and a production build with networking off.
+  Keep project files out of this cache and recheck helper access online.
+- [ ] **P5.7 Release review.** Desktop browser checks, a narrow-screen
+  accessibility scan and primary runtime license notices are in place.
+  Finish the [physical phone and distribution checks](TESTING.md#python-playground-release-checks).
+- [x] **P5.8 Server execution decision.** Defer a separate service. Browser
+  Python handles small module-based exercises. The next gap is selecting
+  local data files for exercises, which a server would still need to solve.
+  A separate service adds per-run compute, queue management, patching
+  and isolation costs. Revisit if measured demand for native packages or
+  device memory limits justifies those costs.

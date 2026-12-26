@@ -12,8 +12,9 @@ const enc = encodeURIComponent;
 
 export function projectsApi(host, port) {
   const notice = { serverNotFound: true, notFound: PROJECT_NOT_FOUND };
-  const call = async (path, { method = 'GET', body } = {}) => {
+  const call = async (path, { method = 'GET', body, signal } = {}) => {
     const opts = { method };
+    if (signal) opts.signal = signal;
     if (body !== undefined) {
       opts.headers = { 'Content-Type': 'application/json' };
       opts.body = JSON.stringify(body);
@@ -22,8 +23,8 @@ export function projectsApi(host, port) {
     if (!res.ok) throw new Error(await describeRefusal(res, notice));
     return res.status === 204 ? null : res.json();
   };
-  const readFile = async id => {
-    const response = await apiFetch(host, port, `/v1/docs/${enc(id)}/file`);
+  const readFile = async (id, signal) => {
+    const response = await apiFetch(host, port, `/v1/docs/${enc(id)}/file`, { signal });
     if (!response.ok) throw new Error(await describeRefusal(response));
     return response.blob();
   };
@@ -106,7 +107,7 @@ export function projectsApi(host, port) {
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     },
     findText: (id, query) => call(`${documents(id)}/find-text`, { method: 'POST', body: { query } }),
-    documents: (id) => call(documents(id)),
+    documents: (id, signal) => call(documents(id), { signal }),
     history: (id) => call(history(id)),
     savePolicy: (id, body) => call(`${history(id)}/policy`, { method: 'PUT', body }),
     snapshot: (id, name) => call(`${history(id)}/snapshots`, { method: 'POST', body: { name } }),
