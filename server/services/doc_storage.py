@@ -102,7 +102,7 @@ def type_from_name(name: str) -> str:
 
 SOURCE_EXTENSIONS = (".py", ".c", ".h", ".cpp", ".hpp", ".sh", ".json", ".yaml", ".yml", ".template",
                      ".js", ".jsx", ".ts", ".tsx", ".css", ".sql", ".rs", ".go", ".java", ".toml")
-ATTACHMENTS = (".bin", ".raw", ".jpg", ".jpeg", ".png", ".webp")
+ATTACHMENTS = (".csv", ".bin", ".raw", ".jpg", ".jpeg", ".png", ".webp")
 
 
 def project_type(name: str) -> str:

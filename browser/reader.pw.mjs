@@ -887,7 +887,14 @@ test('project Python shortcuts and Reader keep helper selection explicit', async
     await expect(page.getByLabel('Python script')).toHaveValue('');
     expect([...new Set(reads)]).toEqual([0]);
     await page.getByLabel('Python script').selectOption({label: 'solution/main.py'});
-    await expect(editor).toHaveValue('print("solution")');
+    const active = page.locator('.cm-content:visible');
+    await expect(active).toContainText('print("solution")');
+    await active.press('Control+End');
+    await page.keyboard.type(' # draft');
+    await page.getByLabel('Python script').selectOption('');
+    await expect(active).toContainText('Hello, Python');
+    await page.getByLabel('Python script').selectOption({label: 'solution/main.py'});
+    await expect(active).toContainText('# draft');
     await page.getByRole('tab', {name: 'Documents'}).click();
     await page.getByRole('button', {name: 'Open main.py'}).click();
     await page.getByRole('button', {name: 'Run Python for main.py'}).click();
@@ -896,4 +903,302 @@ test('project Python shortcuts and Reader keep helper selection explicit', async
     await page.getByRole('checkbox', {name: 'helper.py'}).check();
     await page.getByRole('dialog').getByRole('button', {name: 'Run Python', exact: true}).click();
     await expect(page.getByLabel('Python output')).toHaveText('42', {timeout:15000});
+});
+
+test('Python workspace formats on demand, undoes and locates an error on a phone', async ({page}) => {
+    await start(page);
+    await page.setViewportSize({width: 360, height: 740});
+    await page.goto('/?playground');
+    const editor = page.locator('.cm-content');
+    await expect(editor).toContainText('Hello, Python');
+    expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await editor.press('Control+a');
+    await page.keyboard.insertText('n=0\nprint(1/n)');
+    await page.getByRole('button', {name: 'Format code'}).click();
+    await expect(editor).toContainText('n = 0', {timeout: 15000});
+    await editor.press('Control+z');
+    await expect(editor).toContainText('n=0');
+    await expect(page.locator('iframe[title="Isolated Python worker"]')).toHaveCount(0);
+    await page.getByRole('button', {name: 'Run Python'}).click();
+    await page.getByText('Go to line 2').click({timeout: 15000});
+    await expect(page.getByText('Ln 2, Col 1')).toBeVisible();
+    const download = page.waitForEvent('download');
+    await page.getByText('Download copy').click();
+    const copy = await download;
+    expect(copy.suggestedFilename()).toBe('playground.py');
+    expect(readFileSync(await copy.path(), 'utf8')).toBe('n=0\nprint(1/n)');
+    await editor.press('Control+a');
+    await page.keyboard.insertText('if (');
+    await page.getByText('Format code').click();
+    await expect(page.getByText('Could not format. Check Python syntax.')).toBeVisible();
+    await expect(editor).toContainText('if (');
+});
+
+test('Python project mounts only chosen lab fixtures and preserves binary bytes', async ({page}) => {
+    await start(page);
+    const names = ['starter/check.py', 'starter/tool.py', 'starter/numbers.csv', 'fixtures/map.json',
+        'fixtures/sample.bin', 'fixtures/image.raw', 'solution/answer.py', 'fixtures/skip.json'];
+    const docs = names.map((name, i) => ({
+        id: String(i), name: 'lab/' + name, doc_id: String(i).repeat(64), version: 1,
+        state: /\.(csv|bin|raw)$/.test(name) ? 'attachment' : 'indexed',
+    }));
+    const sources = [`from pathlib import Path
+import csv, json, tool
+folder = Path(__file__).parent.parent / "fixtures"
+assert not (folder / "skip.json").exists()
+assert not (folder.parent / "solution").exists()
+print(tool.value, next(csv.reader(open("numbers.csv")))[1],
+      json.loads((folder / "map.json").read_text())["x"],
+      (folder / "sample.bin").read_bytes().hex(), (folder / "image.raw").read_bytes()[:2].hex())`,
+    'value = 7', 'a,8', '{"x":9}', Buffer.from([0, 255]), Buffer.from([128, 10, ...Array(62).fill(0), 65])];
+    const reads = [];
+    await page.route('**/v1/projects/hill', r => r.fulfill({json: {id:'hill', name:'Hill', my_role:'reader', can:{}}}));
+    await page.route('**/v1/projects/hill/documents', r => r.fulfill({json:docs}));
+    await page.route('**/v1/docs/*/file', r => {
+        const i = docs.findIndex(d => r.request().url().includes(d.doc_id));
+        reads.push(i);
+        return r.fulfill({body: sources[i] ?? ''});
+    });
+    await page.getByRole('button', {name:'Library', exact:true}).click();
+    await page.getByRole('button', {name:'Open project Hill'}).click();
+    await page.getByRole('tab', {name:'Playground'}).click();
+    await page.getByLabel('Python script').selectOption({label:'lab/starter/check.py'});
+    await expect(page.locator('.cm-content:visible')).toContainText('import csv');
+    for (const name of ['tool.py', 'numbers.csv', '../fixtures/map.json', '../fixtures/sample.bin', '../fixtures/image.raw']) {
+        await page.getByRole('checkbox', {name}).check();
+    }
+    await expect(page.getByRole('checkbox', {name:/answer.py/})).toHaveCount(0);
+    expect([...new Set(reads)]).toEqual([0]);
+    reads.length = 0;
+    const run = page.getByRole('button', {name:'Run Python', exact:true});
+    await run.click();
+    await expect(page.getByLabel('Python output')).toHaveText('7 8 9 00ff 800a', {timeout:15000});
+    expect(reads).toEqual([1,2,3,4,5]);
+    await expect(page.getByText('Inspect binary data')).toHaveCount(0);
+    reads.length = 0;
+    await page.getByRole('button', {name:'Run with trace'}).click();
+    await page.getByText('Inspect binary data').click({timeout:15000});
+    await page.getByRole('button', {name:'Byte 1 hex FF'}).click();
+    await expect(page.getByText('Byte 1 · 0xFF · 255 · 11111111')).toBeVisible();
+    await page.getByRole('combobox', {name:'Selected file', exact:true}).selectOption({label:'../fixtures/image.raw'});
+    await expect(page.getByText('Byte 0 · 0x80 · 128 · 10000000')).toBeVisible();
+    await page.getByLabel('Byte offset').fill('64');
+    await page.getByRole('button', {name:'Jump to byte'}).click();
+    await expect(page.getByText('Byte 64 · 0x41 · 65 · 01000001')).toBeVisible();
+    await page.getByRole('button', {name:'Previous bytes'}).click();
+    await expect(page.getByRole('button', {name:'Byte 0 hex 80'})).toHaveAttribute('aria-pressed', 'true');
+    expect(reads).toEqual([1,2,3,4,5]);
+    docs[5].version++;
+    await run.click();
+    await expect(page.getByText(/A selected file changed or is unavailable/)).toBeVisible();
+    expect(reads).toEqual([1,2,3,4,5]);
+});
+
+test('Learn and Code runs a selected Python test against edits and reveals the solution only on request', async ({page}) => {
+    await page.setViewportSize({width: 1600, height: 950});
+    await start(page);
+    const docs = ['lesson.md', 'starter/calc.py', 'starter/test_calc.py', 'solution/calc.py'].map((name,i) => ({
+        name, id: String(i), doc_id: String(i).repeat(64), state: 'indexed', version: 1,
+    }));
+    const reads = [];
+    const sources = ['# Add two numbers\n\nImplement addition.', 'def add(a,b): return 0',
+        'from calc import add\nassert add(1,2) == 3\nprint("addition passed")', 'def add(a,b): return sum([a,b])'];
+    await page.route('**/v1/projects/hill', r => r.fulfill({json:{id:'hill', name:'Hill', my_role:'reader', can:{}}}));
+    await page.route('**/v1/projects/hill/documents', r => r.fulfill({json:docs}));
+    await page.route('**/v1/docs/*/file', r => {
+        const i = docs.findIndex(d => r.request().url().includes(d.doc_id));
+        reads.push(i);
+        return r.fulfill({body:sources[i], contentType:'text/plain'});
+    });
+    await page.getByRole('button', {name:'Library', exact:true}).click();
+    await page.getByRole('button', {name:'Open project Hill'}).click();
+    await page.getByRole('button', {name:'Open lesson.md'}).click();
+    await page.getByRole('button', {name:'Learn and Code'}).click();
+    const pane = page.getByRole('complementary', {name:'Coding workspace'});
+    const lesson = page.getByRole('region', {name:'Document pages'});
+    await expect(lesson).toBeVisible();
+    await expect(pane).toBeVisible();
+    expect((await pane.boundingBox()).x).toBeGreaterThan((await lesson.boundingBox()).x);
+    await pane.getByLabel('Python script').selectOption({label:'starter/calc.py'});
+    const editor = pane.locator('.cm-content:visible');
+    await expect(editor).toContainText('return 0');
+    await expect(page.getByText('Read Selection', {exact:true})).toBeHidden();
+    await pane.getByText(/Include project files and tests/).click();
+    await pane.getByRole('checkbox', {name:'test_calc.py'}).check();
+    expect(reads).not.toContain(2);
+    const run = pane.getByRole('button', {name:/Run tests/});
+    await run.click();
+    await expect(pane.getByLabel('Python output')).toContainText('AssertionError', {timeout:15000});
+    await pane.getByText('Give me a hint').filter({visible:true}).click();
+    await expect(pane.getByText(/first failing assertion/)).toBeVisible();
+    await editor.press('Control+a');
+    await page.keyboard.insertText('def add(a,b): return a+b');
+    await run.click();
+    await expect(pane.getByLabel('Python output')).toHaveText('addition passed', {timeout:15000});
+    expect(reads).not.toContain(3);
+    await pane.getByText('Reveal solution for comparison').click();
+    await expect(pane.getByText('def add(a,b): return sum([a,b])')).toBeVisible();
+    await pane.getByText('Hide solution').click();
+    await expect(editor).toContainText('return a+b');
+    expect(reads.filter(i => i === 3)).toHaveLength(1);
+});
+
+test('Learn and Code preserves audio and edits across narrow screen switches', async ({page}) => {
+    await page.setViewportSize({width:360, height:740});
+    await trackPlayback(page);
+    await start(page);
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'lesson.txt', mimeType:'text/plain', buffer:Buffer.from('Listen to this lesson while experimenting with Python.'),
+    });
+    await page.getByRole('navigation', {name:'Reading controls'}).getByRole('button', {name:'Read aloud'}).click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.1);
+    await page.evaluate(() => { window.lessonClip = window.clip; });
+    await page.getByRole('button', {name:'Learn and Code'}).click();
+    const editor = page.locator('.cm-content');
+    await editor.press('Control+a');
+    await page.keyboard.insertText('print(42)');
+    await page.getByRole('button', {name:'Lesson', exact:true}).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByRole('region', {name:'Document pages'})).toBeVisible();
+    await page.getByRole('button', {name:'Code', exact:true}).click();
+    await expect(editor).toContainText('print(42)');
+    expect(await page.evaluate(() => window.clip === window.lessonClip && !window.clip.paused)).toBe(true);
+    expect(await page.locator('aside[aria-label="Coding workspace"]').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('Learn and Code offers the selected project scripts beside a PDF lesson', async ({page}) => {
+    await page.setViewportSize({width:1600, height:900});
+    await page.setContent('<p>Lesson one</p>');
+    const pdf = await page.pdf();
+    const id = createHash('sha256').update(pdf).digest('hex');
+    await start(page, true, 1, false, pdf);
+    await page.route('**/v1/projects/hill', r => r.fulfill({json:{id:'hill', name:'Hill', my_role:'reader', can:{}}}));
+    await page.route('**/v1/projects/hill/documents', r => r.fulfill({json:[
+        {id:'a', name:'lesson.pdf', doc_id:id, state:'indexed', version:1},
+        {id:'b', name:'exercise.py', doc_id:'b'.repeat(64), state:'indexed', version:1},
+    ]}));
+    await page.getByRole('button', {name:'Library', exact:true}).click();
+    await page.getByRole('button', {name:'Open project Hill'}).click();
+    await page.getByRole('button', {name:'Open lesson.pdf'}).click();
+    await page.getByRole('button', {name:'Learn and Code'}).click();
+    await expect(page.getByLabel('Python script')).toContainText('exercise.py');
+    await expect(page.locator('[data-reading-pane] canvas')).toBeVisible();
+});
+
+test('Python drafts are opt-in, scoped to the learner and resumable in Learn and Code', async ({page}) => {
+    test.setTimeout(60000);
+    await page.setViewportSize({width:1500, height:920});
+    await start(page);
+    const script = {id:'one', name:'add.py', doc_id:'1'.repeat(64), version:1, state:'indexed'};
+    const lesson = {id:'two', name:'lesson.md', doc_id:'2'.repeat(64), version:1, state:'indexed'};
+    await page.route('**/v1/projects/hill', r => r.fulfill({json:{id:'hill', name:'Hill', my_role:'reader', can:{}}}));
+    await page.route('**/v1/projects/hill/documents', r => r.fulfill({json:[script,lesson]}));
+    await page.route('**/v1/docs/*/file', r => r.fulfill({body:r.request().url().includes(script.doc_id)
+        ? 'print("original")' : '# Lesson'}));
+    const openProject = async (reader = false) => {
+        await page.getByRole('button', {name:'Library', exact:true}).click();
+        await page.getByRole('button', {name:'Open project Hill'}).click();
+        if (reader) {
+            await page.getByRole('button', {name:'Open lesson.md'}).click();
+            await page.getByRole('button', {name:'Learn and Code'}).click();
+        } else await page.getByRole('tab', {name:'Playground'}).click();
+        await page.getByLabel('Python script').selectOption({label:'add.py'});
+        await expect(editor).toContainText('original');
+    };
+    const editor = page.locator('.cm-content:visible');
+    const button = name => page.getByRole('button', {name, exact:true});
+    const replace = async text => {
+        await editor.press('Control+a');
+        await page.keyboard.insertText(text);
+    };
+    const saved = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('nr-python-v1:')));
+    await openProject();
+    await replace('print(40)');
+    expect(await saved()).toHaveLength(0);
+    await button('Save and autosave draft').click();
+    await replace('print(41)');
+    await button('Mark complete').click();
+    await expect(page.getByText(/My progress · 1 saved · 1 complete/)).toBeVisible();
+    await button('Pause autosave').click();
+    await replace('print("unsaved")');
+    await page.reload();
+    await openProject(true);
+    await button('Resume draft').click();
+    await expect(editor).toContainText('print(41)');
+    await expect(page.locator('iframe[title="Isolated Python worker"]')).toHaveCount(0);
+    await replace('print(42)');
+    await expect(page.getByText(/My progress · 1 saved · 0 complete/)).toBeVisible();
+    await page.route('**/v1/auth/me', r => r.fulfill({json:{id:'second',role:'member',capabilities:['reader','chat']}}));
+    await page.reload();
+    await openProject();
+    await expect(button('Resume draft')).toHaveCount(0);
+    await expect(button('Save and autosave draft')).toBeVisible();
+    await page.unroute('**/v1/auth/me');
+    await page.reload();
+    await openProject();
+    await button('Resume draft').click();
+    await expect(editor).toContainText('print(42)');
+    page.once('dialog', d => d.accept());
+    await button('Clear draft').click();
+    await expect(editor).toContainText('print(42)');
+    await replace('print(43)');
+    expect(await saved()).toHaveLength(0);
+    await button('Save and autosave draft').click();
+    script.version++;
+    await page.reload();
+    await openProject();
+    await expect(page.getByText('Draft from another version')).toBeVisible();
+    await expect(button('Resume draft')).toHaveCount(0);
+    const download = page.waitForEvent('download');
+    await button('Download previous draft').click();
+    const old = await download;
+    expect(old.suggestedFilename()).toBe('previous-draft.txt');
+    expect(readFileSync(await old.path(), 'utf8')).toBe('print(43)');
+    await page.getByText(/My progress/).click();
+    page.once('dialog', d => d.accept());
+    await button('Clear project drafts and progress').click();
+    expect(await saved()).toHaveLength(0);
+});
+
+test('Python execution replay steps through a loop, records errors and bounds large runs', async ({page}) => {
+    test.setTimeout(60000);
+    await start(page);
+    await page.setViewportSize({width:360, height:760});
+    await page.goto('/?playground');
+    const editor = page.locator('.cm-content');
+    const trace = page.getByRole('button', {name:'Run with trace'});
+    const panel = page.getByRole('region', {name:'Execution replay'});
+    const edit = async code => {
+        await editor.press('Control+a');
+        await page.keyboard.insertText(code);
+    };
+    await edit('total = 0\nfor i in range(3):\n    total += i\nprint(total)');
+    await trace.click();
+    await expect(page.getByLabel('Python output')).toHaveText('3', {timeout:15000});
+    await expect(panel.getByText(/Before line 1/)).toBeVisible();
+    await panel.getByText('Next step').click();
+    await expect(panel.getByText(/visit 1 of 4/)).toBeVisible();
+    await panel.getByText('Next visit').click();
+    await panel.getByText('Next visit').click();
+    await expect(panel.getByText(/visit 3 of 4/)).toBeVisible();
+    await expect(panel.getByText('0 → 1')).toBeVisible();
+    await panel.getByText('Previous step').click();
+    await expect(panel.getByText(/Before line 3/)).toBeVisible();
+    await expect(page.locator('.cm-recorded-line')).toHaveText(/total \+= i/);
+    expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await edit('x = 0\nprint(1/x)');
+    await expect(panel).toHaveCount(0);
+    await trace.click();
+    await expect(page.getByLabel('Python output')).toContainText('ZeroDivisionError', {timeout:15000});
+    await panel.getByLabel('Recorded step').press('End');
+    await panel.getByText('Previous step').click();
+    await expect(panel.getByText('Exception at line 2', {exact:false})).toBeVisible();
+    await edit('for i in range(500):\n    x = i\nprint(x)');
+    await trace.click();
+    await expect(page.getByLabel('Python output')).toHaveText('499', {timeout:15000});
+    await expect(panel.getByText(/Recording limit reached/)).toBeVisible();
+    await expect(panel.getByText(/Step 1 of 200/)).toBeVisible();
+    await panel.getByText('Clear trace').click();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByLabel('Python output')).toHaveText('499');
 });

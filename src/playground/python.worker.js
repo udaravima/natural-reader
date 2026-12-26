@@ -1,5 +1,5 @@
 // Loaded as text into a disposable worker on an opaque origin.
-self.onmessage = async ({data: {assets, code, filename, helpers}, ports}) => {
+self.onmessage = async ({data: {assets, code, filename, helpers, testPath, recorder}, ports}) => {
   self.onmessage = null;
   const send = ports[0].postMessage.bind(ports[0]);
   // Require evidence of CSP enforcement in this worker before accepting code.
@@ -56,22 +56,41 @@ self.onmessage = async ({data: {assets, code, filename, helpers}, ports}) => {
     return;
   }
   send({state: 'Running'});
+  let stopRecording;
+  function recorded() {
+    if (!recorder) return undefined;
+    try {
+      return stopRecording?.() ?? '';
+    } catch {
+      return '';
+    } finally {
+      stopRecording?.destroy();
+    }
+  }
+  const root = helpers.some(file => file.fixture) ? '/workspace/script' : '/workspace';
+  const script = root + '/' + filename;
   try {
-    const root = '/workspace';
-    const script = root + '/' + filename;
-    python.FS.mkdir(root);
+    python.FS.mkdirTree(root);
     python.FS.chdir(root);
     python.FS.writeFile(script, code);
-    for (const {path, bytes} of helpers) {
-      const target = root + '/' + path;
+    for (const {path, bytes, fixture} of helpers) {
+      const target = (fixture ? '/workspace' : root) + '/' + path;
       python.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')));
       python.FS.writeFile(target, bytes);
     }
     python.globals.set('__file__', script);
-    python.runPython("sys.path.insert(0, '/workspace'); sys.argv = [__file__]");
+    python.runPython("sys.path.insert(0, __file__.rsplit('/', 1)[0]); sys.argv = [__file__]");
     // unittest.main() and command-line programs commonly exit with status zero.
     // Check the actual exit code in Python rather than parsing the traceback.
-    python.globals.set('_playground_source', code);
+    if (testPath && !helpers.some(file => !file.fixture && file.path === testPath && /^(?:test\w*|\w+_test)\.py$/.test(file.path))) {
+      throw new Error('Select a test script from this folder.');
+    }
+    python.globals.set('_playground_source', testPath ? python.FS.readFile(root + '/' + testPath, {encoding: 'utf8'}) : code);
+    if (testPath) {
+      python.globals.set('__file__', root + '/' + testPath);
+      python.runPython('sys.argv = [__file__]');
+    }
+    if (recorder) stopRecording = python.runPython(recorder);
     python.runPython(`
 try:
     exec(compile(globals().pop('_playground_source'), __file__, 'exec', dont_inherit=True))
@@ -83,13 +102,13 @@ finally:
         if stream is not None and not stream.closed:
             stream.flush()
 `);
-    send({state: 'Finished', output});
+    send({state: 'Finished', output, trace: recorded()});
   } catch (error) {
     write(String(error));
     // Keep the message, source lines and stdout out of the proposed chat draft.
     const type = /^[A-Za-z_][A-Za-z0-9_]{0,79}$/.test(error?.type || '') ? error.type : 'a Python error';
     const frame = [...String(error).matchAll(/File "(\/workspace\/[^"]+)", line (\d{1,6})/g)].at(-1);
-    const line = frame?.[1] === '/workspace/' + filename ? frame[2] : null;
-    send({state: 'Python error', output, summary: line ? `${type} on line ${line}` : type});
+    const line = frame?.[1] === script ? frame[2] : null;
+    send({state: 'Python error', output, trace: recorded(), summary: line ? `${type} on line ${line}` : type});
   }
 };

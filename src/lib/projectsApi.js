@@ -23,10 +23,23 @@ export function projectsApi(host, port) {
     if (!res.ok) throw new Error(await describeRefusal(res, notice));
     return res.status === 204 ? null : res.json();
   };
-  const readFile = async (id, signal) => {
+  const readFile = async (id, signal, maxBytes) => {
     const response = await apiFetch(host, port, `/v1/docs/${enc(id)}/file`, { signal });
     if (!response.ok) throw new Error(await describeRefusal(response));
-    return response.blob();
+    if (maxBytes === undefined || !response.body) return response.blob();
+    const reader = response.body.getReader();
+    const chunks = [];
+    let remaining = maxBytes;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return new Blob(chunks);
+      remaining -= value.byteLength;
+      if (remaining < 0) {
+        await reader.cancel();
+        throw new RangeError('File exceeds selection budget');
+      }
+      chunks.push(value);
+    }
   };
   const project = (id) => `/v1/projects/${enc(id)}`;
   const history = (id) => `${project(id)}/history`;

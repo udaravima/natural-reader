@@ -1185,7 +1185,7 @@ following filename rules apply.
 
 Project uploads accept PDFs, Markdown, plain text and supported UTF-8
 source and configuration files, including Python, C/C++, JavaScript,
-shell scripts, JSON, YAML and Makefiles. Opening a source preview never runs code. PNG, JPEG, WebP, `.raw` and `.bin` files are downloadable
+shell scripts, JSON, YAML and Makefiles. Opening a source preview never runs code. PNG, JPEG, WebP, `.csv`, `.raw` and `.bin` files are downloadable
 attachments excluded from indexing and chat. Raster images also have a
 preview. The default non-PDF limit is 10 MB per file. Unsupported files
 are counted separately. Hidden files, hidden directories and `node_modules`
@@ -1291,6 +1291,18 @@ of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 
 ### Python playground
 
+**Learn and Code.** In Library, open a project and choose **Open** on a
+Markdown, text or PDF lesson in Documents. Choose **Learn and Code** on the
+Reader toolbar. Use **Python script** to pick an exercise from that project.
+Opening an ordinary local lesson gives you a temporary example instead.
+
+On wide screens the lesson and editor scroll independently. When there is
+less room, switch between **Lesson** and **Code**. The reading controls
+still work and changing panes keeps your edits. Switching to another
+document, leaving Reader or closing the workspace discards unsaved work.
+Save a project draft or use **Download copy** first.
+
+
 - **Start without a file.** Choose **Python playground** on the Reader welcome
   screen or **Library → Playground**. Edit the example in the temporary script.
 - **Open a project script.** Choose **Playground** beside a Python file in
@@ -1303,8 +1315,88 @@ of its documents at once; see [Asking a whole project](#asking-a-whole-project).
 
 Opening an editor never executes code. Choose **Run Python** inside the editor
 to start. Use `print()` to see a result. **Stop** ends a run. **Reset copy**
-restores the initial text and clears selected helpers. Closing the editor,
-switching scripts or leaving the tab discards edits. The original stays unchanged.
+restores the initial text and clears selected helpers. Closing the editor
+or leaving the Playground view discards unsaved edits. The original stays unchanged.
+
+**Coding workspace.** In Library or a project, choose **Playground** for a
+syntax-highlighted editor. From the welcome playground or Library, the new
+tab link opens a fresh example. It does not copy your project or current edits.
+In a project, choose a path in the file list or the phone picker. Switching
+open scripts keeps each temporary copy in memory. A running script continues
+when you switch scripts. Return to it to stop it. Imported helpers always use
+the selected project versions, even when you edited a helper in another tab.
+
+Use **Download copy** to keep your changes before leaving. **Format code**
+loads Ruff on demand (about 11 MB uncompressed) and formats locally. It may
+need a connection even if Python was saved offline. Undo with Ctrl+Z or
+Command+Z in the editor. Press Escape then Tab to leave the editor by keyboard.
+After a Python error, use **Go to line** when the reported location is in
+the open script.
+
+**Replay a Python run.** In the coding workspace, choose **Run with trace**
+to execute the open script once. When it finishes, use **Next step**,
+**Previous step** or the slider to explore the recording. Moving through
+a recording does not execute the code again. Try the following example.
+
+```python
+total = 0
+for value in [2, 3, 5]:
+    total += value
+print(total)
+```
+
+The highlighted line is about to run. **Local variables** shows short
+previews of the values at that point. Step past the addition to see the new
+total. Arrows show changes since the preceding step in the same scope.
+When a line repeats, the timeline marks its visits. **Next visit** jumps
+to the next time execution reaches that line. The loop header runs once
+more to check for the end of the sequence. The recording also marks
+exceptions and exits from functions.
+
+Recording covers the open script only. It keeps up to 200 events or 128 KiB
+of trace data, whichever comes first, with previews of up to 12 variables
+per event. The program continues after recording fills up. The usual run
+timeout still applies. A stopped or timed-out run has no replay.
+Tracing can slow a program down and expose values on screen. **Clear trace**
+removes the replay and binary view while keeping the printed output.
+Editing or starting another run also clears the recording. Traces stay in
+memory and are excluded from drafts and chat suggestions.
+
+**Inspect binary data.** Select a project `.bin` or `.raw` file before
+choosing **Run with trace**. Expand **Inspect binary data** to see the
+original input bytes in hexadecimal and printable text. Choose a byte to
+see its decimal and eight-bit binary values. The first byte has offset
+zero. Page through 64 bytes at a time or enter a decimal offset and choose
+**Jump to byte**. The inspector uses the input already loaded for the run.
+
+**Save an exercise and resume it later.** Open a project script in the
+project Playground or in Learn and Code. Choose **Save and autosave draft**
+to keep the current working copy and later edits on this browser. Saving
+is off by default for each script. Scratch scripts and quick previews stay
+temporary. Use **Pause autosave** to experiment without changing the saved
+copy. Resetting the editor while autosave is on also resets the saved copy.
+
+Open **My progress** to find saved scripts in this project. Choose a script,
+then **Resume draft** to load your saved code and restart autosave. Opening a
+script first shows the project original. Resuming clears file selections
+and output and never runs code. Select the needed tests and data again.
+**Mark complete** records your own assessment. A later edit moves that
+script back to **In progress**. These markers are personal, not grades.
+
+Drafts are tied to this account, project, file and version. If the file
+changes, **Download previous draft** lets you recover your edits as plain
+text. Review them against the new original. **Clear draft** deletes the
+saved copy and progress without changing the open editor. **Clear project
+drafts and progress** removes this project's saved work for your account on
+this browser, including unavailable files.
+
+Use a private browser profile. Drafts remain on this device after sign-out
+and are stored as plain text. They do not sync to another browser. Each
+saved record contains code, file identity, a timestamp and completion status.
+Test output, helpers, selected data and the solution comparison are excluded.
+Use one tab per exercise. If a conflicting save is detected, storage fills
+up or the copy exceeds 100,000 characters, download your edits before leaving.
+Keep a download of important work in case browser storage is cleared.
 
 This experimental feature is for small scripts you trust. The first run
 loads about 13 MB from the app. Each run starts a fresh Python interpreter
@@ -1319,9 +1411,9 @@ If the browser cannot confirm isolation, execution stays unavailable.
 
 **Run a single script offline.** While connected, choose **Save Python for
 offline use** and wait for **Python saved**. Keep this tab and preview open.
-Clear any selected helpers, disconnect and run the working copy. You can
+Clear any selected project files, disconnect and run the working copy. You can
 continue editing and running it without a connection. Reloading the app,
-opening project files, fetching helpers and sending chat messages need a
+opening project files, fetching supporting files and sending chat messages need a
 connection.
 
 This option saves only the five public Python runtime files (about 13 MB)
@@ -1331,32 +1423,77 @@ The runtime is shared by users of the same site and browser profile. Choose
 context such as HTTPS. If the browser clears storage or the runtime changes,
 save Python again while connected.
 
-To import a helper, select it under **Include Python files** before running.
+To import a helper, select it under **Include project files** before running.
 For example, if `main.py` uses `from parts.math_ops import double`, select
 `parts/math_ops.py`. Select any other modules that helper imports too,
 including package initialization files where needed. Importing a module
 can execute its code. Check the selection before running.
 
-Choose up to eight extra files totaling 512 KiB in the script’s folder or
-its subfolders. Use unique paths with simple Python names such as
+Choose up to eight extra files totaling 512 KiB, including data files.
+Select modules from the script’s folder or its subfolders. Use unique paths
+with simple Python names such as
 `math_ops.py` (letters A–Z, digits and underscores, starting with a letter
 or underscore). Each multi-file run needs a connection to recheck the
 project and download the selected versions. If a file changes or access
 is denied, refresh the project and review your selection. **Clear selection**
-keeps your edits and removes the helpers from the next run.
+keeps your edits and removes the supporting files from the next run.
 
 For a small Python exercise, open the test script and select its helper
 modules from the same exercise folder. Keep starter and solution files
-separate. A successful `unittest.main()` run shows **Finished**. A test
-that reads a separate JSON file or binary sample needs a local Python
-environment until the playground supports those files.
+separate. A successful `unittest.main()` run shows **Finished**.
+
+**Use lab data.** Select the required `.json`, `.csv`, `.bin` or `.raw`
+files under **Include project files**. Each run reads fresh copies. A script
+can read all selected data and print it, so only select files it needs.
+Use simple filenames such as `board-v2.json` or `pixels.raw`. Avoid spaces,
+hidden paths and duplicate names in the same folder.
+
+For example, open `lab/starter/check.py`. Select `numbers.csv` from
+`starter` and `../fixtures/board.json` from the adjacent `fixtures` folder.
+A script directly in `starter` or `solution` can use this shared data folder.
+Python modules from the sibling folder stay out of the selection.
+
+```python
+from pathlib import Path
+import csv
+import json
+
+board = Path(__file__).parent.parent / "fixtures" / "board.json"
+print(json.loads(board.read_text()))
+with open("numbers.csv", newline="") as rows:
+    print(next(csv.reader(rows)))
+```
+
+If CSV files were skipped on a previous upload, add them to the project
+after updating both the app and server.
+
+**Test your working copy.** Open the module you are editing, for example
+`starter/calc.py`. Under **Include project files and tests** in Learn and Code
+or **Include project files** in the project Playground, select a trusted
+test script from the same folder, such as `test_calc.py`. Select any other
+modules and data it needs. Choose **Run tests** for that script. It runs as
+a Python program and can import your edited `calc.py`. The selected test
+and other helpers come from the project. Changes in their tabs are ignored.
+
+Tests must have names starting with `test` or ending in `_test` before the
+`.py` extension. Use ordinary Python module names for the exercise.
+The runner executes one script at a time. It does not discover tests or
+install packages. **Finished** means the script exited normally. Check
+**Output** to confirm that the expected tests actually ran.
+
+Choose **Give me a hint** for a local debugging suggestion. This uses the
+error type when available and sends nothing to chat. If there is exactly
+one matching `solution/calc.py` beside the `starter` folder, choose
+**Reveal solution for comparison** to fetch and display it alongside your
+working copy. The comparison is read-only and limited to 100,000 bytes.
+**Hide solution** closes it. The comparison never runs or applies the answer.
 
 If you have Chat access and Python reports an error, choose **Review error
 for chat**. The suggested question includes the exception type and, when
 available, a line number. Review the text and add only the details you want
 to share. Leave out private data. **Cancel** returns to the working copy.
 
-**Open draft in Chat** closes the editor, discards playground edits and
+**Open draft in Chat** closes the editor, discards unsaved playground edits and
 stores the reviewed draft on this device. It opens a new chat with no
 documents selected. Existing drafts and pending attachments must be cleared
 or sent separately first. Check the model and message, then choose **Send**

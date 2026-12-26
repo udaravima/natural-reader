@@ -33,7 +33,9 @@ export default function ReadSelectionButton({
         if (!selectionOnly) return;
         const update = () => {
             const selection = window.getSelection();
-            setSelected(Boolean(selection?.anchorNode?.parentElement?.closest('main') && selection.toString().trim()));
+            const parent = selection?.anchorNode?.parentElement;
+            setSelected(Boolean(parent?.closest('main') && !parent.closest('[data-coding-pane]') &&
+                !selection.focusNode?.parentElement?.closest('[data-coding-pane]') && selection.toString().trim()));
         };
         update();
         document.addEventListener('selectionchange', update);

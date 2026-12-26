@@ -141,3 +141,9 @@ describe('file types of a pick', () => {
     expect(on(['markdown', 'python', 'javascript'])).toEqual(['markdown', 'python', 'javascript']);
   });
 });
+
+it('includes CSV fixtures in project uploads as a separate data type', async () => {
+  const out = await collect([item('fixtures/input.CSV', 'a,b')], { readHead });
+  expect(out.files.map(file => file.path)).toEqual(['fixtures/input.CSV']);
+  expect(typeOf('input.CSV')).toBe('csv');
+});

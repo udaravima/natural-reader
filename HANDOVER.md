@@ -6,6 +6,61 @@
 
 ---
 
+## 2026-12-26 · v2.28.0 release
+
+[Upgrade and rollback](docs/Release_notes/RELEASE_NOTES_v2.28.0.md) cover
+the P6 workspace and CSV attachments. Rebuild both components. Schema 047
+and extension 0.3.1 remain unchanged. Editor and formatter notices are
+generated from installed packages. See the [phone and desktop checks](docs/TESTING.md#physical-phone-checks).
+A forced low-memory eviction was not tested. Deployment remains separate.
+
+## 2026-12-26 · P6.8 visual debugging
+
+Run with trace records a bounded replay inside the existing worker.
+Variable previews, line visits and input bytes stay in memory. See the
+[playground guide](docs/USER_GUIDE.md#python-playground). In packaged
+Chromium with simulated project endpoints, three course labs passed ten
+checkpoints with recording enabled. The binary inspector matched the last
+byte of a 1,280-byte RAW10 fixture. P6 implementation is complete.
+Physical phone and distribution checks remain open before release.
+
+## 2026-12-26 · P6.7 learner progress and draft recovery
+
+Project Playground and Learn and Code share opt-in browser drafts. Saving
+is scoped by learner, project and document. Changed versions require
+manual review via text download. Completion is self-reported. See the
+[Playground guide](docs/USER_GUIDE.md#python-playground). No server schema
+changes. P6.8 covers visual debugging. Physical phone and distribution
+checks are still open.
+
+## 2026-12-26 · P6.5–P6.6 Learn and Code and lab feedback
+
+Open a project lesson from Documents, then choose Learn and Code.
+Markdown, text and PDF lessons offer project scripts. Local lessons use a
+temporary example. Selected test scripts use the current module edits and
+the selected project versions of other files. Hints are local. Solution
+comparison is opt-in. See the [workflow](docs/USER_GUIDE.md#python-playground).
+A packaged Chromium check with simulated project endpoints passed ten
+checkpoints in three lab solutions using the test runner. Physical phone
+testing remains open. P6.7 is opt-in progress and recovery.
+
+## 2026-12-26 · P6.4 project data files
+
+Python runs accept selected project data and adjacent lab fixtures. CSV
+requires the updated server and uploader. Previously skipped CSV files need
+a new upload. No schema change. A packaged Chromium check with simulated
+project endpoints passed ten checkpoints across three local lab solutions.
+The next step is P6.5 Learn and Code. Release and deployment remain separate.
+
+## 2026-12-26 · P6.1–P6.3 coding workspace
+
+The [roadmap](docs/ROADMAP.md) targets v2.28.0. The Library and project
+Playground tabs load CodeMirror on demand. The separate browser tab starts
+a fresh example. Project working copies live in memory. Helper imports still
+read the selected project versions. Ruff runs in a worker only on request.
+Check the editor and formatter distribution notices and physical phone
+memory use before release. P6.4 covers explicitly selected supporting data.
+
 ## 2026-12-26 · v2.27.1 release preparation
 
 The [playground shortcuts](docs/Release_notes/RELEASE_NOTES_v2.27.1.md)

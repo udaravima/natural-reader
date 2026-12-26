@@ -25,7 +25,7 @@ describe('Python workspace', () => {
     expect(api.documents).not.toHaveBeenCalled()
     expect(await loadHelpers(api, 'p', entry, selected, signal)).toEqual([{path: 'helper.py', bytes: Uint8Array.of(120)}])
     expect(api.documents).toHaveBeenCalledWith('p', signal)
-    expect(api.readFile).toHaveBeenCalledExactlyOnceWith(sibling.doc_id, signal)
+    expect(api.readFile).toHaveBeenCalledExactlyOnceWith(sibling.doc_id, signal, 512 * 1024)
   })
 
   it.each([
@@ -57,5 +57,30 @@ describe('Python workspace', () => {
     controller.abort()
     await expect(loadHelpers(api, 'p', entry, files.slice(0, 1), controller.signal)).rejects.toThrow()
     expect(api.readFile).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('lab data', () => {
+  const script = file('lab/starter/test.py')
+  const raw = {...file('lab/fixtures/pixels.raw'), state: 'attachment'}
+  it('offers local data and shared fixtures without crossing into another exercise or solution', () => {
+    const docs = [script, raw, file('lab/starter/data/a-b.csv'), file('lab/starter/config.json'),
+      file('lab/fixtures/header.bin'), file('lab/fixtures/other.py'), file('lab/solution/result.json'),
+      file('lab/solution/result.py'), file('lab/fixtures/../solution/result.json'),
+      file('lab/starter/.private.json'), file('lab/starter/data\\other.csv'), file('lab/starter/x.png'),
+      file('other/fixtures/data.csv'), file('lab/fixtures/duplicate.raw','a'), file('lab/fixtures/duplicate.raw','b')]
+    expect(helperChoices(script, docs).map(f => [f.path, f.fixture])).toEqual([
+      ['fixtures/pixels.raw', true], ['data/a-b.csv', false], ['config.json', false], ['fixtures/header.bin', true],
+    ])
+  })
+  it('keeps raw bytes and checks the selected mount again before reading', async () => {
+    const api = {documents: async () => [script, raw], readFile: vi.fn(async () => new Blob([Uint8Array.of(0, 255)]))}
+    const [choice] = helperChoices(script, [raw])
+    const {signal} = new AbortController()
+    await expect(loadHelpers(api, 'p', script, [{...choice, fixture: false}], signal)).rejects.toThrow(/changed/)
+    expect(api.readFile).not.toHaveBeenCalled()
+    expect(await loadHelpers(api, 'p', script, [choice], signal)).toEqual([
+      {path: 'fixtures/pixels.raw', fixture: true, bytes: Uint8Array.of(0, 255)},
+    ])
   })
 })

@@ -292,10 +292,10 @@ async def test_folder_identity_survives_duplicate_bytes_and_reimport(db_conn, se
 
 async def test_project_support_files(setup, db_conn):
     as_user, alice, pid, _ = setup
-    for name, data in (("demo.py", b"print('example')"), ("sample.bin", b"\x00\x01fixture")):
+    for name, data in (("demo.py", b"print('example')"), ("sample.bin", b"\x00\x01fixture"), ("readings.csv", b"x,y\n1,2")):
         r = await _up(as_user, alice, pid, data, name, relative_path="labs/" + name)
         assert r.status_code == 201, r.text
-        if name.endswith(".bin"):
+        if name.endswith((".bin", ".csv")):
             assert r.json()["state"] == "attachment" and not r.json()["queued"]
     assert (await _rows(db_conn, "SELECT file_type FROM documents WHERE doc_id=%s", _sha(b"print('example')"))) == [("text",)]
 

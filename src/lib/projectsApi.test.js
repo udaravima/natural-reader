@@ -164,3 +164,12 @@ describe('projectsApi — tags and descriptions (helper spec §5.8)', () => {
     expect(await api.helperOn()).toBe(false);
   });
 });
+
+it('cancels a project file stream when the remaining selection budget is exceeded', async () => {
+  const cancel = vi.fn();
+  const read = vi.fn().mockResolvedValue({done: false, value: Uint8Array.of(0, 255)});
+  apiFetch.mockResolvedValue({ok: true, body: {getReader: () => ({read, cancel})}});
+  await expect(api.readFile('sample', undefined, 3)).rejects.toThrow(RangeError);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(cancel).toHaveBeenCalledOnce();
+});
