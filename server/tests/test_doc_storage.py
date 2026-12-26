@@ -73,3 +73,8 @@ async def test_size_cap_413(monkeypatch):
 
 def test_sha256_file_missing_is_none(tmp_path):
     assert doc_storage.sha256_file(tmp_path / "nope") is None
+
+
+def test_project_csv_is_a_download_only_attachment():
+    assert doc_storage.project_type("fixtures/readings.CSV") == "attachment"
+    assert doc_storage.project_type("readings.csv.py") == "text"

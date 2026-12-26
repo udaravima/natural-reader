@@ -97,12 +97,40 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
   for single-file execution in an open tab. Test missing, damaged and removed
   caches, unavailable storage and a production build with networking off.
   Keep project files out of this cache and recheck helper access online.
-- [ ] **P5.7 Release review.** Desktop browser checks, a narrow-screen
-  accessibility scan and primary runtime license notices are in place.
-  Finish the [physical phone and distribution checks](TESTING.md#python-playground-release-checks).
+- [x] **P5.7 Release review.** Verified offline behavior on three desktop
+  engines and one Android phone. Include runtime notices and generate the
+  editor and formatter notices with each build. See the [checks and limits](TESTING.md#python-playground-release-checks).
+  Recovery after forced memory pressure remains unverified.
 - [x] **P5.8 Server execution decision.** Defer a separate service. Browser
-  Python handles small module-based exercises. The next gap is selecting
-  local data files for exercises, which a server would still need to solve.
+  Python handles small module-based exercises. P6.4 added explicit selection of
+  project data files for exercises.
   A separate service adds per-run compute, queue management, patching
   and isolation costs. Revisit if measured demand for native packages or
   device memory limits justifies those costs.
+
+## P6 — Engineering coursework in the Python playground
+
+The [v2.28.0 candidate](Release_notes/RELEASE_NOTES_v2.28.0.md) includes P6.1–P6.8. Keep the quick editor, explicit runs,
+temporary copies and the browser sandbox. Never send code to chat automatically.
+
+- [x] **P6.1 Dedicated workspace.** Load CodeMirror on demand, follow the
+  reader theme and support a separate browser tab and narrow screens.
+- [x] **P6.2 Files and working copies.** Browse project paths, switch between
+  open files without losing edits and download a copy.
+- [x] **P6.3 Feedback.** Show output, jump to errors in the current script
+  and format Python on demand with undo.
+- [x] **P6.4 Supporting data.** Explicitly select JSON, CSV, BIN and RAW
+  files within the shared eight-file, 512 KiB limit. Recheck project access
+  and versions. Share adjacent fixtures between starter and solution scripts
+  while keeping their modules separate.
+- [x] **P6.5 Learn and Code.** Read or listen alongside a related exercise.
+  Narrow screens switch panes while retaining the working copy.
+- [x] **P6.6 Lab feedback.** Run a selected same-folder test script against
+  the working copy, request local debugging hints and reveal a matching
+  solution comparison only on request.
+- [x] **P6.7 Progress and recovery.** Save project scripts on this browser
+  by choice. Resume, pause autosave, mark completion, download older drafts
+  and clear saved work per learner and project.
+- [x] **P6.8 Visual debugging.** Replay recorded lines, compare local
+  variables across steps, jump between visits to a loop line and inspect
+  selected binary inputs by offset. Recording is optional and bounded.

@@ -1,3 +1,5 @@
+import ProjectPlayground from '../playground/ProjectPlayground';
+import ScratchPlayground from '../playground/ScratchPlayground';
 import PlaygroundLauncher from '../playground/PlaygroundLauncher';
 import PythonPlayground from '../playground/PythonPlayground';
 import ReadingControls from './ReadingControls';
@@ -22,7 +24,7 @@ export default function PdfViewer({
     darkMode,
     effectiveIsMobile,
     pdfDoc,
-    fileType, pythonFile, docLoadId,
+    fileType, pythonFile, docLoadId, lessonApi, lessonProjectId, lessonOwner, codingRef,
     textItems,
     currentSentenceIndex,
     currentPage, setCurrentPage, goToNextPage, goToPrevPage, goToPage,
@@ -77,6 +79,10 @@ export default function PdfViewer({
     const isMarkdown = fileType === 'markdown';
     const isPdf = !isText && !isMarkdown;
     const hasDoc = (isText || isMarkdown) ? numPages > 0 : !!pdfDoc;
+    const [coding, setCoding] = useState(null);
+    const lessonKey = JSON.stringify([lessonOwner, lessonProjectId, docLoadId]);
+    const learning = hasDoc && !pythonFile && coding?.key === lessonKey;
+    const split = learning && !distractionFree;
     const canShowConvert = isPdf && !!onOpenConvertDialog;
     const isConverted = convertState === 'converted';
     const showingMdView = viewMode === 'md' && isConverted;
@@ -128,7 +134,7 @@ export default function PdfViewer({
                             />
     );
     return (
-        <section className={`flex-1 flex flex-col overflow-hidden ${theme.viewportBg} transition-colors duration-300`}>
+        <section className={`@container/lesson min-w-0 flex-1 flex flex-col overflow-hidden ${theme.viewportBg} transition-colors duration-300`}>
 
             {banner}
 
@@ -171,6 +177,14 @@ export default function PdfViewer({
                         </button>
                     </div>
 
+                    {!pythonFile && lessonApi && <button type="button" aria-expanded={learning}
+                        className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold ${theme.bgTertiary} ${theme.hover}`}
+                        onClick={() => {
+                            if (learning && !window.confirm('Close the workspace? Unsaved edits will be lost.')) return;
+                            setCoding(learning ? null : {key: lessonKey, code: true});
+                        }}>
+                        <Columns2 size={16} aria-hidden="true" />{learning ? 'Close workspace' : 'Learn and Code'}
+                    </button>}
                     {pythonFile && (
                         <PlaygroundLauncher key={docLoadId} theme={theme} label="Run Python" filename={pythonFile.entry.name}>
                             <PythonPlayground embedded {...pythonFile} />
@@ -363,6 +377,17 @@ export default function PdfViewer({
                 </div>
             )}
 
+            {split && <div role="group" aria-label="Lesson view"
+                className={`flex shrink-0 border-b @min-[52rem]/lesson:hidden ${theme.bgSecondary} ${theme.border}`}>
+                {['Lesson', 'Code'].map((label, i) => <button key={label} type="button"
+                    aria-pressed={coding.code === Boolean(i)}
+                    onClick={() => setCoding({...coding, code: Boolean(i)})}
+                    className={`min-h-10 flex-1 border-b-2 text-sm font-semibold ${coding.code === Boolean(i) ? 'border-blue-500' : 'border-transparent'}`}>
+                    {label}
+                </button>)}
+            </div>}
+            <div className="flex min-h-0 flex-1">
+            <div className={`min-w-0 flex-1 flex-col ${split && coding.code ? 'hidden @min-[52rem]/lesson:flex' : 'flex'}`}>
             {/* SIDE BY SIDE: the PDF page and its Markdown, one column each. Each column scrolls on its own; the
                 reader's one current page keeps them together (the Markdown scrolls to the page the PDF shows, and
                 scrolling the Markdown turns the PDF page). */}
@@ -450,6 +475,15 @@ export default function PdfViewer({
                 </div>
             </div>
             )}
+            </div>
+            {learning && <aside key={lessonKey} ref={codingRef} data-coding-pane="" aria-label="Coding workspace" data-own-keys
+                className={`min-w-0 flex-1 overflow-auto border-l p-2 md:p-4 ${theme.bg} ${theme.border} ${
+                    distractionFree ? 'hidden' : coding.code ? 'block' : 'hidden @min-[52rem]/lesson:block'}`}>
+                {lessonProjectId
+                    ? <ProjectPlayground compact owner={lessonOwner} api={lessonApi} projectId={lessonProjectId} theme={theme} />
+                    : <ScratchPlayground workspace={theme} />}
+            </aside>}
+            </div>
         </section>
     );
 }

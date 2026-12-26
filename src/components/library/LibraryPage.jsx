@@ -479,7 +479,8 @@ export default function LibraryPage({ theme, apiHost, apiPort, showToast, onProj
         {view === 'playground' ? (
           <section data-own-keys>
             <h2 className="font-semibold text-lg">Python playground</h2>
-            <ScratchPlayground />
+            <a href="?playground" target="_blank" rel="noopener noreferrer" className="underline text-sm">New workspace in another tab</a>
+            <ScratchPlayground workspace={theme} />
           </section>
         ) : view === 'projects' && projectsFailed ? (
           <div role="alert">Projects could not be loaded. <button className="underline" onClick={loadProjects}>Retry projects</button></div>

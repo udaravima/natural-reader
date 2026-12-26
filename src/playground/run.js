@@ -1,3 +1,6 @@
+import recorder from './recorder.py?raw'
+import { readTrace } from './trace'
+import { displayPath } from './workspace'
 import { loadRuntime } from './runtime'
 import bootstrap from './python.worker.js?raw'
 import frameHtml from './frame.html?raw'
@@ -6,7 +9,7 @@ import frameHtml from './frame.html?raw'
 // execution to one at a time per tab, including while files are loading.
 let activeRun = null
 
-export function runPython(code, update, filename, loadHelpers) {
+export function runPython(code, update, filename, loadHelpers, testPath, tracing = false) {
   if (activeRun) {
     update({state: 'Another Python script is active. Stop it or wait for it to finish.', busy: false})
     return () => {}
@@ -27,13 +30,16 @@ export function runPython(code, update, filename, loadHelpers) {
     port1.close()
     frame.remove()
   }
-  function finish(state, output = '', summary, loadFailed = false) {
+  let binaries = []
+  function finish(state, output = '', summary, loadFailed = false, raw) {
     if (controller.signal.aborted) return
     dispose()
-    update({state, output, summary, busy: false, loadFailed})
+    const replay = tracing && raw !== undefined ? {trace: readTrace(raw, code), binaries, step: 0} : {}
+    binaries = []
+    update({state, output, summary, busy: false, loadFailed, ...replay})
   }
   port1.onmessage = ({data}) => {
-    if (data.state !== 'Running') return finish(data.state, data.output, data.summary)
+    if (data.state !== 'Running') return finish(data.state, data.output, data.summary, false, data.trace)
     clearTimeout(timer)
     timer = setTimeout(() => finish('Stopped after 10 seconds'), 10000)
     update({state: 'Running', busy: true})
@@ -43,12 +49,14 @@ export function runPython(code, update, filename, loadHelpers) {
       finish(error.message)
     })
     if (controller.signal.aborted) return
+    if (tracing) binaries = helpers.filter(file => /\.(raw|bin)$/i.test(file.path))
+      .map(file => ({name: displayPath(file), bytes: file.bytes}))
     const assets = await loadRuntime(controller.signal)
     if (controller.signal.aborted) return
     frame.onload = () => {
       frame.onload = null
       if (controller.signal.aborted) return
-      frame.contentWindow.postMessage({bootstrap, code, filename, helpers, assets}, '*', [port2, ...Object.values(assets)])
+      frame.contentWindow.postMessage({bootstrap, code, filename, helpers, assets, testPath, recorder: tracing ? recorder : null}, '*', [port2, ...Object.values(assets)])
     }
     frame.srcdoc = frameHtml
     document.body.append(frame)

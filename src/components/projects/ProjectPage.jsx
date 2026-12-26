@@ -170,7 +170,7 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
           onRefused={reload} onChanged={changed} />
       )}
       {tab === 'playground' && project.my_role && (
-        <ProjectPlayground key={project.id} api={api} projectId={project.id} theme={theme} />
+        <ProjectPlayground key={JSON.stringify([currentUserId, project.id])} owner={currentUserId} api={api} projectId={project.id} theme={theme} />
       )}
       {tab === 'members' && (
         <MembersTab theme={theme} api={api} project={project} currentUserId={currentUserId} showToast={showToast}

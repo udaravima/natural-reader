@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.28.0] — 2026-12-26
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.28.0.md)
+
+- Read or listen alongside Python exercises with Learn and Code. Use a themed editor, switch between working copies and format code locally.
+- Select JSON, CSV, BIN and RAW data, including shared fixtures. Run a test against the current module, request local hints and compare with a solution on request.
+- Save and resume project drafts on this browser by choice. Mark exercises complete and recover older versions as text.
+- Replay a recorded run, inspect local variables, revisit loop lines and explore individual bytes of selected binary files.
+
 ## [2.27.1] — 2026-12-26
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.27.1.md)

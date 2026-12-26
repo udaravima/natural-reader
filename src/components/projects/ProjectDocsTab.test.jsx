@@ -158,7 +158,7 @@ describe('ProjectDocsTab', () => {
     fireEvent.change(filter, { target: { value: 'proofread' } });
     expect(screen.getByText('Same filename · 2 of 2')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Open report.pdf · 2 of 2/ }));
-    expect(props.onOpenDoc).toHaveBeenCalledWith({ doc_id: 'other', file_name: 'report.pdf' });
+    expect(props.onOpenDoc).toHaveBeenCalledWith({ doc_id: 'other', file_name: 'report.pdf', projectId: 'p1' });
   });
 
   const uploads = Array.from({ length: 15 }, (_, i) => ({ ...mineFree, doc_id: `d${i}`, file_name: `Notes_${i}.pdf` }));

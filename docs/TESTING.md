@@ -951,13 +951,36 @@ outside the automated fixtures.
 
 ## Python playground release checks
 
-Run `npm run test:browser -- --grep Python` with the matching Playwright
+Run `npm run test:browser -- --grep "Python|Learn and Code"` with the matching Playwright
 Chromium installed. Use synthetic files and mocked application endpoints.
 Check a 360 × 720 viewport for keyboard access, horizontal overflow and
 accessibility violations. Run the production build with `npm run build`.
-Verify that `dist/python-notices.txt` accompanies the assets. When upgrading
+Verify that `dist/python-notices.txt` and `dist/playground-notices.txt`
+accompany the assets. The latter is generated from the installed editor,
+parser and formatter packages, including their dependencies. Run
+`npx vitest run vite.python.test.js` to check the key notices. When upgrading
 Pyodide, compare its version and the lockfile's Python version with the
 notices. Review the bundled third-party components before distribution.
+
+For Learn and Code, open a Markdown lesson and a PDF from project Documents.
+Check that each offers the correct project scripts. Start reading a text
+lesson at 360 px, switch between Lesson and Code and check that playback
+and working edits survive. Select a test that imports the edited module.
+Check that it fails before the fix and succeeds after the edit. Confirm the
+solution request happens only after reveal and comparison leaves edits intact.
+
+For project draft recovery, edit before opting in and check that no draft
+appears. Save, mark complete, pause autosave and change the copy. Reload
+in Learn and Code and resume the earlier saved copy. Check that a second
+account sees no progress. Change the project version and verify the old
+copy is available only as a text download. Clear the project and check
+that editing an open copy does not recreate a cleared draft.
+
+For execution replay, trace a loop, revisit a line and replace the script
+with a shorter one while the last line is highlighted. Verify that the old
+marker disappears. Check exceptions, the 200-event cutoff and completion
+of the remaining code. Select BIN and RAW fixtures, switch between them,
+inspect a byte past offset 63 and check that no extra download occurs.
 
 For an offline check, open a disposable script and save Python. Disconnect
 the browser without reloading. Run the following code in the open preview.
@@ -973,7 +996,22 @@ and the absence of a document. The Chromium suite separately checks a
 blocked request and fresh filesystems. These checks do not certify the
 playground for hostile code.
 
-### Device check still needed
+### Physical phone checks
+
+The v2.28.0 candidate was exercised on Android 13 with Chrome 159
+at a 384 CSS pixel viewport using a local build and synthetic project
+responses. The keyboard appeared and the editor accepted key events.
+Formatting, step replay, offline isolation output, switching away and
+back, stopping a loop and restarting worked. Four offline runs each
+allocated a 4 MiB byte array. Three timed repeats took 21.7–22.2 seconds
+each including interpreter startup. The original tab stayed loaded.
+After reconnecting, a selected test imported the edited module and the
+error review offered an unsent question. The coding pane fit its width.
+
+This covers one device under ordinary load. It does not establish recovery
+after forced memory pressure or a browser process eviction. Chromium 159,
+Firefox 162 and WebKit 27.2 also passed desktop checks for local formatting,
+offline execution and replay at 360 CSS pixels.
 
 On a physical phone, repeat the offline check. Switch apps, return, stop
 a run and run again. Check the keyboard, scrolling, error review, selection

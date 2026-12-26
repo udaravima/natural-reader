@@ -2,6 +2,8 @@
 
 **Published version** [v2.27.1](https://github.com/udaravima/natural-reader/releases/tag/v2.27.1) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.27.1/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
 
+[v2.28.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.28.0.md) covers Learn and Code, local drafts, lab tests, execution replay and CSV uploads.
+
 [v2.27.1 upgrade guide](Release_notes/RELEASE_NOTES_v2.27.1.md) covers the playground shortcuts and opening local Python files.
 
 [v2.27.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.27.0.md) covers the experimental Python playground, offline storage and browser limits.

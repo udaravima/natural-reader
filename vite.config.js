@@ -1,4 +1,4 @@
-import { pythonDefine } from './vite.python.js'
+import { playgroundLicenses, pythonDefine } from './vite.python.js'
 import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -57,6 +57,7 @@ export default defineConfig({
     tailwindcss(),
     vadFiles(),
     pythonFiles(),
+    playgroundLicenses(),
     mermaidFiles(),
   ],
   // Dev-only reverse proxy so `npm run dev` (:5173) is same-origin with the

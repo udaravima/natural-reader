@@ -33,6 +33,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     const [docBytes, setDocBytes] = useState(null);
     const [fileType, setFileType] = useState('pdf'); // 'pdf' | 'text' | 'markdown'
     // Narration normalizes whitespace. Keep exact Python text for the editor.
+    const [pdfProject, setPdfProject] = useState(null);
     const [pythonFile, setPythonFile] = useState(null);
     const [textPages, setTextPages] = useState([]); // sentences[][] for .txt files
     const [markdownPages, setMarkdownPages] = useState([]); // page objects for .md files
@@ -369,7 +370,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
     // Resolves `{ numPages }` once the document is open in the reader, null
     // if it couldn't be (callers that pick a file ignore it; opening a
     // server document or a citation waits on it — see App.jsx openServerDoc).
-    const processFile = (file, session = null) => new Promise((resolve) => {
+    const processFile = (file, session = null, project = null) => new Promise((resolve) => {
         if (!file || !isLibLoaded) { resolve(null); return; }
         const detected = detectFileType(file);
         const fileName = file.name;
@@ -389,6 +390,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
                     await persistBook(file, { page: 1, sentenceIndex: -1 });
 
                     setFileType('pdf');
+                    setPdfProject(project);
                     setPythonFile(null);
                     setTextPages([]);
                     setMarkdownPages([]);
@@ -479,6 +481,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
             const doc = await loadingTask.promise;
 
             setFileType('pdf');
+            setPdfProject(null);
             setPythonFile(null);
             setTextPages([]);
             setMarkdownPages([]);
@@ -637,6 +640,7 @@ export function usePdfEngine({ scale, setStatus, setToastMessage }) {
         retryPosition: position?.retry,
         docInLibrary,
         docBytes,
+        pdfProject: pdfDoc ? pdfProject : null,
         pythonFile,
         fileType,
         currentPage, setCurrentPage,

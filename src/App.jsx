@@ -6,6 +6,7 @@ import { usePersistedState, migratePersisted, resetPersisted, runOnce } from './
 import { useMobileDetect } from './hooks/useMobileDetect';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { usePageTurns } from './hooks/usePageTurns';
+import ScratchPlayground from './playground/ScratchPlayground'
 import { useTheme } from './hooks/useTheme';
 import { usePdfEngine } from './hooks/usePdfEngine';
 import { useReaderMediaSession } from './hooks/useReaderMediaSession';
@@ -157,6 +158,8 @@ export default function App() {
   // the PdfViewer toolbar so only the page content + a small floating exit
   // pill remain. Persisted across reloads (some users prefer the immersive
   // layout as their default).
+  const [codingOpen, setCodingOpen] = useState(false);
+  const codingRef = useCallback(node => setCodingOpen(Boolean(node)), []);
   const [distractionFree, setDistractionFree] = usePersistedState('distractionFree', false);
 
   // --- TRANSIENT UI STATE ---
@@ -612,8 +615,8 @@ export default function App() {
   }, [apiHost, apiPort, signedInUserId, showToast]);
   const openDocDeps = {
     fetchDocFile: (docId, name) => fetchDocFile(apiHost, apiPort, docId, name),
-    processFile: async (file, docId) => {
-      const opened = await processFile(file, await readPosition(docId));
+    processFile: async (file, docId, project = null) => {
+      const opened = await processFile(file, await readPosition(docId), project);
       if (opened && workspace?.kind === 'project') {
         setOwnedWorkspace(null);
         setWorkspaceEntryPath(null);
@@ -625,7 +628,7 @@ export default function App() {
     goToPage,
   };
   const handleOpenLibraryDoc = async doc => {
-    if (doc.projectId && (isMarkdownPath(doc.file_name) || /\.py$/i.test(doc.file_name))) {
+    if (doc.projectId && (isMarkdownPath(doc.file_name) || /\.(py|txt)$/i.test(doc.file_name))) {
       try {
         const rows = await projectApi.documents(doc.projectId);
         const byPath = new Map(rows.map(row => [row.name, row]));
@@ -650,6 +653,11 @@ export default function App() {
         showToast(error.message, 5000);
         return;
       }
+    }
+    if (doc.projectId && /\.pdf$/i.test(doc.file_name)) {
+      const project = ownedBy(signedInUserId, doc.projectId);
+      return openServerDoc({...openDocDeps, processFile: (file, id) => openDocDeps.processFile(file, id, project)},
+        doc.doc_id, doc.file_name);
     }
     return openServerDoc(openDocDeps, doc.doc_id, doc.file_name);
   };
@@ -1221,6 +1229,15 @@ export default function App() {
     );
   }
 
+  if (new URLSearchParams(window.location.search).has('playground')) {
+    return <main data-own-keys className={`h-dvh overflow-auto p-3 md:p-6 ${theme.bg} ${theme.text}`}>
+      <div className="mx-auto max-w-6xl">
+        <h1 className="mb-2 text-xl font-semibold">Python playground</h1>
+        <ScratchPlayground workspace={theme} />
+      </div>
+    </main>
+  }
+
   // --- LOADING STATE ---
   if (!isLibLoaded) {
     return (
@@ -1331,7 +1348,7 @@ export default function App() {
 
       <ReadSelectionButton
         hasDocument={hasDocument && !settingsOpen && (viewMode === "reader" || isReadingSelection)}
-        selectionOnly={effectiveIsMobile || distractionFree}
+        selectionOnly={effectiveIsMobile || distractionFree || codingOpen}
         isReadingSelection={isReadingSelection}
         darkMode={darkMode}
         onReadSelection={readSelection}
@@ -1532,6 +1549,11 @@ export default function App() {
             effectiveIsMobile={effectiveIsMobile}
             pdfDoc={pdfDoc}
             pythonFile={pdfEngine.pythonFile}
+            lessonOwner={signedInUserId}
+            codingRef={codingRef}
+            lessonApi={projectApi}
+            lessonProjectId={pdfDoc ? visibleTo(pdfEngine.pdfProject, signedInUserId)
+              : workspace?.kind === 'project' ? workspace.projectId : null}
             docLoadId={docLoadId}
             fileType={fileType}
             textItems={textItems}
