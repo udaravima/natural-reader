@@ -62,6 +62,9 @@ self.onmessage = async ({data: {assets, code}, ports}) => {
     send({state: 'Finished', output});
   } catch (error) {
     write(String(error));
-    send({state: 'Python error', output});
+    // Keep the message, source lines and stdout out of the proposed chat draft.
+    const type = /^[A-Za-z_][A-Za-z0-9_]{0,79}$/.test(error?.type || '') ? error.type : 'a Python error';
+    const line = [...String(error).matchAll(/File "playground\.py", line (\d{1,6})/g)].at(-1)?.[1];
+    send({state: 'Python error', output, summary: line ? `${type} on line ${line}` : type});
   }
 };

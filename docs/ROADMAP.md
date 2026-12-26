@@ -88,7 +88,8 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
   and start each run with a fresh filesystem.
 - [x] **P5.3 Editing and controls.** Run an editable copy from project preview,
   display plain text, stop long runs and reset without saving.
-- [ ] **P5.4 Explain errors.** Let the user review exactly what goes to chat.
+- [x] **P5.4 Explain errors.** Review an editable question, preserve existing drafts
+  and verify that only an explicit Send submits the message without project files.
 - [ ] **P5.5 Multiple files.** Select each input explicitly and verify access.
 - [ ] **P5.6 Offline use.** Test cold and warm starts and review package sizes.
 - [ ] **P5.7 Release review.** Check mobile memory pressure, browser compatibility,

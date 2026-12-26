@@ -1205,6 +1205,17 @@ characters and displays up to 65,536 characters of output after completion.
 There is no hard memory limit. Large programs can freeze the tab.
 If the browser cannot confirm isolation, execution stays unavailable.
 
+If you have Chat access and Python reports an error, choose **Review error
+for chat**. The suggested question includes the exception type and, when
+available, a line number. Review the text and add only the details you want
+to share. Leave out private data. **Cancel** returns to the working copy.
+
+**Open draft in Chat** closes the preview, discards playground edits and
+stores the reviewed draft on this device. It opens a new chat with no
+documents selected. Existing drafts and pending attachments must be cleared
+or sent separately first. Check the model and message, then choose **Send**
+when ready. You can use **Read aloud** on the reply.
+
 Files are sent two at a time, each with its progress. **Stop** finishes the two
 in flight and sends no more; a file that fails keeps the server's reason and a
 **Try again**. Afterwards one line sums it up ("12 sent: 9 new, 3 new

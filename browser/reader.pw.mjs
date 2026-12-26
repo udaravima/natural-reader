@@ -709,3 +709,55 @@ test('static tour compares two identically named files without an API', async ({
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
     expect(requests.some(path => path.startsWith('/v1/'))).toBe(false);
 });
+
+async function previewPythonError(page) {
+    await start(page);
+    await page.route('**/v1/projects/hill', route => route.fulfill({
+        json: { id: 'hill', name: 'Hill', my_role: 'reader', can: {} },
+    }));
+    await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: [
+        { id: 'one', name: 'lesson.py', doc_id: projects[0].doc_id, version: 1, state: 'indexed' },
+    ] }));
+    await page.route('**/v1/docs/*/file', route => route.fulfill({
+        contentType: 'text/plain', body: "print('sample output')\nraise ValueError('sample detail')",
+    }));
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: 'Open project Hill' }).click();
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await page.getByText('Open Python playground').click();
+    await page.getByText('Run Python', { exact: true }).click();
+    await page.getByText('Review error for chat').click({ timeout: 15000 });
+}
+
+test('Python error review transfers only edited text and waits for Send', async ({ page }) => {
+    const turns = [];
+    page.on('request', request => {
+        if (request.url().endsWith('/turns')) turns.push(request.postDataJSON());
+    });
+    await previewPythonError(page);
+    const review = page.getByLabel('Message for a new chat');
+    await expect(review).toHaveValue(/ValueError on line 2/);
+    expect(await review.inputValue()).not.toMatch(/sample|lesson\.py|Traceback/);
+    await review.fill('Explain ValueError in simple terms.');
+    await page.getByText('Open draft in Chat').click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Explain ValueError in simple terms.');
+    await page.locator('select:visible').selectOption('ollama:test');
+    expect(turns).toHaveLength(0);
+    await page.getByTitle('Send (Enter)').click();
+    await expect.poll(() => turns.length).toBe(1);
+    expect(turns[0].message).toMatchObject({ content: 'Explain ValueError in simple terms.', attachments: [] });
+    expect(turns[0].context).toMatchObject({ project_id: null, doc_id: null });
+    expect(turns[0].context.project_ids).toBeUndefined();
+    expect(turns[0].context.library).toBeFalsy();
+});
+
+test('Python error review preserves an existing chat draft', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('neural-pdf-chatDraft@test', JSON.stringify('Original draft')));
+    await previewPythonError(page);
+    await expect(page.getByText('Open draft in Chat')).toBeDisabled();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByLabel('Message for a new chat')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Original draft');
+});

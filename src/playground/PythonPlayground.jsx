@@ -1,3 +1,4 @@
+import ErrorReview from './ErrorReview'
 import { useEffect, useRef, useState } from 'react'
 import { runPython } from './run'
 
@@ -34,6 +35,7 @@ export default function PythonPlayground({ source }) {
         <span role="status">{code.length > 100000 ? 'Limit of 100,000 characters' : result.state}</span>
       </div>
       {result.output && <pre aria-label="Python output" className="max-h-64 overflow-auto rounded bg-black/10 p-2 text-xs">{result.output}{result.output.length === 65536 && '\n[Output limit reached]'}</pre>}
+      {result.summary && <ErrorReview summary={result.summary} />}
     </div>}
   </section>
 }

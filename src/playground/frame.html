@@ -12,9 +12,11 @@
     worker.onerror = e => port.postMessage({state: 'Worker failed', output: e.message || 'Startup failed'});
     const channel = new MessageChannel();
     channel.port1.onmessage = e => {
-      const {state, output} = e.data || {};
+      const {state, output, summary} = e.data || {};
       if (typeof state !== 'string') return;
-      port.postMessage({state: state.slice(0, 64), output: typeof output === 'string' ? output.slice(0, 65536) : ''});
+      port.postMessage({state: state.slice(0, 64),
+        summary: typeof summary === 'string' ? summary.slice(0, 100) : undefined,
+        output: typeof output === 'string' ? output.slice(0, 65536) : ''});
       if (state !== 'Running') worker.terminate();
     };
     worker.postMessage(inputs, [channel.port2, ...Object.values(inputs.assets)]);

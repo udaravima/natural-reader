@@ -21,13 +21,13 @@ export function runPython(code, update) {
     port1.close()
     frame.remove()
   }
-  function finish(state, output = '') {
+  function finish(state, output = '', summary) {
     if (controller.signal.aborted) return
     dispose()
-    update({state, output, busy: false})
+    update({state, output, summary, busy: false})
   }
   port1.onmessage = ({data}) => {
-    if (data.state !== 'Running') return finish(data.state, data.output)
+    if (data.state !== 'Running') return finish(data.state, data.output, data.summary)
     clearTimeout(timer)
     timer = setTimeout(() => finish('Stopped after 10 seconds'), 10000)
     update({state: 'Running', busy: true})
