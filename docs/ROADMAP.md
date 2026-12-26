@@ -118,8 +118,10 @@ temporary copies and the browser sandbox. Never send code to chat automatically.
   open files without losing edits and download a copy.
 - [x] **P6.3 Feedback.** Show output, jump to errors in the current script
   and format Python on demand with undo.
-- [ ] **P6.4 Supporting data.** Explicitly select bounded JSON, CSV and binary
-  fixtures. Recheck access and versions. Keep starter and solution files separate.
+- [x] **P6.4 Supporting data.** Explicitly select JSON, CSV, BIN and RAW
+  files within the shared eight-file, 512 KiB limit. Recheck project access
+  and versions. Share adjacent fixtures between starter and solution scripts
+  while keeping their modules separate.
 - [ ] **P6.5 Learn and Code.** Read or listen alongside a related exercise.
 - [ ] **P6.6 Lab feedback.** Run tests, request hints and reveal a solution
   comparison only when requested.

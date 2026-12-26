@@ -933,3 +933,49 @@ test('Python workspace formats on demand, undoes and locates an error on a phone
     await expect(page.getByText('Could not format. Check Python syntax.')).toBeVisible();
     await expect(editor).toContainText('if (');
 });
+
+test('Python project mounts only chosen lab fixtures and preserves binary bytes', async ({page}) => {
+    await start(page);
+    const names = ['starter/check.py', 'starter/tool.py', 'starter/numbers.csv', 'fixtures/map.json',
+        'fixtures/sample.bin', 'fixtures/image.raw', 'solution/answer.py', 'fixtures/skip.json'];
+    const docs = names.map((name, i) => ({
+        id: String(i), name: 'lab/' + name, doc_id: String(i).repeat(64), version: 1,
+        state: /\.(csv|bin|raw)$/.test(name) ? 'attachment' : 'indexed',
+    }));
+    const sources = [`from pathlib import Path
+import csv, json, tool
+folder = Path(__file__).parent.parent / "fixtures"
+assert not (folder / "skip.json").exists()
+assert not (folder.parent / "solution").exists()
+print(tool.value, next(csv.reader(open("numbers.csv")))[1],
+      json.loads((folder / "map.json").read_text())["x"],
+      (folder / "sample.bin").read_bytes().hex(), (folder / "image.raw").read_bytes().hex())`,
+    'value = 7', 'a,8', '{"x":9}', Buffer.from([0, 255]), Buffer.from([128, 10])];
+    const reads = [];
+    await page.route('**/v1/projects/hill', r => r.fulfill({json: {id:'hill', name:'Hill', my_role:'reader', can:{}}}));
+    await page.route('**/v1/projects/hill/documents', r => r.fulfill({json:docs}));
+    await page.route('**/v1/docs/*/file', r => {
+        const i = docs.findIndex(d => r.request().url().includes(d.doc_id));
+        reads.push(i);
+        return r.fulfill({body: sources[i] ?? ''});
+    });
+    await page.getByRole('button', {name:'Library', exact:true}).click();
+    await page.getByRole('button', {name:'Open project Hill'}).click();
+    await page.getByRole('tab', {name:'Playground'}).click();
+    await page.getByLabel('Python script').selectOption({label:'lab/starter/check.py'});
+    await expect(page.locator('.cm-content:visible')).toContainText('import csv');
+    for (const name of ['tool.py', 'numbers.csv', '../fixtures/map.json', '../fixtures/sample.bin', '../fixtures/image.raw']) {
+        await page.getByRole('checkbox', {name}).check();
+    }
+    await expect(page.getByRole('checkbox', {name:/answer.py/})).toHaveCount(0);
+    expect([...new Set(reads)]).toEqual([0]);
+    reads.length = 0;
+    const run = page.getByRole('button', {name:'Run Python', exact:true});
+    await run.click();
+    await expect(page.getByLabel('Python output')).toHaveText('7 8 9 00ff 800a', {timeout:15000});
+    expect(reads).toEqual([1,2,3,4,5]);
+    docs[5].version++;
+    await run.click();
+    await expect(page.getByText(/A selected file changed or is unavailable/)).toBeVisible();
+    expect(reads).toEqual([1,2,3,4,5]);
+});

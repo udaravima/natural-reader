@@ -1,6 +1,6 @@
 import OfflinePython from './OfflinePython'
 import ErrorReview from './ErrorReview'
-import { entryName, helperChoices, loadHelpers, matchesFile, MAX_HELPERS } from './workspace'
+import { displayPath, entryName, helperChoices, loadHelpers, matchesFile, MAX_HELPERS } from './workspace'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { runPython } from './run'
 
@@ -45,8 +45,8 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
       </details> : runtimeInfo}
       {(choices.length > 0 || selected.length > 0) && <fieldset disabled={result.busy}
         className="min-w-0 rounded border border-current/20 p-2">
-        <legend className="px-1">Include Python files ({selected.length}/{MAX_HELPERS})</legend>
-        <p className="text-xs">Select trusted modules from this folder or below. Imports can run code.
+        <legend className="px-1">Include project files ({selected.length}/{MAX_HELPERS})</legend>
+        <p className="text-xs">Select trusted Python modules or data. Imports can run code. The script can read every selected file.
           Up to 512 KiB combined. Files are fetched when you run.</p>
         <div className="max-h-44 overflow-auto">
           {choices.map(file => {
@@ -57,12 +57,13 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
                   setResult({})
                   setSelected(checked ? selected.filter(item => !matchesFile(item, file)) : [...selected, file])
                 }} />
-              {file.path}
+              <span>{displayPath(file)}</span>
+              <span className="ml-auto text-xs">{file.data ? 'Data' : 'Python'}</span>
             </label>
           })}
         </div>
         {selected.length > 0 && <p className="break-all text-xs">
-          Selected for this run — {selected.map(file => file.path).join(', ')}
+          Selected for this run — {selected.map(displayPath).join(', ')}
         </p>}
         {stale && <p role="alert">A selected file changed. Clear the selection before running.</p>}
         {selected.length > 0 && <button type="button" className="min-h-10 underline"

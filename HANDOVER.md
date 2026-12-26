@@ -6,6 +6,14 @@
 
 ---
 
+## 2026-12-26 · P6.4 project data files
+
+Python runs accept selected project data and adjacent lab fixtures. CSV
+requires the updated server and uploader. Previously skipped CSV files need
+a new upload. No schema change. A packaged Chromium check with simulated
+project endpoints passed ten checkpoints across three local lab solutions.
+The next step is P6.5 Learn and Code. Release and deployment remain separate.
+
 ## 2026-12-26 · P6.1–P6.3 coding workspace
 
 The [roadmap](docs/ROADMAP.md) targets v2.28.0. The Library and project

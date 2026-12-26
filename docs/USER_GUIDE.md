@@ -1185,7 +1185,7 @@ following filename rules apply.
 
 Project uploads accept PDFs, Markdown, plain text and supported UTF-8
 source and configuration files, including Python, C/C++, JavaScript,
-shell scripts, JSON, YAML and Makefiles. Opening a source preview never runs code. PNG, JPEG, WebP, `.raw` and `.bin` files are downloadable
+shell scripts, JSON, YAML and Makefiles. Opening a source preview never runs code. PNG, JPEG, WebP, `.csv`, `.raw` and `.bin` files are downloadable
 attachments excluded from indexing and chat. Raster images also have a
 preview. The default non-PDF limit is 10 MB per file. Unsupported files
 are counted separately. Hidden files, hidden directories and `node_modules`
@@ -1334,9 +1334,9 @@ If the browser cannot confirm isolation, execution stays unavailable.
 
 **Run a single script offline.** While connected, choose **Save Python for
 offline use** and wait for **Python saved**. Keep this tab and preview open.
-Clear any selected helpers, disconnect and run the working copy. You can
+Clear any selected project files, disconnect and run the working copy. You can
 continue editing and running it without a connection. Reloading the app,
-opening project files, fetching helpers and sending chat messages need a
+opening project files, fetching supporting files and sending chat messages need a
 connection.
 
 This option saves only the five public Python runtime files (about 13 MB)
@@ -1346,25 +1346,49 @@ The runtime is shared by users of the same site and browser profile. Choose
 context such as HTTPS. If the browser clears storage or the runtime changes,
 save Python again while connected.
 
-To import a helper, select it under **Include Python files** before running.
+To import a helper, select it under **Include project files** before running.
 For example, if `main.py` uses `from parts.math_ops import double`, select
 `parts/math_ops.py`. Select any other modules that helper imports too,
 including package initialization files where needed. Importing a module
 can execute its code. Check the selection before running.
 
-Choose up to eight extra files totaling 512 KiB in the script’s folder or
-its subfolders. Use unique paths with simple Python names such as
+Choose up to eight extra files totaling 512 KiB, including data files.
+Select modules from the script’s folder or its subfolders. Use unique paths
+with simple Python names such as
 `math_ops.py` (letters A–Z, digits and underscores, starting with a letter
 or underscore). Each multi-file run needs a connection to recheck the
 project and download the selected versions. If a file changes or access
 is denied, refresh the project and review your selection. **Clear selection**
-keeps your edits and removes the helpers from the next run.
+keeps your edits and removes the supporting files from the next run.
 
 For a small Python exercise, open the test script and select its helper
 modules from the same exercise folder. Keep starter and solution files
-separate. A successful `unittest.main()` run shows **Finished**. A test
-that reads a separate JSON file or binary sample needs a local Python
-environment until the playground supports those files.
+separate. A successful `unittest.main()` run shows **Finished**.
+
+**Use lab data.** Select the required `.json`, `.csv`, `.bin` or `.raw`
+files under **Include project files**. Each run reads fresh copies. A script
+can read all selected data and print it, so only select files it needs.
+Use simple filenames such as `board-v2.json` or `pixels.raw`. Avoid spaces,
+hidden paths and duplicate names in the same folder.
+
+For example, open `lab/starter/check.py`. Select `numbers.csv` from
+`starter` and `../fixtures/board.json` from the adjacent `fixtures` folder.
+A script directly in `starter` or `solution` can use this shared data folder.
+Python modules from the sibling folder stay out of the selection.
+
+```python
+from pathlib import Path
+import csv
+import json
+
+board = Path(__file__).parent.parent / "fixtures" / "board.json"
+print(json.loads(board.read_text()))
+with open("numbers.csv", newline="") as rows:
+    print(next(csv.reader(rows)))
+```
+
+If CSV files were skipped on a previous upload, add them to the project
+after updating both the app and server.
 
 If you have Chat access and Python reports an error, choose **Review error
 for chat**. The suggested question includes the exception type and, when

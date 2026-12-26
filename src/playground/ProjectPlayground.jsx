@@ -4,20 +4,20 @@ import ProjectPreview from '../components/projects/ProjectPreview'
 import ScratchPlayground from './ScratchPlayground'
 
 export default function ProjectPlayground({ api, projectId, theme }) {
-  const [files, setFiles] = useState(null)
+  const [documents, setDocuments] = useState(null)
   const [selected, setSelected] = useState('')
   const [opened, setOpened] = useState([''])
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     api.documents(projectId, controller.signal).then(rows => {
-      if (!controller.signal.aborted) setFiles(rows.filter(row =>
-        row.state !== 'attachment' && /\.py$/i.test(row.name)))
+      if (!controller.signal.aborted) setDocuments(rows)
     }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => controller.abort()
   }, [api, projectId])
   if (failed) return <p role="alert">Could not load Python files. Reopen the project to retry.</p>
-  if (!files) return <p role="status">Loading Python files…</p>
+  if (!documents) return <p role="status">Loading Python files…</p>
+  const files = documents.filter(row => row.state !== 'attachment' && /\.py$/i.test(row.name))
   const duplicates = duplicateFileLabels(files)
   const label = file => duplicates.has(file.id)
     ? `${file.name} · ${duplicates.get(file.id)} · v${file.version}` : file.name
@@ -67,7 +67,7 @@ export default function ProjectPlayground({ api, projectId, theme }) {
         </div>
         {opened.map(id => <div key={id} hidden={selected !== id}>
           {id ? <ProjectPreview editorOnly workspace={theme} api={api}
-            doc={files.find(file => file.id === id)} projectId={projectId} documents={files} />
+            doc={files.find(file => file.id === id)} projectId={projectId} documents={documents} />
             : <ScratchPlayground workspace={theme} />}
         </div>)}
       </div>

@@ -8,7 +8,7 @@
  */
 export const ACCEPTED_EXT = ['.pdf', '.md', '.markdown', '.txt', '.py', '.c', '.h', '.cpp', '.hpp', '.sh',
   '.json', '.yaml', '.yml', '.template', '.js', '.jsx', '.ts', '.tsx', '.css', '.sql', '.rs', '.go',
-  '.java', '.toml', '.bin', '.raw', '.jpg', '.jpeg', '.png', '.webp'];
+  '.java', '.toml', '.csv', '.bin', '.raw', '.jpg', '.jpeg', '.png', '.webp'];
 const PDF_MAGIC = [37, 80, 68, 70, 45]; // %PDF-
 
 export function isHiddenPart(part) {
@@ -69,7 +69,7 @@ const TYPES = [
   ['java', 'Java', '.java'], ['go', 'Go', '.go'], ['rust', 'Rust', '.rs'], ['shell', 'Shell script', '.sh'],
   ['sql', 'SQL', '.sql'], ['json', 'JSON', '.json'], ['yaml', 'YAML', '.yaml', '.yml'], ['toml', 'TOML', '.toml'],
   ['template', 'Template', '.template'], ['jpeg', 'JPEG image', '.jpg', '.jpeg'], ['png', 'PNG image', '.png'],
-  ['webp', 'WebP image', '.webp'], ['binary', 'Binary data', '.bin'], ['raw', 'Raw data', '.raw'],
+  ['webp', 'WebP image', '.webp'], ['csv', 'CSV data', '.csv'], ['binary', 'Binary data', '.bin'], ['raw', 'Raw data', '.raw'],
   ['none', 'No extension'],
 ].map(([id, label, ...exts]) => ({ id, label, exts }));
 

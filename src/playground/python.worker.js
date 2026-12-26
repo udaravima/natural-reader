@@ -56,19 +56,19 @@ self.onmessage = async ({data: {assets, code, filename, helpers}, ports}) => {
     return;
   }
   send({state: 'Running'});
+  const root = helpers.some(file => file.fixture) ? '/workspace/script' : '/workspace';
+  const script = root + '/' + filename;
   try {
-    const root = '/workspace';
-    const script = root + '/' + filename;
-    python.FS.mkdir(root);
+    python.FS.mkdirTree(root);
     python.FS.chdir(root);
     python.FS.writeFile(script, code);
-    for (const {path, bytes} of helpers) {
-      const target = root + '/' + path;
+    for (const {path, bytes, fixture} of helpers) {
+      const target = (fixture ? '/workspace' : root) + '/' + path;
       python.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')));
       python.FS.writeFile(target, bytes);
     }
     python.globals.set('__file__', script);
-    python.runPython("sys.path.insert(0, '/workspace'); sys.argv = [__file__]");
+    python.runPython("sys.path.insert(0, __file__.rsplit('/', 1)[0]); sys.argv = [__file__]");
     // unittest.main() and command-line programs commonly exit with status zero.
     // Check the actual exit code in Python rather than parsing the traceback.
     python.globals.set('_playground_source', code);
@@ -89,7 +89,7 @@ finally:
     // Keep the message, source lines and stdout out of the proposed chat draft.
     const type = /^[A-Za-z_][A-Za-z0-9_]{0,79}$/.test(error?.type || '') ? error.type : 'a Python error';
     const frame = [...String(error).matchAll(/File "(\/workspace\/[^"]+)", line (\d{1,6})/g)].at(-1);
-    const line = frame?.[1] === '/workspace/' + filename ? frame[2] : null;
+    const line = frame?.[1] === script ? frame[2] : null;
     send({state: 'Python error', output, summary: line ? `${type} on line ${line}` : type});
   }
 };
