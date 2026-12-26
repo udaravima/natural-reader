@@ -64,8 +64,9 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
           onClick={() => { setSelected([]); setResult({}) }}>Clear selection</button>}
       </fieldset>
   const runtimeInfo = <>
-      <p className="text-xs">Python · 10 seconds per run · Runtime about 13 MB ·{' '}
+      <p className="text-xs">Python · 10 seconds after startup · Runtime about 13 MB ·{' '}
         <a href="/python-notices.txt" className="underline" target="_blank" rel="noopener noreferrer">Runtime licenses (new tab)</a>
+        {workspace && <> · <a href="/playground-notices.txt" className="underline" target="_blank" rel="noopener noreferrer">Editor and formatter licenses (new tab)</a></>}
       </p>
       <OfflinePython busy={result.busy} loadFailed={!!result.loadFailed} />
   </>
@@ -75,7 +76,7 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
       {open ? 'Close playground' : 'Open Python playground'}
     </button>}
     {open && <div className="space-y-2 rounded-lg border border-current/20 p-3">
-      <p>Run a temporary copy on this device. Only run code you trust. Large programs can freeze this tab. {workspace && 'Runs stop after 10 seconds.'}</p>
+      <p>Run a temporary copy on this device. Only run code you trust. Large programs can freeze this tab. {workspace && 'The 10-second run timer starts after Python loads.'}</p>
       {drafts && <DraftControls store={drafts} edits={edits} entry={entry} code={code} source={source}
         busy={result.busy} resume={value => { setSelected([]); setResult({}); setCode(value) }} />}
       {workspace ? <details>

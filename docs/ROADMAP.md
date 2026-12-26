@@ -97,19 +97,20 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
   for single-file execution in an open tab. Test missing, damaged and removed
   caches, unavailable storage and a production build with networking off.
   Keep project files out of this cache and recheck helper access online.
-- [ ] **P5.7 Release review.** Desktop browser checks, a narrow-screen
-  accessibility scan and primary runtime license notices are in place.
-  Finish the [physical phone and distribution checks](TESTING.md#python-playground-release-checks).
+- [x] **P5.7 Release review.** Verified offline behavior on three desktop
+  engines and one Android phone. Include runtime notices and generate the
+  editor and formatter notices with each build. See the [checks and limits](TESTING.md#python-playground-release-checks).
+  Recovery after forced memory pressure remains unverified.
 - [x] **P5.8 Server execution decision.** Defer a separate service. Browser
-  Python handles small module-based exercises. The next gap is selecting
-  local data files for exercises, which a server would still need to solve.
+  Python handles small module-based exercises. P6.4 added explicit selection of
+  project data files for exercises.
   A separate service adds per-run compute, queue management, patching
   and isolation costs. Revisit if measured demand for native packages or
   device memory limits justifies those costs.
 
 ## P6 — Engineering coursework in the Python playground
 
-Aim for P6.1–P6.3 in v2.28.0. Keep the quick editor, explicit runs,
+The [v2.28.0 candidate](Release_notes/RELEASE_NOTES_v2.28.0.md) includes P6.1–P6.8. Keep the quick editor, explicit runs,
 temporary copies and the browser sandbox. Never send code to chat automatically.
 
 - [x] **P6.1 Dedicated workspace.** Load CodeMirror on demand, follow the

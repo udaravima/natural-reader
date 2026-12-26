@@ -6,6 +6,14 @@
 
 ---
 
+## 2026-12-26 · v2.28.0 candidate
+
+[Upgrade and rollback](docs/Release_notes/RELEASE_NOTES_v2.28.0.md) cover
+the P6 workspace and CSV attachments. Rebuild both components. Schema 047
+and extension 0.3.1 remain unchanged. Editor and formatter notices are
+generated from installed packages. See the [phone and desktop checks](docs/TESTING.md#physical-phone-checks).
+A forced low-memory eviction was not tested. Deployment remains separate.
+
 ## 2026-12-26 · P6.8 visual debugging
 
 Run with trace records a bounded replay inside the existing worker.

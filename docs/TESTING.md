@@ -955,7 +955,10 @@ Run `npm run test:browser -- --grep "Python|Learn and Code"` with the matching P
 Chromium installed. Use synthetic files and mocked application endpoints.
 Check a 360 × 720 viewport for keyboard access, horizontal overflow and
 accessibility violations. Run the production build with `npm run build`.
-Verify that `dist/python-notices.txt` accompanies the assets. When upgrading
+Verify that `dist/python-notices.txt` and `dist/playground-notices.txt`
+accompany the assets. The latter is generated from the installed editor,
+parser and formatter packages, including their dependencies. Run
+`npx vitest run vite.python.test.js` to check the key notices. When upgrading
 Pyodide, compare its version and the lockfile's Python version with the
 notices. Review the bundled third-party components before distribution.
 
@@ -993,7 +996,22 @@ and the absence of a document. The Chromium suite separately checks a
 blocked request and fresh filesystems. These checks do not certify the
 playground for hostile code.
 
-### Device check still needed
+### Physical phone checks
+
+The v2.28.0 candidate was exercised on Android 13 with Chrome 159
+at a 384 CSS pixel viewport using a local build and synthetic project
+responses. The keyboard appeared and the editor accepted key events.
+Formatting, step replay, offline isolation output, switching away and
+back, stopping a loop and restarting worked. Four offline runs each
+allocated a 4 MiB byte array. Three timed repeats took 21.7–22.2 seconds
+each including interpreter startup. The original tab stayed loaded.
+After reconnecting, a selected test imported the edited module and the
+error review offered an unsent question. The coding pane fit its width.
+
+This covers one device under ordinary load. It does not establish recovery
+after forced memory pressure or a browser process eviction. Chromium 159,
+Firefox 162 and WebKit 27.2 also passed desktop checks for local formatting,
+offline execution and replay at 360 CSS pixels.
 
 On a physical phone, repeat the offline check. Switch apps, return, stop
 a run and run again. Check the keyboard, scrolling, error review, selection
