@@ -127,7 +127,7 @@ export default function ProjectDocRow({ theme, api, project, doc, documents, sam
         </span>
       </div>
 
-      {preview && <ProjectPreview key={doc.doc_id} api={api} doc={doc} />}
+      {preview && <ProjectPreview key={JSON.stringify([project.id, doc.doc_id, doc.name, doc.version])} projectId={project.id} documents={documents} api={api} doc={doc} />}
       <DocTags theme={theme} doc={doc} canEdit={can.file_docs} helperOn={helperOn} busy={busy} activeTag={activeTag}
         onTag={onTag}
         onSave={(body) => run(() => api.setDescribed(project.id, doc.id, body), `Saved the tags of ${doc.name}.`)}

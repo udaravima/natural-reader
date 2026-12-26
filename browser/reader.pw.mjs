@@ -709,3 +709,112 @@ test('static tour compares two identically named files without an API', async ({
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
     expect(requests.some(path => path.startsWith('/v1/'))).toBe(false);
 });
+
+async function previewPythonError(page) {
+    await start(page);
+    await page.route('**/v1/projects/hill', route => route.fulfill({
+        json: { id: 'hill', name: 'Hill', my_role: 'reader', can: {} },
+    }));
+    await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: [
+        { id: 'one', name: 'lesson.py', doc_id: projects[0].doc_id, version: 1, state: 'indexed' },
+    ] }));
+    await page.route('**/v1/docs/*/file', route => route.fulfill({
+        contentType: 'text/plain', body: "print('sample output')\nraise ValueError('sample detail')",
+    }));
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: 'Open project Hill' }).click();
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await page.getByText('Open Python playground').click();
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.getByText('Run Python', { exact: true }).click();
+    await page.getByText('Review error for chat').click({ timeout: 15000 });
+}
+
+test('Python error review transfers only edited text and waits for Send', async ({ page }) => {
+    const turns = [];
+    page.on('request', request => {
+        if (request.url().endsWith('/turns')) turns.push(request.postDataJSON());
+    });
+    await previewPythonError(page);
+    const review = page.getByLabel('Message for a new chat');
+    await expect(review).toHaveValue(/ValueError on line 2/);
+    expect(await review.inputValue()).not.toMatch(/sample|lesson\.py|Traceback/);
+    await review.fill('Explain ValueError in simple terms.');
+    await page.getByText('Open draft in Chat').click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Explain ValueError in simple terms.');
+    await page.getByRole('button', { name: 'Show Sidebar' }).click();
+    await page.locator('select:visible').selectOption('ollama:test');
+    await page.getByRole('button', { name: 'Close sidebar' }).click();
+    expect(turns).toHaveLength(0);
+    await page.getByTitle('Send (Enter)').click();
+    await expect.poll(() => turns.length).toBe(1);
+    expect(turns[0].message).toMatchObject({ content: 'Explain ValueError in simple terms.', attachments: [] });
+    expect(turns[0].context).toMatchObject({ project_id: null, doc_id: null });
+    expect(turns[0].context.project_ids).toBeUndefined();
+    expect(turns[0].context.library).toBeFalsy();
+});
+
+test('Python error review preserves an existing chat draft', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('neural-pdf-chatDraft@test', JSON.stringify('Original draft')));
+    await previewPythonError(page);
+    await expect(page.getByText('Open draft in Chat')).toBeDisabled();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByLabel('Message for a new chat')).toHaveCount(0);
+    await page.getByRole('button', { name: 'View: Library' }).click();
+    await page.getByRole('menuitemradio', { name: 'Chat' }).click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Original draft');
+});
+
+test('Python workspace imports selected modules only and refuses a changed version', async ({ page }) => {
+    await start(page);
+    const docs = ['main.py', 'util.py', 'parts/math_ops.py', 'extra.py'].map((name, i) => ({
+        id: String(i), name, doc_id: String(i).repeat(64), version: 1, state: 'indexed',
+    }));
+    const reads = [];
+    let denyHelper = false;
+    const sources = [
+        "from util import answer\nimport os\nprint(answer, os.path.exists('extra.py'))",
+        'from parts.math_ops import double\nanswer = double(21)',
+        'def double(n): return n * 2',
+    ];
+    await page.route('**/v1/projects/hill', route => route.fulfill({
+        json: { id: 'hill', name: 'Hill', my_role: 'reader', can: {} },
+    }));
+    await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: docs }));
+    await page.route('**/v1/docs/*/file', route => {
+        const index = docs.findIndex(doc => route.request().url().includes(doc.doc_id));
+        reads.push(index);
+        if (denyHelper && index === 1) return route.fulfill({status: 404, json: {}});
+        return route.fulfill({ contentType: 'text/plain', body: sources[index] || '' });
+    });
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: 'Open project Hill' }).click();
+    await page.getByRole('button', { name: 'Open main.py' }).locator('..').getByText('Preview').click();
+    await page.getByText('Open Python playground').click();
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.getByRole('checkbox', { name: 'util.py' }).check();
+    await page.getByRole('checkbox', { name: 'parts/math_ops.py' }).check();
+    expect([...new Set(reads)]).toEqual([0]);
+    reads.length = 0; // StrictMode can mount the entry preview twice.
+    const run = page.getByText('Run Python', { exact: true });
+    await run.click();
+    await expect(page.getByLabel('Python output')).toHaveText('42 False', { timeout: 15000 });
+    await audit(page);
+    expect(reads).toEqual([1, 2]);
+    docs[1].version = 2;
+    await run.click();
+    await expect(page.getByText(/A selected file changed or is unavailable/)).toBeVisible();
+    expect(reads).toEqual([1, 2]);
+    docs[1].version = 1;
+    denyHelper = true;
+    await run.click();
+    await expect.poll(() => reads.length).toBe(3);
+    await expect(page.getByText(/A selected file changed or is unavailable/)).toBeVisible();
+    expect(reads).toEqual([1, 2, 1]);
+    await page.getByText('Clear selection').click();
+    await run.click();
+    await expect(page.getByLabel('Python output')).toContainText('ModuleNotFoundError');
+    expect(reads).toEqual([1, 2, 1]);
+});

@@ -1185,12 +1185,72 @@ following filename rules apply.
 
 Project uploads accept PDFs, Markdown, plain text and supported UTF-8
 source and configuration files, including Python, C/C++, JavaScript,
-shell scripts, JSON, YAML and Makefiles. Source previews display code
-without running it. PNG, JPEG, WebP, `.raw` and `.bin` files are downloadable
+shell scripts, JSON, YAML and Makefiles. Opening a source preview never runs code. PNG, JPEG, WebP, `.raw` and `.bin` files are downloadable
 attachments excluded from indexing and chat. Raster images also have a
 preview. The default non-PDF limit is 10 MB per file. Unsupported files
 are counted separately. Hidden files, hidden directories and `node_modules`
 are skipped silently.
+
+For a Python file, choose **Preview → Open Python playground**. Edit the
+temporary copy and choose **Run Python**. Use `print()` to see a result.
+**Stop** ends a run. **Reset copy** restores the preview text and clears selected files. Closing the
+preview discards edits. The original project file stays unchanged.
+
+This experimental feature is for small scripts you trust. The first run
+loads about 13 MB from the app. Each run starts a fresh Python interpreter
+in your browser with the working copy and any helpers you explicitly select.
+Use the bundled standard library. Interactive input and installing packages
+are unsupported.
+Each tab runs one script at a time. Stop the active script before starting
+one in another preview. Runs have a 10-second timer after startup. The editor accepts up to 100,000
+characters and displays up to 65,536 characters of output after completion.
+There is no hard memory limit. Large programs can freeze the tab.
+If the browser cannot confirm isolation, execution stays unavailable.
+
+**Run a single script offline.** While connected, choose **Save Python for
+offline use** and wait for **Python saved**. Keep this tab and preview open.
+Clear any selected helpers, disconnect and run the working copy. You can
+continue editing and running it without a connection. Reloading the app,
+opening project files, fetching helpers and sending chat messages need a
+connection.
+
+This option saves only the five public Python runtime files (about 13 MB)
+in browser storage. It does not save your script, helpers, edits or output.
+The runtime is shared by users of the same site and browser profile. Choose
+**Remove offline Python** to clear it. Storage requires a secure browser
+context such as HTTPS. If the browser clears storage or the runtime changes,
+save Python again while connected.
+
+To import a helper, select it under **Include Python files** before running.
+For example, if `main.py` uses `from parts.math_ops import double`, select
+`parts/math_ops.py`. Select any other modules that helper imports too,
+including package initialization files where needed. Importing a module
+can execute its code. Check the selection before running.
+
+Choose up to eight extra files totaling 512 KiB in the script’s folder or
+its subfolders. Use unique paths with simple Python names such as
+`math_ops.py` (letters A–Z, digits and underscores, starting with a letter
+or underscore). Each multi-file run needs a connection to recheck the
+project and download the selected versions. If a file changes or access
+is denied, refresh the project and review your selection. **Clear selection**
+keeps your edits and removes the helpers from the next run.
+
+For a small Python exercise, open the test script and select its helper
+modules from the same exercise folder. Keep starter and solution files
+separate. A successful `unittest.main()` run shows **Finished**. A test
+that reads a separate JSON file or binary sample needs a local Python
+environment until the playground supports those files.
+
+If you have Chat access and Python reports an error, choose **Review error
+for chat**. The suggested question includes the exception type and, when
+available, a line number. Review the text and add only the details you want
+to share. Leave out private data. **Cancel** returns to the working copy.
+
+**Open draft in Chat** closes the preview, discards playground edits and
+stores the reviewed draft on this device. It opens a new chat with no
+documents selected. Existing drafts and pending attachments must be cleared
+or sent separately first. Check the model and message, then choose **Send**
+when ready. You can use **Read aloud** on the reply.
 
 Files are sent two at a time, each with its progress. **Stop** finishes the two
 in flight and sends no more; a file that fails keeps the server's reason and a

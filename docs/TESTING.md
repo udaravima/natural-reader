@@ -948,3 +948,41 @@ manually. On a physical Android device test microphone consent, interrupting
 a spoken answer and returning to typing. Check the unpacked extension with
 a real token and two tabs. These checks cover permissions and audio policies
 outside the automated fixtures.
+
+## Python playground release checks
+
+Run `npm run test:browser -- --grep Python` with the matching Playwright
+Chromium installed. Use synthetic files and mocked application endpoints.
+Check a 360 × 720 viewport for keyboard access, horizontal overflow and
+accessibility violations. Run the production build with `npm run build`.
+Verify that `dist/python-notices.txt` accompanies the assets. When upgrading
+Pyodide, compare its version and the lockfile's Python version with the
+notices. Review the bundled third-party components before distribution.
+
+For an offline check, open a disposable script and save Python. Disconnect
+the browser without reloading. Run the following code in the open preview.
+
+```python
+import js
+print(js.origin, hasattr(js, "document"), 6 * 7)
+```
+
+Expect `null False 42`. The production-mode preview fixture passed on
+desktop Chromium, Firefox and WebKit. This checks an opaque worker origin
+and the absence of a document. The Chromium suite separately checks a
+blocked request and fresh filesystems. These checks do not certify the
+playground for hostile code.
+
+### Device check still needed
+
+On a physical phone, repeat the offline check. Switch apps, return, stop
+a run and run again. Check the keyboard, scrolling, error review, selection
+of helper modules after reconnecting and recovery after memory pressure.
+Record the browser version and any tab reloads or freezes. Use disposable
+input because the working copy lives in the tab.
+
+As a desktop reference, four offline runs with a 4 MiB byte array in a
+touch-enabled Chromium viewport started near 214 MiB and peaked near
+365 MiB across browser processes. Measurements used proportional set size
+sampled about every 80 ms. The final sample about 400 ms after completion
+was 252 MiB. A physical phone may use different amounts of memory.
