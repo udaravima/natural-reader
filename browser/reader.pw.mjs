@@ -761,3 +761,54 @@ test('Python error review preserves an existing chat draft', async ({ page }) =>
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Original draft');
 });
+
+test('Python workspace imports selected modules only and refuses a changed version', async ({ page }) => {
+    await start(page);
+    const docs = ['main.py', 'util.py', 'parts/math_ops.py', 'extra.py'].map((name, i) => ({
+        id: String(i), name, doc_id: String(i).repeat(64), version: 1, state: 'indexed',
+    }));
+    const reads = [];
+    let denyHelper = false;
+    const sources = [
+        "from util import answer\nimport os\nprint(answer, os.path.exists('extra.py'))",
+        'from parts.math_ops import double\nanswer = double(21)',
+        'def double(n): return n * 2',
+    ];
+    await page.route('**/v1/projects/hill', route => route.fulfill({
+        json: { id: 'hill', name: 'Hill', my_role: 'reader', can: {} },
+    }));
+    await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: docs }));
+    await page.route('**/v1/docs/*/file', route => {
+        const index = docs.findIndex(doc => route.request().url().includes(doc.doc_id));
+        reads.push(index);
+        if (denyHelper && index === 1) return route.fulfill({status: 404, json: {}});
+        return route.fulfill({ contentType: 'text/plain', body: sources[index] || '' });
+    });
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: 'Open project Hill' }).click();
+    await page.getByRole('button', { name: 'Open main.py' }).locator('..').getByText('Preview').click();
+    await page.getByText('Open Python playground').click();
+    await page.getByRole('checkbox', { name: 'util.py' }).check();
+    await page.getByRole('checkbox', { name: 'parts/math_ops.py' }).check();
+    expect([...new Set(reads)]).toEqual([0]);
+    reads.length = 0; // StrictMode can mount the entry preview twice.
+    const run = page.getByText('Run Python', { exact: true });
+    await run.click();
+    await expect(page.getByLabel('Python output')).toHaveText('42 False', { timeout: 15000 });
+    expect(reads).toEqual([1, 2]);
+    docs[1].version = 2;
+    await run.click();
+    await expect(page.getByText(/A selected file changed or is unavailable/)).toBeVisible();
+    expect(reads).toEqual([1, 2]);
+    docs[1].version = 1;
+    denyHelper = true;
+    await run.click();
+    await expect.poll(() => reads.length).toBe(3);
+    await expect(page.getByText(/A selected file changed or is unavailable/)).toBeVisible();
+    expect(reads).toEqual([1, 2, 1]);
+    await page.getByText('Clear selection').click();
+    await run.click();
+    await expect(page.getByLabel('Python output')).toContainText('ModuleNotFoundError');
+    expect(reads).toEqual([1, 2, 1]);
+});

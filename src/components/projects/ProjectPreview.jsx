@@ -2,7 +2,7 @@ import PythonPlayground from '../../playground/PythonPlayground';
 import { useEffect, useState } from 'react';
 import { highlightToElements, loadHighlighter, useHighlighterReady } from '../markdown/highlight';
 
-export default function ProjectPreview({ api, doc }) {
+export default function ProjectPreview({ api, doc, projectId, documents }) {
   const [content, setContent] = useState(null);
   const ready = useHighlighterReady();
   const image = doc.state === 'attachment';
@@ -24,6 +24,6 @@ export default function ProjectPreview({ api, doc }) {
   return <><pre className="max-h-96 overflow-auto rounded-lg p-3 bg-black/5 text-xs">
     <code className="hljs">{(ready && highlightToElements(content.value, ext === 'h' ? 'c' : ext)) || content.value}</code>
   </pre>
-    {ext === 'py' && <PythonPlayground source={content.value} />}
+    {ext === 'py' && <PythonPlayground source={content.value} entry={doc} {...{ api, projectId, documents }} />}
   </>;
 }

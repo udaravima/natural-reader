@@ -1,11 +1,16 @@
 import ErrorReview from './ErrorReview'
-import { useEffect, useRef, useState } from 'react'
+import { entryName, helperChoices, loadHelpers, matchesFile, MAX_HELPERS } from './workspace'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { runPython } from './run'
 
-export default function PythonPlayground({ source }) {
+export default function PythonPlayground({ source, api, entry, projectId, documents }) {
   const [open, setOpen] = useState(false)
   const [code, setCode] = useState(source)
   const [result, setResult] = useState({})
+  const [selected, setSelected] = useState([])
+  const choices = useMemo(() => open && projectId ? helperChoices(entry, documents ?? []) : [],
+    [open, entry, projectId, documents])
+  const stale = selected.some(file => !choices.some(candidate => matchesFile(candidate, file)))
   const dispose = useRef(null)
   useEffect(() => () => dispose.current?.(), [])
   function stop() {
@@ -14,7 +19,8 @@ export default function PythonPlayground({ source }) {
   }
   function run() {
     setResult({state: 'Loading Python…', busy: true})
-    dispose.current = runPython(code, setResult)
+    dispose.current = runPython(code, setResult, entryName(entry),
+      signal => loadHelpers(api, projectId, entry, selected, signal))
   }
   return <section className="my-2 text-sm">
     <button type="button" className="underline min-h-10" aria-expanded={open}
@@ -23,15 +29,40 @@ export default function PythonPlayground({ source }) {
     </button>
     {open && <div className="space-y-2 rounded-lg border border-current/20 p-3">
       <p>Run a temporary copy on this device. Only run code you trust. Large programs can freeze this tab.</p>
-      <p className="text-xs">Python · Single file · 10 seconds per run · First run loads about 13 MB</p>
+      <p className="text-xs">Python · 10 seconds per run · First run loads about 13 MB</p>
+      {(choices.length > 0 || selected.length > 0) && <fieldset disabled={result.busy}
+        className="min-w-0 rounded border border-current/20 p-2">
+        <legend className="px-1">Include Python files ({selected.length}/{MAX_HELPERS})</legend>
+        <p className="text-xs">Select trusted modules from this folder or below. Imports can run code.
+          Up to 512 KiB combined. Files are fetched when you run.</p>
+        <div className="max-h-44 overflow-auto">
+          {choices.map(file => {
+            const checked = selected.some(item => matchesFile(item, file))
+            return <label key={file.id} className="flex min-h-10 cursor-pointer items-center gap-2 break-all">
+              <input type="checkbox" checked={checked} disabled={!checked && selected.length >= MAX_HELPERS}
+                onChange={() => {
+                  setResult({})
+                  setSelected(checked ? selected.filter(item => !matchesFile(item, file)) : [...selected, file])
+                }} />
+              {file.path}
+            </label>
+          })}
+        </div>
+        {selected.length > 0 && <p className="break-all text-xs">
+          Selected for this run — {selected.map(file => file.path).join(', ')}
+        </p>}
+        {stale && <p role="alert">A selected file changed. Clear the selection before running.</p>}
+        {selected.length > 0 && <button type="button" className="min-h-10 underline"
+          onClick={() => { setSelected([]); setResult({}) }}>Clear selection</button>}
+      </fieldset>}
       <textarea aria-label="Python working copy" spellCheck={false} autoCapitalize="off"
         className="w-full rounded bg-black/10 p-2 font-mono text-sm" rows={12}
         value={code} readOnly={result.busy} onChange={e => { setCode(e.target.value); setResult({}) }} />
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
-          disabled={result.busy || !code.trim() || code.length > 100000} onClick={run}>Run Python</button>
+          disabled={result.busy || stale || !code.trim() || code.length > 100000} onClick={run}>Run Python</button>
         {result.busy && <button type="button" onClick={stop}>Stop</button>}
-        <button type="button" onClick={() => { stop(); setCode(source); setResult({}) }}>Reset copy</button>
+        <button type="button" onClick={() => { stop(); setSelected([]); setCode(source); setResult({}) }}>Reset copy</button>
         <span role="status">{code.length > 100000 ? 'Limit of 100,000 characters' : result.state}</span>
       </div>
       {result.output && <pre aria-label="Python output" className="max-h-64 overflow-auto rounded bg-black/10 p-2 text-xs">{result.output}{result.output.length === 65536 && '\n[Output limit reached]'}</pre>}

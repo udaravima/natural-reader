@@ -6,7 +6,7 @@ import lock from 'pyodide/pyodide-lock.json?url'
 import bootstrap from './python.worker.js?raw'
 import frameHtml from './frame.html?raw'
 
-export function runPython(code, update) {
+export function runPython(code, update, filename, loadHelpers) {
   const controller = new AbortController()
   const frame = document.createElement('iframe')
   frame.hidden = true
@@ -32,20 +32,27 @@ export function runPython(code, update) {
     timer = setTimeout(() => finish('Stopped after 10 seconds'), 10000)
     update({state: 'Running', busy: true})
   }
-  const files = Object.entries({loader, asm, wasm, stdlib, lock})
-  Promise.all(files.map(async ([key, url]) => {
-    const response = await fetch(url, {signal: controller.signal, credentials: 'omit', mode: 'same-origin'})
-    if (!response.ok) throw new Error()
-    return [key, await response.arrayBuffer()]
-  })).then(entries => {
+  async function start() {
+    const helpers = await loadHelpers(controller.signal).catch(error => {
+      finish(error.message)
+    })
+    if (controller.signal.aborted) return
+    const files = Object.entries({loader, asm, wasm, stdlib, lock})
+    const entries = await Promise.all(files.map(async ([key, url]) => {
+      const response = await fetch(url, {signal: controller.signal, credentials: 'omit', mode: 'same-origin'})
+      if (!response.ok) throw new Error()
+      return [key, await response.arrayBuffer()]
+    }))
     if (controller.signal.aborted) return
     const assets = Object.fromEntries(entries)
     frame.onload = () => {
       frame.onload = null
-      frame.contentWindow.postMessage({bootstrap, code, assets}, '*', [port2, ...Object.values(assets)])
+      if (controller.signal.aborted) return
+      frame.contentWindow.postMessage({bootstrap, code, filename, helpers, assets}, '*', [port2, ...Object.values(assets)])
     }
     frame.srcdoc = frameHtml
     document.body.append(frame)
-  }).catch(() => finish('Could not load Python. Check your connection and retry.'))
+  }
+  start().catch(() => finish('Could not load Python. Check your connection and retry.'))
   return dispose
 }

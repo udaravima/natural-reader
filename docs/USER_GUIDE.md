@@ -1193,17 +1193,32 @@ are skipped silently.
 
 For a Python file, choose **Preview → Open Python playground**. Edit the
 temporary copy and choose **Run Python**. Use `print()` to see a result.
-**Stop** ends a run. **Reset copy** restores the preview text. Closing the
+**Stop** ends a run. **Reset copy** restores the preview text and clears selected files. Closing the
 preview discards edits. The original project file stays unchanged.
 
 This experimental feature is for small scripts you trust. The first run
 loads about 13 MB from the app. Each run starts a fresh Python interpreter
-in your browser with only the current copy. It has no project folder,
-interactive input or package installer. Use the bundled standard library.
+in your browser with the working copy and any helpers you explicitly select.
+Use the bundled standard library. Interactive input and installing packages
+are unsupported.
 Runs have a 10-second timer after startup. The editor accepts up to 100,000
 characters and displays up to 65,536 characters of output after completion.
 There is no hard memory limit. Large programs can freeze the tab.
 If the browser cannot confirm isolation, execution stays unavailable.
+
+To import a helper, select it under **Include Python files** before running.
+For example, if `main.py` uses `from parts.math_ops import double`, select
+`parts/math_ops.py`. Select any other modules that helper imports too,
+including package initialization files where needed. Importing a module
+can execute its code. Check the selection before running.
+
+Choose up to eight extra files totaling 512 KiB in the script’s folder or
+its subfolders. Use unique paths with simple Python names such as
+`math_ops.py` (letters A–Z, digits and underscores, starting with a letter
+or underscore). Each multi-file run needs a connection to recheck the
+project and download the selected versions. If a file changes or access
+is denied, refresh the project and review your selection. **Clear selection**
+keeps your edits and removes the helpers from the next run.
 
 If you have Chat access and Python reports an error, choose **Review error
 for chat**. The suggested question includes the exception type and, when

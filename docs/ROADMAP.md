@@ -90,7 +90,9 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
   display plain text, stop long runs and reset without saving.
 - [x] **P5.4 Explain errors.** Review an editable question, preserve existing drafts
   and verify that only an explicit Send submits the message without project files.
-- [ ] **P5.5 Multiple files.** Select each input explicitly and verify access.
+- [x] **P5.5 Multiple files.** Select Python helpers explicitly and recheck
+  access and versions on each multi-file run. Verify nested imports, omitted
+  files, changed versions and denied downloads.
 - [ ] **P5.6 Offline use.** Test cold and warm starts and review package sizes.
 - [ ] **P5.7 Release review.** Check mobile memory pressure, browser compatibility,
   accessibility, distribution notices and isolation on the packaged build.

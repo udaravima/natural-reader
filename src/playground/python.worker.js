@@ -1,5 +1,5 @@
 // Loaded as text into a disposable worker on an opaque origin.
-self.onmessage = async ({data: {assets, code}, ports}) => {
+self.onmessage = async ({data: {assets, code, filename, helpers}, ports}) => {
   self.onmessage = null;
   const send = ports[0].postMessage.bind(ports[0]);
   // Require evidence of CSP enforcement in this worker before accepting code.
@@ -57,14 +57,27 @@ self.onmessage = async ({data: {assets, code}, ports}) => {
   }
   send({state: 'Running'});
   try {
-    python.runPython(code, {filename: 'playground.py'});
+    const root = '/workspace';
+    const script = root + '/' + filename;
+    python.FS.mkdir(root);
+    python.FS.chdir(root);
+    python.FS.writeFile(script, code);
+    for (const {path, bytes} of helpers) {
+      const target = root + '/' + path;
+      python.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')));
+      python.FS.writeFile(target, bytes);
+    }
+    python.globals.set('__file__', script);
+    python.runPython("sys.path.insert(0, '/workspace'); sys.argv = [__file__]");
+    python.runPython(code, {filename: script});
     python.runPython("__import__('sys').stdout.flush(); __import__('sys').stderr.flush()");
     send({state: 'Finished', output});
   } catch (error) {
     write(String(error));
     // Keep the message, source lines and stdout out of the proposed chat draft.
     const type = /^[A-Za-z_][A-Za-z0-9_]{0,79}$/.test(error?.type || '') ? error.type : 'a Python error';
-    const line = [...String(error).matchAll(/File "playground\.py", line (\d{1,6})/g)].at(-1)?.[1];
+    const frame = [...String(error).matchAll(/File "(\/workspace\/[^"]+)", line (\d{1,6})/g)].at(-1);
+    const line = frame?.[1] === '/workspace/' + filename ? frame[2] : null;
     send({state: 'Python error', output, summary: line ? `${type} on line ${line}` : type});
   }
 };
