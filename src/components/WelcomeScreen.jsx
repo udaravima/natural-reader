@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import PlaygroundLauncher from '../playground/PlaygroundLauncher';
+import ScratchPlayground from '../playground/ScratchPlayground';
 import LibraryPicker from './LibraryPicker';
 import ReadingSample from './ReadingSample';
 import { FolderOpen, Upload, BookOpen, FileText, FileCode, Trash2, Library } from 'lucide-react';
@@ -40,6 +42,10 @@ export default function WelcomeScreen({
                                 <Library size={18} aria-hidden="true" /> From Library
                             </button>
                         )}
+                        <PlaygroundLauncher theme={theme} label="Python playground"
+                            className={`border ${theme.border} ${theme.bgSecondary} ${theme.hover}`}>
+                            <ScratchPlayground />
+                        </PlaygroundLauncher>
                         {openFolder && (
                             <button onClick={openFolder} className={`border ${theme.border} ${theme.bgSecondary} ${theme.hover}`}>
                                 <FolderOpen size={18} aria-hidden="true" /> Open folder
@@ -51,7 +57,7 @@ export default function WelcomeScreen({
                         {showLibrary && <LibraryPicker theme={theme} apiHost={apiHost} apiPort={apiPort} onOpen={onOpenLibraryDoc} />}
                     </div>
                     <div className={`mt-4 text-sm ${theme.textMuted}`}>
-                        <span className="hidden md:inline">Or drop a file here · </span>PDF, TXT or Markdown
+                        <span className="hidden md:inline">Or drop a file here · </span>PDF, TXT, Markdown or Python
                     </div>
                     <details className="mt-4 text-sm">
                         <summary className="cursor-pointer py-3 font-semibold text-blue-600">Getting started</summary>

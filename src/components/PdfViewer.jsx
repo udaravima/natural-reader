@@ -1,3 +1,5 @@
+import PlaygroundLauncher from '../playground/PlaygroundLauncher';
+import PythonPlayground from '../playground/PythonPlayground';
 import ReadingControls from './ReadingControls';
 import { usePersistedState } from '../hooks/usePersistedState';
 import { useState } from 'react';
@@ -20,7 +22,7 @@ export default function PdfViewer({
     darkMode,
     effectiveIsMobile,
     pdfDoc,
-    fileType,
+    fileType, pythonFile, docLoadId,
     textItems,
     currentSentenceIndex,
     currentPage, setCurrentPage, goToNextPage, goToPrevPage, goToPage,
@@ -169,6 +171,11 @@ export default function PdfViewer({
                         </button>
                     </div>
 
+                    {pythonFile && (
+                        <PlaygroundLauncher key={docLoadId} theme={theme} label="Run Python" filename={pythonFile.entry.name}>
+                            <PythonPlayground embedded {...pythonFile} />
+                        </PlaygroundLauncher>
+                    )}
                     {onSpeed && <ReadingControls theme={theme} reflow={isText || isMarkdown}
                         style={reading} setStyle={setReading} speed={playbackSpeed} onSpeed={onSpeed} sleepTimer={sleepTimer} offline={offline}
                         scale={scale} setScale={setScale} />}

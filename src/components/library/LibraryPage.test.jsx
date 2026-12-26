@@ -68,7 +68,7 @@ describe('LibraryPage', () => {
     apiFetch.mockImplementation(async (h, p, path) => json(200, path === '/v1/projects' ? projects : docs));
     render(<LibraryPage theme={theme} apiHost="" apiPort="" showToast={vi.fn()} />);
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Projects', 'Documents']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Projects', 'Documents', 'Playground']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     expect(await screen.findByRole('button', { name: 'Open project Project A' })).toBeTruthy();
     expect(screen.queryByTestId('doc-row-d1')).toBeNull();

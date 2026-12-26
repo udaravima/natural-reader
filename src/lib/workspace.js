@@ -3,7 +3,7 @@
 // snapshot (in-memory). The rest of the app is backend-agnostic.
 
 const MD_EXT = /\.(md|markdown)$/i;
-const TEXT_EXT = /\.txt$/i;
+const TEXT_EXT = /\.(txt|py)$/i;
 
 export function isMarkdownPath(p) { return MD_EXT.test(p || ''); }
 export function isTextPath(p) { return TEXT_EXT.test(p || ''); }

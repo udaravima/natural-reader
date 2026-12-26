@@ -1,3 +1,4 @@
+import ProjectPlayground from '../../playground/ProjectPlayground';
 import DescriptionDraft from '../DescriptionDraft';
 import SectionTabs from '../SectionTabs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -10,7 +11,7 @@ import MembersTab from './MembersTab';
 import ActivityTab from './ActivityTab';
 import PhoneTab from './PhoneTab';
 
-const TABS = [['documents', 'Documents'], ['members', 'Members'], ['activity', 'Activity'], ['phone', 'Phone']];
+const TABS = [['documents', 'Documents'], ['playground', 'Playground'], ['members', 'Members'], ['activity', 'Activity'], ['phone', 'Phone']];
 
 /**
  * One project (A0 §10): header (name, description, my role, Edit / Leave /
@@ -37,6 +38,7 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
     try {
       const fresh = await api.get(projectId);
       setProject(fresh);
+      if (!fresh.my_role) setTab(previous => previous === 'playground' ? 'documents' : previous);
       if (!fresh.can.phone) setTab(previous => previous === 'phone' ? 'documents' : previous);
       if (!fresh.can.edit) setEditing(false); // lost the right to edit: leave the form
     } catch (e) {
@@ -162,10 +164,13 @@ export default function ProjectPage({ theme, apiHost, apiPort, projectId, curren
       )}
 
       <SectionTabs label="Project sections" theme={theme}
-        tabs={TABS.filter(([key]) => key !== 'phone' || can.phone)} active={tab} onSelect={setTab}>
+        tabs={TABS.filter(([key]) => (key !== 'phone' || can.phone) && (key !== 'playground' || project.my_role))} active={tab} onSelect={setTab}>
       {tab === 'documents' && (
         <ProjectDocsTab theme={theme} api={api} project={project} showToast={showToast} onOpenDoc={onOpenDoc}
           onRefused={reload} onChanged={changed} />
+      )}
+      {tab === 'playground' && project.my_role && (
+        <ProjectPlayground key={project.id} api={api} projectId={project.id} theme={theme} />
       )}
       {tab === 'members' && (
         <MembersTab theme={theme} api={api} project={project} currentUserId={currentUserId} showToast={showToast}

@@ -299,7 +299,7 @@ export default function Header({
                 </button>
                 <ProfileMenu theme={theme} user={user} apiHost={apiHost} apiPort={apiPort} darkMode={darkMode} setDarkMode={setDarkMode} onOpenSettings={onOpenSettings} onOpenPhoneLines={onOpenPhoneLines} onLogout={onLogout} />
 
-                <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".pdf,.txt,.md,.markdown,text/plain,text/markdown,application/pdf" className="hidden" />
+                <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".pdf,.txt,.py,.md,.markdown,text/plain,text/markdown,application/pdf" className="hidden" />
             </div>
         </header>
     );

@@ -53,10 +53,12 @@ describe('pickEntryFile', () => {
 });
 
 describe('isNavigable', () => {
-    it('accepts md/markdown/txt only', () => {
+    it('accepts Markdown, plain text and Python', () => {
         expect(isNavigable('a.md')).toBe(true);
         expect(isNavigable('a.markdown')).toBe(true);
         expect(isNavigable('a.txt')).toBe(true);
+        expect(isNavigable('starter/exercise.PY')).toBe(true);
+        expect(isNavigable('exercise.pyc')).toBe(false);
         expect(isNavigable('a.png')).toBe(false);
     });
 });

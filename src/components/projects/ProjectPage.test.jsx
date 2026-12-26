@@ -143,6 +143,7 @@ describe('ProjectPage', () => {
     const adminCan = can({ edit: true, manage_members: true, manage_owners: true, remove_docs: true, delete: true, leave: false });
     render_(proj({ my_role: null, can: adminCan }), { onAskProject: vi.fn(), isAdmin: true });
     expect(await screen.findByRole('button', { name: 'Delete project' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Playground' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ask about this project' })).toBeNull();
   });
 

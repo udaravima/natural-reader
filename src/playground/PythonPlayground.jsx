@@ -4,8 +4,8 @@ import { entryName, helperChoices, loadHelpers, matchesFile, MAX_HELPERS } from 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { runPython } from './run'
 
-export default function PythonPlayground({ source, api, entry, projectId, documents }) {
-  const [open, setOpen] = useState(false)
+export default function PythonPlayground({ source, api, entry, projectId, documents, embedded = false }) {
+  const [open, setOpen] = useState(embedded)
   const [code, setCode] = useState(source)
   const [result, setResult] = useState({})
   const [selected, setSelected] = useState([])
@@ -23,11 +23,11 @@ export default function PythonPlayground({ source, api, entry, projectId, docume
     dispose.current = runPython(code, setResult, entryName(entry),
       signal => loadHelpers(api, projectId, entry, selected, signal))
   }
-  return <section className="my-2 text-sm">
-    <button type="button" className="underline min-h-10" aria-expanded={open}
+  return <section className="my-2 min-w-0 text-sm" data-own-keys>
+    {!embedded && <button type="button" className="underline min-h-10" aria-expanded={open}
       onClick={() => { if (result.busy) stop(); setOpen(!open) }}>
       {open ? 'Close playground' : 'Open Python playground'}
-    </button>
+    </button>}
     {open && <div className="space-y-2 rounded-lg border border-current/20 p-3">
       <p>Run a temporary copy on this device. Only run code you trust. Large programs can freeze this tab.</p>
       <p className="text-xs">Python · 10 seconds per run · Runtime about 13 MB ·{' '}
