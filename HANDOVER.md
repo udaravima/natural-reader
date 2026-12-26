@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-26 · v2.27.0 release preparation
+
+The experimental [Python playground](docs/Release_notes/RELEASE_NOTES_v2.27.0.md)
+uses browser resources. See the [device check](docs/TESTING.md#python-playground-release-checks)
+before recommending it for phone use. P5.8 defers server execution.
+Deployment stays with the operator. P3.2 still needs a participant and written terms.
+
 ## 2026-12-25 · v2.26.0 release preparation
 
 Development through #49 completes P4. Read the [local bookmark transition

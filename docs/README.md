@@ -1,6 +1,8 @@
 # Natural Reader documentation
 
-**Published version** [v2.26.0](https://github.com/udaravima/natural-reader/releases/tag/v2.26.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.26.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.27.0](https://github.com/udaravima/natural-reader/releases/tag/v2.27.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.27.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+
+[v2.27.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.27.0.md) covers the experimental Python playground, offline storage and browser limits.
 
 [v2.26.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.26.0.md) covers reader themes, interrupted saves and the change to local bookmarks.
 
