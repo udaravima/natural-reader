@@ -6,7 +6,7 @@
 
 ---
 
-## 2026-12-26 · v2.28.0 candidate
+## 2026-12-26 · v2.28.0 release
 
 [Upgrade and rollback](docs/Release_notes/RELEASE_NOTES_v2.28.0.md) cover
 the P6 workspace and CSV attachments. Rebuild both components. Schema 047

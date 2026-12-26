@@ -2,7 +2,7 @@
 
 [Track progress in issue #13](https://github.com/udaravima/natural-reader/issues/13) · [Release notes](Release_notes/) · [Testing](TESTING.md)
 
-Start from [v2.27.1](Release_notes/RELEASE_NOTES_v2.27.1.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
+Start from [v2.28.0](Release_notes/RELEASE_NOTES_v2.28.0.md), which includes migrations through 047. Assign release numbers when scope is ready. Fix regressions and data loss risks first.
 
 ## Resume after a break
 
@@ -110,7 +110,7 @@ P0.1 to P1.3 are finished: branch protection, the dependency baseline, the [rest
 
 ## P6 — Engineering coursework in the Python playground
 
-The [v2.28.0 candidate](Release_notes/RELEASE_NOTES_v2.28.0.md) includes P6.1–P6.8. Keep the quick editor, explicit runs,
+The [v2.28.0 release](Release_notes/RELEASE_NOTES_v2.28.0.md) includes P6.1–P6.8. Keep the quick editor, explicit runs,
 temporary copies and the browser sandbox. Never send code to chat automatically.
 
 - [x] **P6.1 Dedicated workspace.** Load CodeMirror on demand, follow the
