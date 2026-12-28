@@ -81,15 +81,14 @@ async def run_convert_job(doc_id: str, options: dict[str, Any]) -> None:
                 raise RuntimeError("No retained PDF for this document")
 
             stored = doc_storage.resolve_stored(row[0])
-            # Docling runs inside this process, so a document past the limits (extract_worker.py) is stopped here.
-            # Any other failure to read it is Docling's to report: a scan has no text for the first reader.
+            # Docling runs inside this process, so it gets only a document that was read to the end within the limits
+            # (extract_worker.py). A failure counts too: it may have come before the page that is past one. A scan
+            # is no failure, it just has no text.
             try:
                 await extract_worker.read_file(stored, "pdf")
-            except extract.TooMuch as e:
+            except (extract.TooMuch, RuntimeError) as e:
                 await progress.close()
-                raise RuntimeError(f"Could not convert: {e}.") from None
-            except RuntimeError:
-                pass
+                raise RuntimeError(f"Could not convert: {str(e).rstrip('.')}.") from None
 
             try:
                 converted = await docling_convert.convert_pdf_to_markdown_pages(

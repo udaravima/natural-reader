@@ -12,9 +12,10 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from server.auth import deps
 from server.auth.users import resolve_or_provision_user, set_status
@@ -132,6 +133,40 @@ async def test_an_upload_stops_being_read_at_the_cap(app, db_conn, monkeypatch, 
     assert body["detail"]["error"] == "too_large" and body["detail"]["limit_mb"] == 2
     assert taken < 4 * MIB
     assert not list(doc_storage.storage_dir().rglob("*.part"))
+
+
+@pytest.mark.parametrize("which", UPLOADS)
+@pytest.mark.parametrize("free, most", [([100], 1), ([5000, 5000, 100], 20)], ids=["already short", "runs short"])
+async def test_an_upload_stops_being_read_when_the_disk_runs_short(app, db_conn, monkeypatch, which, free, most):
+    """An upload waits in the temporary folder until all of it has arrived. Many large ones at once must not fill the
+    disk there: each looks again as it goes."""
+    monkeypatch.setenv("PDF_UPLOAD_MAX_MB", "100")
+    monkeypatch.setenv("UPLOAD_MIN_FREE_MB", "1000")
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: free.pop(0) if len(free) > 1 else free[0])
+    free = list(free)
+    alice = await _person(db_conn, "alice")
+    app.dependency_overrides[deps.get_current_user] = lambda: alice
+    pid = await seed.make_project(db_conn, alice.user_id, "P")
+    head = part("file", b"%PDF-", "big.pdf")[:-2]
+    status, body, taken = await call(app, "POST", UPLOADS[which].replace(PROJECT, str(pid), 1),
+                                     [head] + [b"x" * (MIB // 4)] * 200)   # 50 MB offered
+    assert status == 507 and body["detail"]["error"] == "not_enough_space"
+    assert taken < most * MIB
+
+
+@pytest.mark.parametrize("free_mb, total_mb, fits", [(990, 100_000, False), (1100, 100_000, True), (990, 2000, True),
+                                                     (490, 2000, False)])
+def test_the_temporary_folder_keeps_room_too(monkeypatch, tmp_path, free_mb, total_mb, fits):
+    """In the container it shares a disk with Postgres. A small one of its own (a tmpfs) keeps a quarter free."""
+    monkeypatch.setenv("DOC_STORAGE_DIR", str(tmp_path))
+    monkeypatch.setenv("UPLOAD_MIN_FREE_MB", "1000")
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: 50_000)
+    monkeypatch.setattr(doc_storage.shutil, "disk_usage", lambda _p: mock.Mock(total=total_mb * MIB, free=free_mb * MIB))
+    if fits:
+        return doc_storage.require_spool_room(5 * MIB)
+    with pytest.raises(HTTPException) as refused:
+        doc_storage.require_spool_room(5 * MIB)
+    assert refused.value.status_code == 507
 
 
 async def test_an_upload_without_a_file_names_the_field(app, db_conn):

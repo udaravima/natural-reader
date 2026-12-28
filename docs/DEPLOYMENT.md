@@ -901,7 +901,8 @@ so a batch never runs more than `WORKERS` indexing jobs at once. Two settings:
 A small file can unpack into gigabytes of text, so the backend reads each document
 in a process of its own, with four limits. A document past one is marked failed,
 with the reason, and nothing else on the server is affected. Convert with Docling
-applies the same limits before it starts.
+applies the same limits before it starts, and refuses a PDF that can't be read to
+the end within them. A scan is fine.
 
 | Variable | Default | What it limits |
 |---|---|---|

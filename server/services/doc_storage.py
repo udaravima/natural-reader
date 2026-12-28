@@ -16,6 +16,7 @@ import math
 import os
 import re
 import shutil
+import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,7 +117,18 @@ def free_mb() -> int:
 
 def require_room(size: int, *, stored: bool = False) -> None:
     """507 unless `size` more bytes leave the reserve free. `stored`: those bytes are on the disk already."""
-    needed, free, reserve = math.ceil(size / MIB), free_mb(), reserve_mb()
+    _keep_free(math.ceil(size / MIB), free_mb(), reserve_mb(), stored)
+
+
+def require_spool_room(size: int) -> None:
+    """require_room for an upload still arriving, with `size` bytes to come. It waits in the temporary folder, which
+    in the container shares a disk with Postgres. A small one of its own (a tmpfs) keeps a quarter free instead."""
+    require_room(size)
+    temp = shutil.disk_usage(tempfile.gettempdir())
+    _keep_free(math.ceil(size / MIB), temp.free // MIB, min(reserve_mb(), temp.total // MIB // 4), False)
+
+
+def _keep_free(needed: int, free: int, reserve: int, stored: bool) -> None:
     if free < reserve + (0 if stored else needed):
         raise refusal(507, "not_enough_space",
                       f"This upload needs {needed} MB, and the server has {free} MB free, "

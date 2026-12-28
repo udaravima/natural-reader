@@ -24,6 +24,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import ClientDisconnect
 
 from .http_errors import refusal
+from .services import doc_storage
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,7 @@ DEFAULT_MAX_BODY = MIB
 COUNTS_ITS_OWN = 1 << 40      # bytes; for a route that signs the caller in first and counts what it reads itself
 FORM_FIELD_MAX = 64 * 1024    # bytes in one text field of an upload form
 _FORM_ROOM = MIB              # an upload form's framing and text fields, on top of the file
+_ROOM_EVERY = 8 * MIB         # how much of an upload arrives between two looks at the free space
 
 Fields = TypeVar("Fields", bound=BaseModel)
 
@@ -80,7 +82,7 @@ async def _parse(request: Request, limit_mb: int) -> FormData:
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
         return FormData()   # nothing in it can be the file: the 422 above says what is missing
     too_large = refusal(413, "too_large", f"File exceeds the {limit_mb} MB limit.", limit_mb=limit_mb)
-    stream = capped_stream(request, limit_mb * MIB + _FORM_ROOM, too_large)
+    stream = _while_there_is_room(request, capped_stream(request, limit_mb * MIB + _FORM_ROOM, too_large))
     bad_form = refusal(400, "bad_form", "The upload couldn't be read.")
     try:
         return await MultiPartParser(request.headers, stream, max_files=1, max_part_size=FORM_FIELD_MAX).parse()
@@ -89,6 +91,20 @@ async def _parse(request: Request, limit_mb: int) -> FormData:
     except ClientDisconnect:   # a closed tab mid-upload is a normal event; nobody sees this answer
         logger.debug("The client disconnected during an upload")
         raise bad_form from None
+
+
+async def _while_there_is_room(request: Request, stream: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """The upload's chunks, raising 507 when what is still to come wouldn't fit: at the start, then again and again,
+    since many may be arriving at once."""
+    declared = request.headers.get("content-length", "")
+    total = int(declared) if declared.isdigit() else 0
+    got = look_at = 0
+    async for chunk in stream:
+        if got >= look_at:
+            doc_storage.require_spool_room(max(total - got, 0))
+            look_at = got + _ROOM_EVERY
+        got += len(chunk)
+        yield chunk
 
 
 def _checked(form: FormData, fields: type[Fields]) -> Fields:

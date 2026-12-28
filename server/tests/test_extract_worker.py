@@ -149,7 +149,36 @@ async def test_docling_never_sees_a_document_past_the_limits(db_conn, as_user, m
     await doc_convert_job.run_convert_job(doc_id, {})
     cur = await db_conn.execute("SELECT conversion_state, conversion_error FROM documents WHERE doc_id = %s", (doc_id,))
     state, error = await cur.fetchone()
-    assert state == "conversion_failed" and "3,000 pages" in error
+    assert state == "conversion_failed"
+    assert error == "Could not convert: the document has 3,000 pages, and this server reads at most 200."
+
+
+async def test_docling_never_sees_a_document_the_limited_reader_gave_up_on(db_conn, as_user, monkeypatch):
+    """One bad page ends the reading early, so nobody knows whether the rest is within the limits."""
+    called = []
+
+    async def convert(*_a, **_kw):
+        called.append(1)
+        raise RuntimeError("Docling was called")
+
+    async def unreadable(*_a):
+        raise RuntimeError("Failed to load page.")
+
+    data = repeated_page_pdf("Words on the page.", 2)
+    doc_id = hashlib.sha256(data).hexdigest()
+    async with as_user(await _member(db_conn, "u-alice")) as c:
+        await _upload(c, "a.pdf", data)
+    monkeypatch.setattr(docling_convert, "convert_pdf_to_markdown_pages", convert)
+    monkeypatch.setattr(extract_worker, "read_file", unreadable)
+    await doc_convert_job.run_convert_job(doc_id, {})
+    cur = await db_conn.execute("SELECT conversion_state, conversion_error FROM documents WHERE doc_id = %s", (doc_id,))
+    assert await cur.fetchone() == ("conversion_failed", "Could not convert: Failed to load page.") and not called
+
+
+async def test_a_scan_is_no_failure_to_the_limited_reader(tmp_path):
+    """Convert goes on only after a clean reading, and a scan has no text at all: that must not count as an error."""
+    got = await extract_worker.read_file(_file(tmp_path, "scan.pdf", repeated_page_pdf("", 3)), "pdf")
+    assert (got.chunks, got.page_count) == ([], 3)
 
 
 def test_removing_picture_references_stays_quick():

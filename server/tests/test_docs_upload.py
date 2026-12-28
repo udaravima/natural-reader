@@ -242,7 +242,7 @@ async def test_an_upload_never_eats_into_the_free_space_kept_for_the_server(db_c
         r = await _upload(c, "a.txt", TEXT)
         assert r.status_code == 507 and r.json()["detail"]["error"] == "not_enough_space"
         assert await _doc(db_conn, _sha(TEXT)) is None
-        assert list((store / ".staging").iterdir()) == []
+        assert list(store.rglob("*.part")) == []
         monkeypatch.setenv("UPLOAD_MIN_FREE_MB", "99")
         assert (await _upload(c, "a.txt", TEXT)).status_code == 202
 
