@@ -509,6 +509,20 @@ spans several files:
 | `test_llm_router.py` | provider-config parsing (`INFERENCE_PROVIDERS` + `INFERENCE_<NAME>_*`), `<provider>:model` id resolution, the no-config single-`ollama` fallback, a bare pre-C1 model name routing to the first `ollama`-kind provider, a stalled provider timing out of the model list (`LIST_TIMEOUT_S`) without hiding the others |
 | `test_chat_sessions_api.py` | session CRUD, `POST /v1/chat/sessions/import` (legacy-chat copy, create-only) |
 
+### Limits on requests, documents and people
+
+| File | Covers |
+|---|---|
+| `test_body_limits.py` | sign-in and project roles are checked before an upload is read; the 1 MB default for every other route, and the routes with a limit of their own; the sample nginx site allows 100 MB only where files go. **A new route that takes a large body must be added here** |
+| `test_extract_worker.py` | reading a document in a child process: each limit (pages, characters, memory, time), a child that crashes, no secrets in its environment, cancelling kills it, Convert can't get round the limits |
+| `test_docs_upload.py`, `test_upload_plan.py` | `UPLOAD_MIN_FREE_MB` for every kind of upload |
+| `test_speech_engines.py` | the recording formats browsers and phones make, and bodies that aren't recordings |
+| `test_chat_store.py`, `test_chat_store_locking.py`, `test_chat_turns.py` | `CHAT_MAX_ACTIVE_TURNS`: per person, not counting a dead worker's reply, and 16 started at the same moment on a real pool |
+| `test_auth_users.py` | which changed email a sign-in takes up |
+| `test_container_files.py` | the realm file: lockout, password length, who edits an email, the `kc-admin-api` scope; that `deploy/keycloak-update-realm.sh` sets the same; the sample Keycloak proxy. The script itself was run on throwaway realms: 26.8.1 upgraded to 26.8.3, and a v2.28.0 realm upgraded from 26.8.3 to 26.8.4 |
+| `test_startup_script.py` | `./startup.sh upgrade-keycloak`: replaces Keycloak and nothing else, and says what is left to do when a step fails |
+| `ChatMedia.test.jsx` | a chat link names its site, and asks before an address that carries text is opened or previewed |
+
 ### Model-router config
 
 `test_model_router.py` (pure env-parsing unit tests):

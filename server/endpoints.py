@@ -20,8 +20,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from . import db
 from .auth.deps import Principal, require_read_aloud
 from .health import health_payload
+from .http_body import DEFAULT_MAX_BODY
 from .model import engines, kokoro
-from .schemas import TTSRequest, BatchTTSRequest
+from .schemas import MAX_BATCH_CHARS, MAX_SENTENCES, MAX_TEXT_CHARS, BatchTTSRequest, TTSRequest
 from .tts_language import phonemes
 from .tts_lanes import KokoroLanes
 
@@ -36,6 +37,11 @@ lanes = KokoroLanes(engines)
 # engines mixed words between sentences and crashed (2026-11-29). kokoro-onnx 0.6.1 also locks it internally; this
 # lock covers older versions requirements.txt allows. It takes milliseconds; the ONNX render runs in parallel.
 _phonemizer = threading.Lock()
+
+# The longest JSON the caps in schemas.py allow, in bytes: 6 for a character written as an escape (backslash-u and
+# four digits), 4 for a sentence's quotes and comma, and the other fields. They follow the caps' own settings.
+TEXT_MAX_BODY = 6 * MAX_TEXT_CHARS + 1024
+BATCH_MAX_BODY = 6 * MAX_BATCH_CHARS + 4 * MAX_SENTENCES + 1024
 
 # 499: the client closed the request (nginx's code); nobody reads this reply.
 CLIENT_GONE = 499
@@ -83,7 +89,7 @@ async def health_check():
     return health_payload(model_loaded=kokoro is not None, db_ready=db.is_ready())
 
 
-@router.post("/v1/synthesize")
+@router.post("/v1/synthesize", max_body_size=max(DEFAULT_MAX_BODY, TEXT_MAX_BODY))
 async def synthesize(request: TTSRequest, http_request: Request,
                      _: Principal = Depends(require_read_aloud)):
     """
@@ -123,7 +129,7 @@ async def synthesize(request: TTSRequest, http_request: Request,
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/v1/batch_synthesize")
+@router.post("/v1/batch_synthesize", max_body_size=max(DEFAULT_MAX_BODY, BATCH_MAX_BODY))
 async def batch_synthesize(
     request: BatchTTSRequest, http_request: Request, _: Principal = Depends(require_read_aloud)
 ):

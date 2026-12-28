@@ -2,13 +2,13 @@
 // Local mode is gone). The turn itself is src/lib/chatStream.js.
 export const MODELS_PATH = '/v1/inference/models';
 
-// 429 from the server means the daily token budget is gone.
+// The budget a 429 reports when the daily tokens are gone; null for any other refusal, other 429s included.
 export async function budgetDetail(res) {
   if (res.status !== 429) return null;
   try {
     const body = await res.json();
     const detail = body?.detail;
-    return detail && typeof detail === 'object' ? detail : null;
+    return detail && typeof detail === 'object' && 'remaining_tokens' in detail ? detail : null;
   } catch {
     return null;
   }

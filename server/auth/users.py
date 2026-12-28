@@ -153,7 +153,8 @@ async def resolve_or_provision_user(
     unchanged (A0 §3.1).
 
     `email_verified` must reflect the OIDC `email_verified` claim: an email is
-    only trusted to CLAIM a pre-provisioned account when the IdP verified it.
+    only trusted to CLAIM a pre-provisioned account, or to replace a known
+    person's stored one, when the IdP verified it.
     The first-user-admin path (branch 3) is not email-based and so is unaffected.
 
     `capabilities`, when not None, is the token's realm-role-derived capability
@@ -163,14 +164,22 @@ async def resolve_or_provision_user(
     branch 2 once BOOTSTRAP_ADMIN_EMAIL has pinned it), and a brand-new
     self-registered user is provisioned with no capabilities.
     """
-    # 1) Known identity — refresh email/display_name, return it.
+    # 1) Known identity — refresh its names, and its email if the IdP verified
+    #    the new one and no other account holds it. People can often edit their
+    #    own address at the IdP; unchecked, they could take a colleague's.
     found = await _fetch_by(conn, "oidc_iss=%s AND oidc_sub=%s", (iss, sub))
     if found:
         await conn.execute(
-            "UPDATE users SET email=%s, display_name=COALESCE(%s, display_name), "
+            "UPDATE users SET display_name=COALESCE(%s, display_name), "
             f"{_NAMES_SET}, updated_at=now() WHERE id=%s AND kind = 'person'",
-            (email, display_name, username, first_name, last_name, found["id"]),
+            (display_name, username, first_name, last_name, found["id"]),
         )
+        if email_verified:
+            await conn.execute(
+                "UPDATE users SET email=%(email)s WHERE id=%(id)s "
+                "AND NOT EXISTS (SELECT 1 FROM users WHERE email=%(email)s)",
+                {"email": email, "id": found["id"]},
+            )
         if capabilities is not None:
             await set_capabilities(conn, found["id"], capabilities)
         return await get_user(conn, found["id"])

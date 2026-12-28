@@ -69,6 +69,7 @@ migration commits on its own, and a worker only serves once they have all run.
 | --- | --- |
 | `./startup.sh start` | builds the image if needed, then runs Postgres, SearXNG, Keycloak (see below) and the backend, all detached; a backend still on an older image is recreated on the new one |
 | `./startup.sh rebuild` | ship new code: rebuild the image, recreate only the backend; Postgres and Keycloak keep running (after a `stop`, they are started first). **Also run it after changing `.env`:** the backend container reads `.env` only when it is created, so `start` (which reuses a container whose image hasn't changed) and `podman restart` keep the old values |
+| `./startup.sh upgrade-keycloak` | move the compose Keycloak to the version this release names, then [bring its realm up to date](#bring-an-older-realm-up-to-date). Replaces nothing else. [Back up](MAINTENANCE.md#backup-and-restore) first; nobody can sign in while it restarts |
 | `./startup.sh logs` | follow the backend's output (the rotating `server.log` is still written under `LOG_DIR`) |
 | `./startup.sh stop` | stop and remove the containers; volumes and `data/` stay |
 
@@ -272,8 +273,8 @@ for a *fresh* database.
 
 **Fix the live realm** one of two ways:
 
-- **Admin console:** `https://auth.example.com/admin` → realm `natural-reader` →
-  Clients → `natural-reader` → Settings → **Valid redirect URIs**: add
+- **Admin console:** `https://auth.example.com/admin` (the sample proxy opens it
+  only to the addresses you list there) → realm `natural-reader` → Clients → `natural-reader` → Settings → **Valid redirect URIs**: add
   `https://chat.example.com/v1/auth/callback`; **Web origins**: add
   `https://chat.example.com` → Save.
 - **`kcadm` (scriptable):** run inside the container (needs the *master* admin
@@ -308,6 +309,32 @@ or `kcadm` (`-s 'attributes."post.logout.redirect.uris"=https://chat.example.com
 delimited by **`##`**, not spaces or commas (`+` is the special token meaning
 "reuse the Valid Redirect URIs"). A space-delimited value is silently parsed as
 one bogus URI and matches nothing.
+
+#### Bring an older realm up to date
+
+The same trap: what a newer release adds to the realm file never reaches a realm that
+already exists. One made by v2.28.0 or older needs this, once:
+
+```bash
+./startup.sh upgrade-keycloak         # Keycloak itself, then its realm
+./deploy/keycloak-update-realm.sh     # or the realm alone; with Docker: ENGINE=docker ./deploy/keycloak-update-realm.sh
+```
+
+It asks for the *master* admin's password, and changes three things:
+
+1. **The app's right to call Keycloak's admin API.** Since Keycloak 26.8.2 the
+   service account needs the `kc-admin-api` client scope, and an upgrade doesn't add
+   it. Without it, **Admin → People** can't enroll anyone or change a role: it
+   answers "Keycloak lookup failed".
+2. **A pause after 10 wrong passwords** (one minute at first, 15 at most), here and
+   for Keycloak's own admin, and passwords of 12 characters or more. The new length
+   applies when someone next sets a password; nobody is signed out.
+3. **Only an admin can change an email.** The app shows and finds people by email.
+
+To do it by hand in Keycloak's console instead: Clients → `natural-reader-admin` → Client scopes → Add `kc-admin-api` as
+Default; Realm settings → Security defenses → Brute force detection, in both realms;
+Authentication → Policies → Password policy; Realm settings → User profile → `email`
+→ untick **User** under who can edit.
 
 > **Master admin password:** `KC_BOOTSTRAP_ADMIN_PASSWORD` in `.env` (user
 > `admin`) creates the master admin **only on the first boot against an empty
@@ -428,10 +455,16 @@ Too Large`.
 **Cause:** nginx's default `client_max_body_size` is **1 MB**. Document uploads
 go through `POST /v1/docs` and are often much larger.
 
-**Fix:** the `chat.example.com.sample` sets `client_max_body_size 100m;` inside
-the `/v1/` block. Raise it if you expect bigger files, and raise the app's own
-limits with it: `PDF_UPLOAD_MAX_MB` (50) and `TEXT_UPLOAD_MAX_MB` (10) answer 413
-too.
+**Fix:** the `chat.example.com.sample` sets `client_max_body_size 100m;` for the
+routes that take files (a nested block inside `/v1/`) and 2 MB for everything else.
+Raise the 100m if you expect bigger files, and raise the app's own limits with it:
+`PDF_UPLOAD_MAX_MB` (50) and `TEXT_UPLOAD_MAX_MB` (10) answer 413 too.
+
+Don't raise the 2 MB. nginx takes a whole body before it asks the app who sent it,
+so whatever that number allows, a stranger may send to any route. The app holds the
+same line itself: it reads at most 1 MB of an ordinary request (a little more for a
+page of read-aloud text), and an upload only after the sender is signed in and may
+upload there.
 
 ### Trap 6 (minor) — stale `ERR_QUIC_PROTOCOL_ERROR` in Chrome
 
@@ -861,7 +894,31 @@ so a batch never runs more than `WORKERS` indexing jobs at once. Two settings:
 | Variable | Default | What it does |
 |---|---|---|
 | `BULK_UPLOAD_MAX_FILES` | `200` | The most files one plan may name. More is refused whole (`413 too_many_files`), with the number in the message. |
-| `UPLOAD_MIN_FREE_MB` | `1024` | Free space, in MB, the storage folder (`DOC_STORAGE_DIR`) keeps. A plan that would send more than the free space minus this is refused whole (`507 not_enough_space`, naming both numbers), and the upload route refuses a file once the folder is down to it, so a script that skips the plan can't fill the disk either. |
+| `UPLOAD_MIN_FREE_MB` | `1024` | Free space, in MB, the storage folder (`DOC_STORAGE_DIR`) keeps. A plan that would send more than the free space minus this is refused whole (`507 not_enough_space`, naming both numbers). Every upload is checked too, whichever way it comes in: one file into the Library, a new version, or a batch. |
+
+### Limits on reading a document
+
+A small file can unpack into gigabytes of text, so the backend reads each document
+in a process of its own, with four limits. A document past one is marked failed,
+with the reason, and nothing else on the server is affected. Convert with Docling
+applies the same limits before it starts, and refuses a PDF that can't be read to
+the end within them. A scan is fine.
+
+| Variable | Default | What it limits |
+|---|---|---|
+| `EXTRACT_MAX_PAGES` | `10000` | Pages in a PDF. |
+| `EXTRACT_MAX_CHARS` | `20000000` | Characters of text in the whole document (a long novel has about a million). |
+| `EXTRACT_MEMORY_MB` | `1024` | Memory of the reading process, in MB. Linux only. |
+| `EXTRACT_TIMEOUT_S` | `120` | Seconds one document may take. |
+| `BACKEND_MEMORY_LIMIT` | `0` | Memory of the whole backend container, such as `8g`; `0` is no limit. |
+
+The defaults are far above real books: a 5,000-page PDF took 3 seconds and 76 MB,
+and a 10 MB text file 180 MB. Docling's own work isn't covered by the first four,
+so set `BACKEND_MEMORY_LIMIT` if the machine runs other things. It has to hold
+every speech, listening and conversion model you use: watch
+`podman stats natural-reader-backend` on a busy day and leave a few GB above that.
+Past it, the kernel stops the backend, and it starts again. It is read when the
+container is created, so change it with `./startup.sh rebuild`.
 
 An unreadable value (not a whole number, or below 1 for the first, below 0 for
 the second) falls back to the default with one warning in the log. There are no
@@ -1659,13 +1716,14 @@ buffering off for the speech routes. In the sample vhost
 put a nested block inside the `location /v1/ { … }` block. It must repeat
 `proxy_pass` (never inherited into a nested location) and the `proxy_set_header`
 lines (a block that sets any header of its own drops the outer ones), while
-`client_max_body_size` and `proxy_read_timeout` are inherited:
+`proxy_read_timeout` is inherited. Keep the `^~`: without it the sample's block for
+large bodies, which matches by pattern, would win over this one:
 
 ```nginx
     location /v1/ {
         # … the existing block, unchanged …
 
-        location /v1/speech/ {
+        location ^~ /v1/speech/ {
             proxy_pass http://127.0.0.1:8000/v1/speech/;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
@@ -1684,10 +1742,10 @@ block itself, and know that it then applies to PDF uploads too (they then stream
 the backend instead of being buffered first, which is fine for the app but means a
 slow client holds a backend worker for the whole upload). The other way is to raise
 `client_body_buffer_size` above 10 MB. Either way `client_max_body_size` must allow
-a little over 10 MB for `/v1/speech/transcriptions` (the sample vhost's `100m` on
-`/v1/` already does; a stricter limit would turn every recording into a `413`). The
+a little over 10 MB for `/v1/speech/transcriptions` (the sample vhost's block for
+large bodies already does; a stricter limit would turn every recording into a `413`). The
 example block above was run on nginx 1.28.3 over plain http (a recording passed
-through it); it was not run behind https or a real certificate. Test it on yours
+through it, before the `^~` was added); it was not run behind https or a real certificate. Test it on yours
 with `nginx -t` and one recording.
 
 ### https for the microphone

@@ -28,7 +28,11 @@ def _samples(seconds):
 
 
 def _wav(seconds, rate=16000):
-    """Real audio, encoded in memory with PyAV: a quiet sine as WAV."""
+    return _encoded(seconds, "wav", "pcm_s16le", rate)
+
+
+def _encoded(seconds, fmt, codec, rate):
+    """Real audio, encoded in memory with PyAV: a quiet sine."""
     import io
 
     import av
@@ -36,8 +40,8 @@ def _wav(seconds, rate=16000):
     t = np.arange(n) / rate
     pcm = (0.1 * np.sin(2 * np.pi * 440 * t) * 32767).astype(np.int16)
     buf = io.BytesIO()
-    with av.open(buf, "w", format="wav") as out:
-        st = out.add_stream("pcm_s16le", rate=rate)
+    with av.open(buf, "w", format=fmt) as out:
+        st = out.add_stream(codec, rate=rate)
         st.layout = "mono"
         for i in range(0, n, 1024):
             frame = av.AudioFrame.from_ndarray(pcm[i:i + 1024].reshape(1, -1), format="s16", layout="mono")
@@ -388,6 +392,32 @@ def test_decode_capped_garbage_and_no_audio_are_bad_audio():
         decode_capped(b"this is not audio" * 100)
     with pytest.raises(BadAudio):
         decode_capped(b"")
+
+
+@pytest.mark.parametrize("fmt,codec,rate", [("webm", "libopus", 48000), ("ogg", "libopus", 48000), ("mp4", "aac", 44100),
+                                            ("wav", "pcm_s16le", 16000), ("mp3", "libmp3lame", 44100),
+                                            ("flac", "flac", 44100)])
+def test_decode_capped_reads_what_browsers_and_people_record(fmt, codec, rate):
+    assert abs(len(decode_capped(_encoded(2, fmt, codec, rate))) - 2 * 16000) < 3200
+
+
+@pytest.mark.parametrize("name,body", [
+    ("a stream description", b"v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+                             b"m=audio 45871 RTP/AVP 0\r\n"),
+    ("a playlist", b"#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nhttp://127.0.0.1:9/a.ts\n#EXT-X-ENDLIST\n"),
+])
+def test_decode_capped_opens_recordings_only(name, body):
+    """ffmpeg knows hundreds of formats. Some name an address to listen on or fetch, and the one decoding slot waits."""
+    started = time.monotonic()
+    with pytest.raises(BadAudio):
+        decode_capped(body)
+    assert time.monotonic() - started < 1
+
+
+def test_decode_capped_gives_up_on_a_recording_that_takes_too_long(monkeypatch):
+    monkeypatch.setattr(audio_mod, "DECODE_SECONDS", 0)
+    with pytest.raises(BadAudio, match="too long to read"):
+        decode_capped(_wav(2))
 
 
 async def test_openai_over_the_cap_never_reaches_the_transport(monkeypatch):

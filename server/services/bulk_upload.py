@@ -7,52 +7,21 @@ the server holds a file somewhere else.
 """
 from __future__ import annotations
 
-import logging
-import os
-import shutil
 from dataclasses import dataclass, field
 from typing import Any
 
 from ..http_errors import refusal
 from . import doc_storage, doc_versions, people
-
-logger = logging.getLogger(__name__)
+from .doc_storage import whole_setting
 
 MIB = 1024 * 1024
 MAX_FILES_DEFAULT = 200
-RESERVE_MB_DEFAULT = 1024
 NOT_SUPPORTED = "Not a PDF, Markdown or text file."
-
-
-def _setting(env: str, default: int, *, minimum: int) -> int:
-    raw = os.environ.get(env)
-    if raw is None or raw.strip() == "":
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
-        value = minimum - 1
-    if value < minimum:
-        logger.warning("%s=%r is not a whole number of at least %d; using %d", env, raw, minimum, default)
-        return default
-    return value
 
 
 def max_files() -> int:
     """BULK_UPLOAD_MAX_FILES: the most files one plan may name."""
-    return _setting("BULK_UPLOAD_MAX_FILES", MAX_FILES_DEFAULT, minimum=1)
-
-
-def reserve_mb() -> int:
-    """UPLOAD_MIN_FREE_MB: what the storage folder keeps free, in MB."""
-    return _setting("UPLOAD_MIN_FREE_MB", RESERVE_MB_DEFAULT, minimum=0)
-
-
-def free_mb() -> int:
-    """Free space where uploads are stored, in whole MB."""
-    folder = doc_storage.storage_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    return shutil.disk_usage(folder).free // MIB
+    return whole_setting("BULK_UPLOAD_MAX_FILES", MAX_FILES_DEFAULT, minimum=1)
 
 
 def clean_name(raw: str | None) -> str:

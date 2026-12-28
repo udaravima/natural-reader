@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ..db import get_pool, is_ready
-from . import describe_queue, doc_describe, doc_notices, doc_storage, docling_convert, extract, index_queue, rebuild_queue
+from . import describe_queue, doc_describe, doc_notices, doc_storage, extract, extract_worker, index_queue, rebuild_queue
 from .doc_outlines import BOOKMARKS, HEADINGS, NO_OUTLINE, Outline, save_outline
 from .doc_search import ReadableDoc
 from . import embedding_state
@@ -191,12 +191,8 @@ async def _page_source(conn, doc_id: str) -> tuple[list[extract.Chunk], Outline]
     """A converted document's chunks (one per non-empty Markdown page, split)
     and its outline: the headings of those pages."""
     cur = await conn.execute("SELECT page, markdown FROM doc_pages WHERE doc_id = %s ORDER BY page", (doc_id,))
-    pages = [p for p in ((page, docling_convert.strip_figure_refs(md or "").strip())
-                         for page, md in await cur.fetchall()) if p[1]]
-    chunks = extract.split_chunks([extract.Chunk(i, page, "page-md", text)
-                                   for i, (page, text) in enumerate(pages)])
-    entries = extract.outline_from_markdown_pages(pages)
-    return chunks, Outline(entries, extract.opening_line(chunks), HEADINGS if entries else NO_OUTLINE)
+    got = await extract_worker.read_pages([(page, md or "") for page, md in await cur.fetchall()])
+    return got.chunks, Outline(got.outline, got.opening, HEADINGS if got.outline else NO_OUTLINE)
 
 
 def _native_outline(result: extract.Extraction, file_type: str) -> Outline:
@@ -276,7 +272,7 @@ async def run_pipeline(doc_id: str) -> None:
                         await conn.execute(
                             "UPDATE documents SET state = 'extracting', error_message = NULL, "
                             "updated_at = now() WHERE doc_id = %s", (doc_id,))
-                    result = await asyncio.to_thread(extract.extract_file, Path(bytes_path), file_type)
+                    result = await extract_worker.read_file(Path(bytes_path), file_type)
                     if not result.chunks:
                         # e.g. a scanned PDF with no text layer: 'indexed' with
                         # nothing to search would look like success. Docling's
@@ -285,7 +281,7 @@ async def run_pipeline(doc_id: str) -> None:
                         return
                     async with get_pool().connection() as conn:
                         async with conn.transaction():
-                            await replace_chunks(conn, doc_id, extract.split_chunks(result.chunks))
+                            await replace_chunks(conn, doc_id, result.chunks)
                             await save_outline(conn, doc_id, _native_outline(result, file_type))
                     page_count = result.page_count
                     logger.debug("Extracted %d chunks from %d pages for %s",
@@ -298,7 +294,7 @@ async def run_pipeline(doc_id: str) -> None:
                         "WHERE doc_id = %s", (native, page_count, doc_id))
             except Exception as e:
                 logger.error("Extraction failed for %s: %s", doc_id, e)
-                await _fail(doc_id, f"Could not extract text: {e}")
+                await _fail(doc_id, f"Could not extract text: {str(e).removesuffix('.')}.")
                 return
         elif state != "extracted":
             return  # indexing / indexed: nothing to do
@@ -336,12 +332,12 @@ async def run_legacy_swap(doc_id: str) -> None:
                             doc_id, actual_hash)
             return
         try:
-            result = await asyncio.to_thread(extract.extract_file, Path(bytes_path), row[3])
+            result = await extract_worker.read_file(Path(bytes_path), row[3])
             if not result.chunks:
                 logger.warning("Legacy re-extraction of %s produced no chunks; "
                                 "keeping the old index", doc_id)
                 return
-            chunks = extract.split_chunks(result.chunks)
+            chunks = result.chunks
             texts = [c.text for c in chunks]
             vectors = []
             for i in range(0, len(texts), EMBED_BATCH):
@@ -695,8 +691,8 @@ async def _rebuild_source(conn, doc_id: str, row) -> tuple[list[extract.Chunk], 
         return await _page_source(conn, doc_id)
     if extracted_by == "server" and bytes_path and Path(bytes_path).is_file():
         if await asyncio.to_thread(doc_storage.sha256_file, Path(bytes_path)) == doc_id:
-            result = await asyncio.to_thread(extract.extract_file, Path(bytes_path), file_type)
-            return extract.split_chunks(result.chunks), _native_outline(result, file_type)
+            result = await extract_worker.read_file(Path(bytes_path), file_type)
+            return result.chunks, _native_outline(result, file_type)
     cur = await conn.execute("SELECT ord, page, chunk_type, text FROM doc_chunks WHERE doc_id = %s "
                              "ORDER BY ord", (doc_id,))
     chunks = extract.split_chunks([extract.Chunk(*r) for r in await cur.fetchall()])

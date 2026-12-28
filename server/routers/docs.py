@@ -25,10 +25,7 @@ import uuid
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import (
-    APIRouter, Depends, File, Form, HTTPException, Path as PathParam, Response,
-    UploadFile,
-)
+from fastapi import APIRouter, Depends, HTTPException, Path as PathParam, Request, Response
 from fastapi.responses import FileResponse
 from psycopg import errors as pg_errors
 from psycopg.types.json import Jsonb
@@ -46,6 +43,7 @@ from ..auth.authz import (
 )
 from ..auth.deps import Principal, require_capability
 from ..db import get_pool, is_ready
+from ..http_body import COUNTS_ITS_OWN, upload_docs, upload_form
 from ..http_errors import BUSY_MESSAGE, refusal
 from ..services import (
     doc_content, doc_describe, doc_pipeline, doc_storage, doc_versions, docling_convert, docling_limits,
@@ -340,13 +338,17 @@ async def _lock_existing(conn, doc_id: str):
     return await cur.fetchone()
 
 
-@router.post("")
+class LibraryUploadIn(BaseModel):
+    """The text fields beside an upload's `file`."""
+    file_name: str | None = None
+    tags: list[str] = []
+    client_doc_id: str | None = None
+
+
+@router.post("", max_body_size=COUNTS_ITS_OWN, openapi_extra=upload_docs(LibraryUploadIn))
 async def register_document(
+    request: Request,
     response: Response,
-    file: UploadFile = File(...),
-    file_name: str | None = Form(None),
-    tags: list[str] = Form(default=[]),
-    client_doc_id: str | None = Form(None),
     principal: Principal = Depends(require_capability("reader")),
 ) -> dict[str, Any]:
     """Add a file to my library (A1 spec §4). The server hashes the uploaded
@@ -355,8 +357,10 @@ async def register_document(
     job in the queue (`queued`). Proof of possession: nobody gets an entry without
     sending the bytes."""
     _ensure_ready()
-    name = (file_name or file.filename or "").strip()[:255] or "document"
-    staged = await doc_storage.stage_upload(file, name)
+    async with upload_form(request, LibraryUploadIn, limit_mb=doc_storage.largest_cap_mb()) as (file, form):
+        name = (form.file_name or file.filename or "").strip()[:255] or "document"
+        staged = await doc_storage.stage_upload(file, name)
+    client_doc_id = form.client_doc_id
     try:
         doc_id = staged.sha256
         if client_doc_id and client_doc_id != doc_id:
@@ -365,7 +369,7 @@ async def register_document(
             hint = client_doc_id if re.fullmatch(DOC_ID_PATTERN, client_doc_id) else "(malformed)"
             logger.warning("Client hash hint mismatch for user %s: hint %s, server %s",
                            principal.user_id, hint, doc_id)
-        created, existing = await _add_upload_entry(principal.user_id, staged, name, tags)
+        created, existing = await _add_upload_entry(principal.user_id, staged, name, form.tags)
         job = await _after_upload(doc_id, staged, created, existing)
     finally:
         doc_storage.discard(staged)  # no-op once placed

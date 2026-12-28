@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from ..auth import deps, sessions
 from ..auth.config import load_auth_config
+from ..http_body import COUNTS_ITS_OWN
 from ..http_errors import refusal
 from ..services import avatars
 
@@ -31,7 +32,7 @@ async def _read_capped(request: Request, cap: int) -> bytes | None:
     return bytes(body)
 
 
-@router.put("/v1/auth/me/avatar")
+@router.put("/v1/auth/me/avatar", max_body_size=COUNTS_ITS_OWN)
 async def put_avatar(request: Request,
                      principal: deps.Principal = Depends(deps.require_full_credential),
                      conn=Depends(deps.get_conn, scope="function")):

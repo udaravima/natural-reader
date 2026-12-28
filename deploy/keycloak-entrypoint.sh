@@ -28,4 +28,9 @@ for name in OIDC_CLIENT_SECRET KC_ADMIN_CLIENT_SECRET KC_SEED_USER_PASSWORD KC_B
 	fi
 done
 
+# The realm's own minimum (passwordPolicy in realm-export.json). Kept as it is: an existing realm never reads it.
+if [ "${#KC_SEED_USER_PASSWORD}" -lt 12 ]; then
+	echo "natural-reader: KC_SEED_USER_PASSWORD is shorter than 12 characters. If this start creates the realm, Keycloak refuses it and stops with \"invalidPasswordMinLengthMessage\": set a longer one in .env, then start again (an existing realm is unaffected)." >&2
+fi
+
 exec "${KC_BIN:-/opt/keycloak/bin/kc.sh}" "$@"
