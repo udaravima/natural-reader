@@ -213,10 +213,13 @@ def phone_tasks() -> list[asyncio.Task]:
     return [t for t in asyncio.all_tasks() if not t.done() and getattr(t.get_coro(), "__qualname__", "") in names]
 
 
-async def answered(svc, media, sessions, count: int) -> None:
-    """One call that goes through (a fake session), from connect to the caller's hang-up."""
+async def answered(svc, media, sessions, count: int, stay_until=None) -> None:
+    """One call that goes through (a fake session), from connect to the caller's hang-up. The hang-up gives up a
+    pre-read still running, so a test that expects the read passes `stay_until`: the caller stays until it is true."""
     running = asyncio.create_task(svc.handle(media))
     await until(lambda: len(sessions) == count)
+    if stay_until is not None:
+        await until(stay_until)
     media.caller_hangs_up()
     await asyncio.wait_for(running, 5)
 
@@ -313,8 +316,7 @@ async def test_a_keep_alive_too_short_to_bridge_two_ticks_turns_the_refresher_of
     assert ticks.slept == [] and ollama.loads() == []
     [warning] = warnings_naming(caplog, "PHONE_MODEL_KEEP_ALIVE")
     assert "180" in warning.getMessage() and "240" in warning.getMessage()
-    await answered(svc, FakeMedia(made.id), sessions, 1)
-    await until(lambda: len(ollama.loads()) == 1)
+    await answered(svc, FakeMedia(made.id), sessions, 1, stay_until=lambda: len(ollama.loads()) == 1)
     assert ollama.loads()[0]["keep_alive"] == 180
 
 
@@ -509,7 +511,7 @@ async def test_each_accepted_call_reads_its_lines_prompt_once_and_a_refused_call
     off = await line(pool, "ollama:qwen3:8b", on=False)
     svc = phone(CFG)
     for count in (1, 2):
-        await answered(svc, FakeMedia(made.id), sessions, count)
+        await answered(svc, FakeMedia(made.id), sessions, count, stay_until=lambda: len(ollama.prereads()) == count)
         await until(lambda: phone_tasks() == [])
     await asyncio.wait_for(svc.handle(FakeMedia(off.id)), 5)          # `closed`: the line is off
     await asyncio.sleep(0.05)
