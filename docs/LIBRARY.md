@@ -784,8 +784,9 @@ sweep then removes any orphaned content (see "Garbage collection," above).
 `./data/pdfs`) is where uploaded bytes live on disk, one file per document
 id, with a conversion's pictures under `figures/<doc_id>/`. `PDF_UPLOAD_MAX_MB` (50) and `TEXT_UPLOAD_MAX_MB` (10) cap upload size
 by type. A bulk upload's plan names at most `BULK_UPLOAD_MAX_FILES` (200)
-files, and the two bulk upload routes keep `UPLOAD_MIN_FREE_MB` (1024) free in
-the storage folder. All are documented with their defaults in `.env.example`.
+files, and every upload keeps `UPLOAD_MIN_FREE_MB` (1024) free in the storage
+folder. A document past the limits on reading one (pages, characters, memory,
+time: `EXTRACT_*`) is marked failed with the reason. All are documented with their defaults in `.env.example`.
 
 ## Audit log
 

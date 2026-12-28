@@ -5,7 +5,7 @@ import hashlib
 
 import pytest
 
-from server.services import bulk_upload, doc_describe, helper, inference_budget
+from server.services import doc_describe, doc_storage, helper, inference_budget
 from server.tests import seed
 from server.tests.chat_harness import member, shim_pool
 from server.tests.versions_harness import build_versions_app
@@ -40,7 +40,7 @@ def helper_cfg(monkeypatch):
 async def world(db_conn, monkeypatch, store, helper_cfg):
     """Alice owns P, which holds report.pdf (A: indexed, described for P); her library entry for A has its own
     generated values. Rita reads P."""
-    monkeypatch.setattr(bulk_upload, "free_mb", lambda: 10_000_000)
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: 10_000_000)
     _app, as_user = build_versions_app(db_conn, monkeypatch, storage_dir=store)
     shim_pool(monkeypatch, db_conn, doc_describe, helper)
     alice = await member(db_conn, "dr-alice", caps=("reader",))

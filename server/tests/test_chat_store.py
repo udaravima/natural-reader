@@ -239,3 +239,38 @@ async def test_recovery_counts_and_logs_the_claims_it_clears(conn, caplog):
     assert (await _one(conn, "SELECT active_turn_id FROM chat_sessions WHERE id='s-done'"))[0] is None
     assert (await _one(conn, "SELECT status FROM chat_messages WHERE id=%s", (done.turn_id,)))[0] == "complete"
     assert "Cleared 1 stale chat claim(s); 0 streaming repl" in caplog.text
+
+
+async def _begin_capped(user, sid, limit=2):
+    return await store.begin_turn(session_id=sid, user_id=user.user_id, model_id="ollama:m", text="q",
+                                  attachments=[], new_session_pins=None, max_active=limit)
+
+
+async def test_a_person_can_have_only_so_many_replies_being_written(conn):
+    """The daily budget is charged after each step, so replies running side by side could all pass it at once."""
+    alice, bob = await member(conn, "alice"), await member(conn, "bob")
+    first = await _begin_capped(alice, "s-1")
+    await _begin_capped(alice, "s-2")
+    with pytest.raises(store.TooManyTurns):
+        await _begin_capped(alice, "s-3")
+    assert await _one(conn, "SELECT count(*) FROM chat_sessions WHERE id = 's-3'") == (0,)   # no empty chat left behind
+    await _begin_capped(bob, "s-4")                       # someone else's replies don't count
+    with pytest.raises(store.TurnInProgress):
+        await _begin_capped(alice, "s-1")                 # the same chat still says what's wrong with it
+    await _finish(first)
+    await _begin_capped(alice, "s-3")
+
+
+async def test_a_dead_workers_reply_doesnt_count(conn):
+    alice = await member(conn, "alice")
+    await _begin_capped(alice, "s-1", limit=1)
+    await conn.execute("UPDATE chat_sessions SET active_turn_heartbeat_at = now() - interval '2 minutes'")
+    await _begin_capped(alice, "s-2", limit=1)
+
+
+@pytest.mark.parametrize("limit", [None, 0])
+async def test_no_limit_unless_one_is_given(conn, limit):
+    """A phone line's calls all belong to its one service user, so they start turns without a limit."""
+    alice = await member(conn, "alice")
+    for i in range(5):
+        await _begin_capped(alice, f"s-{i}", limit=limit)

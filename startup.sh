@@ -10,6 +10,7 @@
 #                                       backend from its container image.
 #   ./startup.sh stop | down            Stop and remove the containers.
 #   ./startup.sh rebuild | logs         Rebuild/recreate the backend; follow it.
+#   ./startup.sh upgrade-keycloak       Move Keycloak to this release's version.
 #   ./startup.sh enable-autostart       Bring a started stack back after reboot.
 #   ./startup.sh up                     Dev: the backend container runs the
 #                                       working tree, auth DISABLED.
@@ -139,6 +140,11 @@ Commands:
                          backend (after pulling code, or changing
                          DOCLING_ENABLED). Postgres and Keycloak keep running;
                          after a 'stop' they are started first.
+  upgrade-keycloak       Move the compose Keycloak to the version this release
+                         names, then update its realm (asks for the password of
+                         Keycloak's own admin). Back up first: a newer Keycloak
+                         may change its database for good. Touches nothing else;
+                         nobody can sign in while it restarts.
   logs                   Follow the backend container's output.
   enable-autostart       Podman: enable lingering + podman-restart.service so a
                          started stack comes back after a reboot. Docker: a
@@ -717,6 +723,28 @@ cmd_rebuild() {
 	wait_for_backend
 }
 
+# Replace only Keycloak, then bring its realm up to date. `rebuild` never touches Keycloak, and once
+# docker-compose.yml has changed, podman-compose makes `start` recreate Postgres too, under the running backend.
+cmd_upgrade_keycloak() {
+	local engine
+	engine="$(resolve_engine)"
+	load_env_file
+	export_backend_env
+	local_keycloak_wanted \
+		|| die "This server's Keycloak isn't the one in docker-compose.yml (see LOCAL_KEYCLOAK). Upgrade it where it runs; docs/DEPLOYMENT.md, \"Bring an older realm up to date\", lists the realm settings."
+	postgres_running "$engine" || die "Postgres isn't running, and Keycloak keeps its realm there. Run '$0 start' first."
+	log "Fetching the Keycloak image"
+	compose "$engine" pull "$KEYCLOAK_SERVICE" || die "Couldn't fetch the new Keycloak image. The old Keycloak is still running."
+	log "Replacing Keycloak: nobody can sign in until it is back, usually within a minute"
+	compose "$engine" up -d --force-recreate --no-deps "$KEYCLOAK_SERVICE"
+	wait_for_keycloak
+	http_ok "$KEYCLOAK_DISCOVERY_URL" \
+		|| die "Keycloak isn't answering, so its realm wasn't updated. See '$engine logs natural-reader-keycloak', then run '$0 upgrade-keycloak' again."
+	log "Updating the realm"
+	ENGINE="$engine" bash deploy/keycloak-update-realm.sh \
+		|| die "Keycloak is upgraded, but its realm isn't. Fix the cause above, then run 'ENGINE=$engine deploy/keycloak-update-realm.sh'."
+}
+
 cmd_logs() {
 	local engine
 	engine="$(resolve_engine)"
@@ -1008,6 +1036,7 @@ main() {
 		start)              cmd_start ;;
 		stop | down)        cmd_down ;;
 		rebuild)            cmd_rebuild ;;
+		upgrade-keycloak)   cmd_upgrade_keycloak ;;
 		logs)               cmd_logs ;;
 		enable-autostart)   cmd_enable_autostart ;;
 		help | -h | --help) usage ;;

@@ -34,6 +34,10 @@ class TurnInProgress(Exception):
     """Another turn holds this session's claim and its heartbeat is fresh."""
 
 
+class TooManyTurns(Exception):
+    """This person already has as many replies being written, in other chats, as the caller allows."""
+
+
 @dataclass(frozen=True)
 class NewAttachment:
     kind: str
@@ -238,7 +242,7 @@ async def begin_turn(*, session_id: str, user_id: str, model_id: str, text: str,
                      attachments: list[NewAttachment],
                      new_session_pins: list[dict] | None, scope_project_id: Any = KEEP,
                      heard: Heard | None = None, retry_of: str | None = None,
-                     retry_user: str | None = None) -> TurnClaim:
+                     retry_user: str | None = None, max_active: int | None = None) -> TurnClaim:
     """Create the session if new, claim it, and write the user message (with
     attachment bytes) and the streaming assistant message — one transaction,
     committed before the first byte streams (spec §7.3). `scope_project_id`
@@ -246,11 +250,22 @@ async def begin_turn(*, session_id: str, user_id: str, model_id: str, text: str,
     the session's scope as it is. The caller checked access to it. `heard` cuts an
     earlier reply of this chat to what was played, in this transaction: a reply is
     usually saved long before it finishes playing, so sooner than this races nothing,
-    and what never played must not stay in what the model remembers saying."""
+    and what never played must not stay in what the model remembers saying.
+    `max_active` refuses the turn when that many of the person's other chats have a
+    reply being written (None or 0: no limit)."""
     user_mid, asst_mid = new_message_id("u"), new_message_id("a")
     title = title_from_prompt(text)
     async with get_pool().connection() as conn:
         async with conn.transaction():
+            if max_active:
+                # One at a time per person, or turns arriving together would each count the others as not there yet.
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"chat_turns:{user_id}",))
+                cur = await conn.execute(
+                    "SELECT count(*) FROM chat_sessions WHERE user_id = %s AND id <> %s AND active_turn_id IS NOT NULL "
+                    "AND active_turn_heartbeat_at >= now() - make_interval(secs => %s::double precision)",
+                    (user_id, session_id, STALE_AFTER_S))
+                if (await cur.fetchone())[0] >= max_active:
+                    raise TooManyTurns(user_id)
             cur = await conn.execute(
                 # The cut title is marked 'cut': the helper's title after the first reply may replace it (§6).
                 "INSERT INTO chat_sessions (id, title, title_source, model, pins, user_id) "

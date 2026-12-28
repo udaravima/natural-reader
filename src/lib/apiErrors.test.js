@@ -75,5 +75,8 @@ describe('refusalMessage', () => {
         expect(noticeFor(413, { error: 'too_many_files', message: 'At most 2 files.' })).toBe('At most 2 files.');
         expect(noticeFor(507, { error: 'not_enough_space', message: 'Needs 3 MB.' })).toBe('Needs 3 MB.');
         expect(noticeFor(413, { error: 'too_large', limit_mb: 50 })).toBe('File too large (limit 50 MB).');
+        // A proxy's 413, or the server's own for an ordinary request, names no limit.
+        expect(noticeFor(413, 'Content Too Large')).toBe('File too large.');
+        expect(noticeFor(413, null, { tooLarge: 'Attachments' })).toBe('Attachments too large.');
     });
 });

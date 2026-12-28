@@ -9,11 +9,12 @@ from __future__ import annotations
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..auth import deps
 from ..auth.authz import assert_holds_upload, require_project_role
+from ..http_body import COUNTS_ITS_OWN, upload_docs, upload_form
 from ..http_errors import refusal
 from ..services import describe_queue, doc_describe, doc_pipeline, doc_storage, doc_versions, helper, index_queue, people
 from . import docs as docs_router
@@ -188,13 +189,18 @@ async def list_versions(project_id: uuid.UUID, document_id: uuid.UUID,
         conn, await doc_versions.list_versions(conn, project_id, document_id, show_email=_show_email()))
 
 
-@router.post("/{document_id}/versions", status_code=201)
-async def upload_version(project_id: uuid.UUID, document_id: uuid.UUID,
-                         file: UploadFile = File(...),
-                         file_name: str | None = Form(None), note: str | None = Form(None),
+class VersionUploadIn(BaseModel):
+    """The text fields beside an upload's `file`."""
+    file_name: str | None = None
+    note: str | None = None
+
+
+@router.post("/{document_id}/versions", status_code=201, max_body_size=COUNTS_ITS_OWN,
+             openapi_extra=upload_docs(VersionUploadIn))
+async def upload_version(project_id: uuid.UUID, document_id: uuid.UUID, request: Request,
                          principal: deps.Principal = Depends(_reader)):
     """A revised file's bytes become the document's new version (spec §4.4).
-    The role and the note are checked before any bytes are stored; A1's
+    The role is checked before any bytes are read, and the note before any are stored; A1's
     pipeline stores or dedupes the content and inserts the version as its
     holding, the document locked first; no library entry is added. New
     content is queued for extraction and embedding, as for any upload, and the
@@ -202,9 +208,10 @@ async def upload_version(project_id: uuid.UUID, document_id: uuid.UUID,
     docs_router._ensure_ready()
     async with docs_router.get_pool().connection() as conn:
         await require_project_role(conn, principal, project_id, "contributor", admin_ok=False)
-    note = doc_versions.clean_note(note)
-    name = (file_name or file.filename or "").strip()[:255] or "document"
-    staged = await doc_storage.stage_upload(file, name, project=True)
+    async with upload_form(request, VersionUploadIn, limit_mb=doc_storage.largest_cap_mb()) as (file, form):
+        note = doc_versions.clean_note(form.note)
+        name = (form.file_name or file.filename or "").strip()[:255] or "document"
+        staged = await doc_storage.stage_upload(file, name, project=True)
 
     async def prelock(conn):
         await doc_versions.lock_document(conn, project_id, document_id)

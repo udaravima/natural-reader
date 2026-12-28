@@ -213,6 +213,10 @@ generate new sentences.
 A reply you asked for keeps being written when you leave Chat, and is there
 when you come back.
 
+Three replies can be written for you at once, over all your chats (your server may
+set another number). Start one more and the app says so and keeps your text: wait for
+one to finish, or stop one.
+
 **Chat beside the page.** In the reader, the **speech-bubbles button** in the
 header opens the chat in a column beside the page: the same chats as the Chat
 view, with its own model picker, **New chat**, and **Open in the Chat view**.
@@ -2167,6 +2171,15 @@ a general chat or pick another scope.
 
 **What isn't possible.** Older versions of a project's documents aren't
 searched. Open one from the history and choose **This document** to ask about it.
+
+## Links in a reply
+
+A link in a reply names its site after the words, like *report (example.com)*, because
+the model picks the words. If the address itself carries text, the app shows you the
+whole address and asks before opening it, or before loading a preview from it. Look
+for anything private in it: a document or web page the assistant read can talk it into
+putting your information there. If you didn't expect the link, choose **Cancel**.
+Opening a link from the right-click menu skips the question.
 
 ## When the assistant offers a web search
 

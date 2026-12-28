@@ -18,7 +18,7 @@ from ..chat import store as chat_store
 from ..chat import titles
 from ..chat.config import get_chat_config
 from ..db import get_pool, is_ready
-from ..http_body import read_capped_body
+from ..http_body import COUNTS_ITS_OWN, read_capped_body
 from ..http_errors import refusal
 
 logger = logging.getLogger(__name__)
@@ -158,7 +158,7 @@ async def list_sessions(
 _META_KEYS = ("id", "kind", "name", "mimeType", "size")
 
 
-@router.post("/import")
+@router.post("/import", max_body_size=COUNTS_ITS_OWN)
 async def import_session(
     request: Request,
     principal: Principal = Depends(require_capability("chat")),

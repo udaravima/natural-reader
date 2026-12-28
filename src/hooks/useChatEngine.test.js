@@ -198,6 +198,19 @@ describe('useChatEngine — turns', () => {
         expect(props.showToast.mock.calls[0][0]).toMatch(/budget exhausted/);
     });
 
+    it('a 429 for too many replies at once says so, and leaves the budget alone', async () => {
+        const message = 'You already have 3 replies being written. Wait for one to finish, or stop one.';
+        postTurn.mockResolvedValue(refusal(429, { error: 'too_many_turns', limit: 3, message }));
+        const props = baseProps();
+        const { result } = renderHook(() => useChatEngine(props));
+        const before = result.current.inferenceBudget;
+        let out;
+        await act(async () => { out = await result.current.sendMessage('Hi'); });
+        expect(props.showToast).toHaveBeenCalledWith(message, 5000);
+        expect(result.current.inferenceBudget).toEqual(before);
+        expect(out).toMatchObject({ sent: false, refused: true, text: 'Hi' });
+    });
+
     it('Stop aborts the request and marks the reply aborted, keeping the partial text', async () => {
         const events = loadFixture('plain').filter((e) => !['text-end', 'finish-step', 'finish'].includes(e.type));
         // A body that hands out the partial reply, then blocks like a live

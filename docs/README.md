@@ -1,6 +1,8 @@
 # Natural Reader documentation
 
-**Published version** [v2.28.0](https://github.com/udaravima/natural-reader/releases/tag/v2.28.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.28.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.29.0](https://github.com/udaravima/natural-reader/releases/tag/v2.29.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.29.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+
+[v2.29.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.29.0.md) covers the security fixes, the Keycloak upgrade and both nginx sites.
 
 [v2.28.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.28.0.md) covers Learn and Code, local drafts, lab tests, execution replay and CSV uploads.
 

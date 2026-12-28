@@ -84,6 +84,19 @@ picture without a caption can still be picked wrongly.
 
 Also here: the operating rules above, which replace three older lists that disagreed.
 
+## 2026-12-28 · v2.29.0 release
+
+Security fixes from a review of v2.28.0: limits on requests, documents,
+recordings and replies, safer email changes, stricter new Keycloak realms and
+a question before a chat link that carries text. The
+[upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.29.0.md) list the manual
+steps. Schema 047 and extension 0.3.1 are unchanged. Checked in a browser with
+sign-in on, against a throwaway Keycloak 26.8.4. `./startup.sh upgrade-keycloak`
+was rehearsed on a renamed copy of the stack with podman-compose 1.5.0. Not
+checked: Docker Compose, a real Docling conversion. Open: whether using documents
+should need the `reader` role, right-click on chat links, and Docling's own
+memory. `fix/prompt-audit` isn't in this release. Deployment remains separate.
+
 ## 2026-12-26 · v2.28.0 release
 
 [Upgrade and rollback](docs/Release_notes/RELEASE_NOTES_v2.28.0.md) cover
@@ -320,8 +333,7 @@ Evidence: `.superpowers/sdd/2026-11-28-rich-markdown/`, which holds `progress.md
 
 **Owner decisions still open.**
 
-1. A question about the live proxy, settled on 7 December and checked again on 28 December.
-2. **Optional, live nginx:** add `location = /index.html { add_header Cache-Control "no-cache"; }`, so browsers don't keep an old `index.html` that points at deleted assets after a deploy. The live server block sets no server-level `add_header`, so nothing is lost. (In the sample config, the block repeats the CSP, because a location's `add_header` cancels the server's.) Then `sudo nginx -t && sudo systemctl reload nginx`.
+1. **Optional, live nginx:** add `location = /index.html { add_header Cache-Control "no-cache"; }`, so browsers don't keep an old `index.html` that points at deleted assets after a deploy. The live server block sets no server-level `add_header`, so nothing is lost. (In the sample config, the block repeats the CSP, because a location's `add_header` cancels the server's.) Then `sudo nginx -t && sudo systemctl reload nginx`.
 
 After the deploy, ask the owner for:
 
@@ -419,7 +431,7 @@ Gates on `20e8ff7`: backend 4139 passed / 17 skipped (scratch DB), the touched U
 
 **Decided.** No reminder near the end of the prompt for small models (built, measured, dropped: a bigger model or a GPU fixes late-chat drift, and the reminder once leaked into a rewrite); the patch is in the scratchpad only.
 
-**Still owed.** Ollama cloud is out of credit (HTTP 402), so profiles on a cloud model are unwalked again; the helper's one-line description can come out in the character's own voice; rotate the two Keycloak client secrets (done since); GPU work parked. The final reviews of steps 1 to 3 and voice timings were self-reviews.
+**Still owed.** Ollama cloud is out of credit (HTTP 402), so profiles on a cloud model are unwalked again; the helper's one-line description can come out in the character's own voice; GPU work parked. The final reviews of steps 1 to 3 and voice timings were self-reviews.
 
 ---
 
@@ -429,7 +441,7 @@ Gates on `20e8ff7`: backend 4139 passed / 17 skipped (scratch DB), the touched U
 
 **Owner's direction.** Profiles later get a backstory and become the base for agents, perhaps over A2A; a profile per project after that.
 
-**Still owed.** Profiles with a cloud model and in Talk (Ollama cloud answered 402); rotate the two Keycloak client secrets (done since); the 360 px "Delete project" clipping; GPU work parked. The final reviews of helper, titles, generator and library were self-reviews.
+**Still owed.** Profiles with a cloud model and in Talk (Ollama cloud answered 402); the 360 px "Delete project" clipping; GPU work parked. The final reviews of helper, titles, generator and library were self-reviews.
 
 ---
 
@@ -450,7 +462,6 @@ Gates on `20e8ff7`: backend 4139 passed / 17 skipped (scratch DB), the touched U
 
 **Found.**
 
-- Two client secrets were due for rotation (done since).
 - **Ollama cloud answered HTTP 402** (out of credits) for `gemma4:31b-cloud`: the cloud evals can't run until that is topped up.
 - The live cache volume still holds **3.7 GB** under `huggingface/hub` beside 725 MB of converted speech models: the old checkpoints the owner agreed to clear are still there.
 - The disk is at 94%: about 27 GB in 10 untagged podman images, 40 GB of Ollama models, 10 GB of pip and uv caches. The owner is handling it.
@@ -470,7 +481,7 @@ Gates on `20e8ff7`: backend 4139 passed / 17 skipped (scratch DB), the touched U
 
 **Not done or not proven.** Gemini against Google itself (the skip signature and a safety block are the two things to watch). The vitest flakes never reproduced, even with every core busy or on 4 loaded cores; the wait limits answer the likely cause, not a seen one. A restore on a real deployment. The `./startup.sh init` venv no longer gets pytest: `pip install -r requirements-dev.txt -c constraints.txt` once.
 
-**For the owner.** Deploy (backup first: DEPLOYMENT.md "Backup and restore"; migration 026; both halves rebuild; Keycloak's container is recreated). Before or with it: rotate the two Keycloak client secrets (done since). Open: refuse to start on a published secret, or only log? A Gemini key, to run the adapter against Google once.
+**For the owner.** Deploy (backup first: DEPLOYMENT.md "Backup and restore"; migration 026; both halves rebuild; Keycloak's container is recreated). Open: refuse to start on a published secret, or only log? A Gemini key, to run the adapter against Google once.
 
 ---
 
@@ -489,7 +500,7 @@ Gates on `20e8ff7`: backend 4139 passed / 17 skipped (scratch DB), the touched U
 **Not run.** An image rebuild with the constraints; the compose changes on a real engine; `startup.ps1` on Windows. The blank-page and hand-turned-page cases were seen failing only in the hook tests (in the browser the old code stalled at Skip first).
 
 **For the owner.**
-- Two client secrets were due for rotation (done since). DEPLOYMENT.md, "Rotating the Keycloak secrets". Open question: should the backend refuse to start on a published one? It logs an error now.
+- Open question: should the backend refuse to start on a published Keycloak client secret? It logs an error now (docs/MAINTENANCE.md, "Rotating the Keycloak secrets").
 - With sign-in off, the app no longer answers another device on the network.
 - The compose change recreates the Keycloak container on the next `start` (its data is in Postgres).
 

@@ -7,15 +7,15 @@ from __future__ import annotations
 
 import base64
 import binascii
-import math
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..auth import deps
 from ..auth.authz import require_project_role
+from ..http_body import COUNTS_ITS_OWN, json_docs, read_capped_body, upload_docs, upload_form
 from ..http_errors import refusal
 from ..services import bulk_upload, doc_pipeline, doc_storage, doc_versions, people, project_paths
 from . import docs as docs_router
@@ -49,24 +49,43 @@ class PlanIn(BaseModel):
     files: list[PlanFileIn] = Field(max_length=10_000)  # a body this big is a 422 before the limit's 413
 
 
+PLAN_MAX_MB = 5   # 10,000 files at about 500 bytes each
+
+
+class ProjectUploadIn(BaseModel):
+    """The text fields beside an upload's `file`."""
+    on_match: Literal["version", "separate", "skip"] = "version"
+    on_older: Literal["leave", "restore"] = "leave"
+    document_id: uuid.UUID | None = None
+    note: str | None = None
+    relative_path: str | None = None
+    describe: bool = True
+
+
 def _show_email() -> bool:
     return people.load_directory_config().show_email
 
 
-def _not_enough_space(needed_mb: int, free: int, reserve: int):
-    return refusal(507, "not_enough_space",
-                   f"This upload needs {needed_mb} MB, and the server has {free} MB free, "
-                   f"of which it keeps {reserve} MB in reserve.",
-                   needed_mb=needed_mb, free_mb=free, reserve_mb=reserve)
-
-
-@router.post("/plan")
-async def plan(project_id: uuid.UUID, body: PlanIn, principal: deps.Principal = Depends(_reader),
-               conn=Depends(deps.get_conn, scope="function")):
+@router.post("/plan", max_body_size=COUNTS_ITS_OWN, openapi_extra=json_docs(PlanIn))
+async def plan(project_id: uuid.UUID, request: Request, principal: deps.Principal = Depends(_reader),
+               open_conn=Depends(deps.auth_conn)):
     """What each file would become here, in the order given. The hash is a claim used only to plan: the upload
     hashes the bytes itself. A repeated name inside the list is the caller's to handle; each file is judged
     against the project only."""
-    await require_project_role(conn, principal, project_id, "contributor", admin_ok=False)
+    # On a connection of its own, given back before the body is read: a slow sender must not hold one.
+    async with open_conn() as conn:
+        await require_project_role(conn, principal, project_id, "contributor", admin_ok=False)
+    raw = await read_capped_body(request, PLAN_MAX_MB, label="Upload plan")
+    try:
+        body = PlanIn.model_validate_json(raw)
+    except ValidationError as e:
+        raise refusal(422, "invalid_request", "The request is malformed.",
+                      errors=e.errors(include_url=False, include_input=False, include_context=False)) from None
+    async with open_conn() as conn:
+        return await _plan(conn, project_id, body)
+
+
+async def _plan(conn, project_id: uuid.UUID, body: PlanIn) -> dict:
     limit = bulk_upload.max_files()
     if len(body.files) > limit:
         raise refusal(413, "too_many_files",
@@ -91,20 +110,12 @@ async def plan(project_id: uuid.UUID, body: PlanIn, principal: deps.Principal = 
                 needed += f.size
         answers.append(out)
     if needed:
-        needed_mb, reserve = math.ceil(needed / bulk_upload.MIB), bulk_upload.reserve_mb()
-        free = bulk_upload.free_mb()
-        if free < needed_mb + reserve:
-            raise _not_enough_space(needed_mb, free, reserve)
+        doc_storage.require_room(needed)
     return {"files": answers}
 
 
-@router.post("", status_code=201)
-async def upload(project_id: uuid.UUID, response: Response, file: UploadFile = File(...),
-                 on_match: Literal["version", "separate", "skip"] = Form("version"),
-                 on_older: Literal["leave", "restore"] = Form("leave"),
-                 document_id: uuid.UUID | None = Form(None), note: str | None = Form(None),
-                 relative_path: str | None = Form(None),
-                 describe: bool = Form(True),
+@router.post("", status_code=201, max_body_size=COUNTS_ITS_OWN, openapi_extra=upload_docs(ProjectUploadIn))
+async def upload(project_id: uuid.UUID, request: Request, response: Response,
                  principal: deps.Principal = Depends(_reader)):
     """Store one file and file it here, in one step: the steps of Upload new version, deciding after the bytes are
     hashed and before content is written. `describe=false` files it without asking the helper for tags. 201 when
@@ -114,18 +125,20 @@ async def upload(project_id: uuid.UUID, response: Response, file: UploadFile = F
     docs_router._ensure_ready()
     async with docs_router.get_pool().connection() as conn:
         await require_project_role(conn, principal, project_id, "contributor", admin_ok=False)
-    note = doc_versions.clean_note(note)
-    name = bulk_upload.clean_name(file.filename)
-    if relative_path is not None:
-        project_paths.validate(relative_path, name)
-    staged = await doc_storage.stage_upload(file, name, project=True)
-    allow_description = describe and staged.file_type != "attachment"
+    async with upload_form(request, ProjectUploadIn, limit_mb=doc_storage.largest_cap_mb()) as (file, form):
+        note = doc_versions.clean_note(form.note)
+        name = bulk_upload.clean_name(file.filename)
+        relative_path = form.relative_path
+        if relative_path is not None:
+            project_paths.validate(relative_path, name)
+        staged = await doc_storage.stage_upload(file, name, project=True)
+    allow_description = form.describe and staged.file_type != "attachment"
     decided: dict = {}
 
     async def decide_and_lock(conn):
         decided["outcome"] = o = await bulk_upload.decide_and_lock(
-            conn, principal.user_id, project_id, name=name, sha256=staged.sha256, document_id=document_id,
-            relative_path=relative_path, on_match=on_match, on_older=on_older, show_email=_show_email())
+            conn, principal.user_id, project_id, name=name, sha256=staged.sha256, document_id=form.document_id,
+            relative_path=relative_path, on_match=form.on_match, on_older=form.on_older, show_email=_show_email())
         return None if o.stores else docs_router.STORE_NOTHING
 
     async def hold(conn, _created):
@@ -136,9 +149,6 @@ async def upload(project_id: uuid.UUID, response: Response, file: UploadFile = F
         return document
 
     try:
-        free, reserve = bulk_upload.free_mb(), bulk_upload.reserve_mb()
-        if free < reserve:  # the staged file already holds its space; a script that skips the plan lands here
-            raise _not_enough_space(math.ceil(staged.size / bulk_upload.MIB), free, reserve)
         created, existing, document = await docs_router._store_and_hold(staged, name, hold,
                                                                        prelock=decide_and_lock)
         job = None
