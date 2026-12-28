@@ -224,6 +224,7 @@ If Vite reports `ENOSPC: System limit for number of file watchers reached`, stop
 | `./startup.sh start` | live mode: the whole stack, detached, the backend running the code baked into its image |
 | `./startup.sh stop` | stop and remove the containers (data stays in volumes and `data/`) |
 | `./startup.sh rebuild` | rebuild the backend image after code changes; recreate only the backend (after a `stop`, the services start first) |
+| `./startup.sh upgrade-keycloak` | move Keycloak to this release's version and update its realm; [back up first](docs/MAINTENANCE.md#backup-and-restore) |
 | `./startup.sh logs` | follow the backend's output |
 | `./startup.sh enable-autostart` | podman: come back after a reboot (enables lingering and `podman-restart.service`) |
 | `./startup.sh up` / `up-with-dev-auth` | dev: the backend container runs your working tree; Ctrl-C stops everything |
@@ -630,8 +631,12 @@ server {
         # generous timeout. The backend also sends X-Accel-Buffering: no.
         proxy_buffering off;
         proxy_read_timeout 86400;
-        # Document uploads (POST /v1/docs) exceed nginx's 1 MB default → 413.
-        client_max_body_size 100m;
+        # Small for most requests; files and chat attachments need more (else 413).
+        client_max_body_size 2m;
+        location ~ ^/v1/(docs|projects/[^/]+/(uploads(/plan)?|documents/[^/]+/versions)|chat/sessions/(import|[^/]+/turns)|speech/transcriptions)$ {
+            client_max_body_size 100m;
+            proxy_pass http://127.0.0.1:8000;
+        }
     }
 
     # Ollama: NO location block. Chat always runs server-side against the

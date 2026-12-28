@@ -5,7 +5,7 @@ import hashlib
 
 import pytest
 
-from server.services import bulk_upload
+from server.services import doc_storage
 from server.tests import seed
 from server.tests.chat_harness import member
 from server.tests.versions_harness import build_versions_app
@@ -31,7 +31,7 @@ def store(tmp_path):
 
 @pytest.fixture
 def roomy(monkeypatch):
-    monkeypatch.setattr(bulk_upload, "free_mb", lambda: 10_000_000)
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: 10_000_000)
 
 
 async def _seed_text(conn, data, who, name):
@@ -218,7 +218,7 @@ async def test_refusals_use_the_upload_codes(setup, monkeypatch):
 
 async def test_not_enough_disk_after_staging_is_507_and_leaves_nothing(db_conn, setup, store, monkeypatch):
     as_user, alice, pid, x = setup
-    monkeypatch.setattr(bulk_upload, "free_mb", lambda: 0)
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: 0)
     r = await _up(as_user, alice, pid, FRESH, name="fresh.md")
     assert r.status_code == 507 and r.json()["detail"]["error"] == "not_enough_space"
     assert await _rows(db_conn, "SELECT 1 FROM documents WHERE doc_id = %s", _sha(FRESH)) == []

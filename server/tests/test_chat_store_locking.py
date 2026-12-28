@@ -98,3 +98,32 @@ async def test_finish_turn_does_not_deadlock_against_a_held_session_lock(monkeyp
             await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
     finally:
         await admin.close()
+
+
+async def test_replies_started_at_the_same_moment_cant_all_slip_under_the_limit(monkeypatch):
+    name = f"nr_chat_cap_{secrets.token_hex(4)}"
+    admin = await AsyncConnection.connect(ADMIN_URL, autocommit=True)
+    try:
+        await admin.execute(f'CREATE DATABASE "{name}"')
+        try:
+            url = url_for(name)
+            await apply_migrations(url)
+            pool = AsyncConnectionPool(url, min_size=8, max_size=8, open=False)
+            await pool.open(wait=True, timeout=10)
+            monkeypatch.setattr(store, "get_pool", lambda: pool)
+            try:
+                async with pool.connection() as c:
+                    uid = (await _one(c,
+                        "INSERT INTO users (oidc_iss, oidc_sub, email, role, status) "
+                        "VALUES ('i','s','a@x.io','member','active') RETURNING id"))[0]
+                got = await asyncio.gather(*(
+                    store.begin_turn(session_id=f"s-{i}", user_id=str(uid), model_id="m", text="q", attachments=[],
+                                     new_session_pins=None, max_active=3) for i in range(16)), return_exceptions=True)
+                started = [g for g in got if isinstance(g, store.TurnClaim)]
+                assert len(started) == 3 and sum(isinstance(g, store.TooManyTurns) for g in got) == 13
+            finally:
+                await pool.close()
+        finally:
+            await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+    finally:
+        await admin.close()

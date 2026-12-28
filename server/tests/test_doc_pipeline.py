@@ -13,6 +13,7 @@ from server.services.embeddings import EMBEDDING_DIM
 from server.tests import seed
 from server.tests.docs_harness import build_docs_app
 from server.tests.pdfgen import make_pdf
+from server.tests.test_extract import _pdf_with_outline
 
 DOC = "e" * 64  # an arbitrary hex id — NOT the hash of TEXT, so it's a mismatch
 TEXT = b"The first sentence is here. The second one follows! Is this the third one?"
@@ -226,19 +227,19 @@ async def test_markdown_without_headings_saves_source_none_and_its_opening(db_co
     assert opening == "Just prose, with no heading at all. A second sentence follows it here."
 
 
-async def test_a_pdf_with_bookmarks_saves_a_bookmarks_outline(db_conn, harness, store, monkeypatch):
+async def test_a_pdf_with_bookmarks_saves_a_bookmarks_outline(db_conn, harness, store):
     owner = await _member(db_conn, "p-bookmarks")
-    data = make_pdf(["Page one text is here.", "Page two text is here."])
+    data = _pdf_with_outline()
     doc_id = _sha256(data)
     path = _write(store, doc_id, "pdf", data)
     await seed.seed_doc(db_conn, doc_id, owner.user_id, file_type="pdf", state="stored", bytes_path=path)
-    monkeypatch.setattr(extract, "_pdf_outline", lambda p: (extract.OutlineEntry(1, "Chapter", 2),))
 
     await doc_pipeline.run_pipeline(doc_id)
 
     entries, opening, source = await _outline(db_conn, doc_id)
-    assert entries == [{"level": 1, "text": "Chapter", "page": 2}]
-    assert opening.startswith("Page one text")
+    assert entries == [{"level": 1, "text": "Chapter One", "page": 1}, {"level": 2, "text": "Section One", "page": 2},
+                       {"level": 1, "text": "Chapter Two", "page": 3}]
+    assert opening == "Page 1 text."
     assert source == "bookmarks"
 
 

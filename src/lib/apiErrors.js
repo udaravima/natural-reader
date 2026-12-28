@@ -27,8 +27,8 @@ export function noticeFor(status, detail, { notFound, tooLarge, serverNotFound }
     if ((status === 413 && d?.error === 'too_many_files') || (status === 507 && d?.error === 'not_enough_space')) {
         return d.message;
     }
-    // Documents and chat both refuse with 413 too_large; the caller names what was too big.
-    if (status === 413) return `${tooLarge || 'File'} too large (limit ${d?.limit_mb ?? '?'} MB).`;
+    // Documents and chat both refuse with 413 too_large; the caller names what was too big. A proxy's 413 has no number.
+    if (status === 413) return `${tooLarge || 'File'} too large${d?.limit_mb ? ` (limit ${d.limit_mb} MB)` : ''}.`;
     if (status === 415) return 'Unsupported file type.';
     if (status === 422 && d?.error === 'empty_file') return 'The file is empty.';
     if (status === 403 && d?.error === 'insufficient_role') {

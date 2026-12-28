@@ -75,6 +75,15 @@ class Extraction:
     opening: str = ""   # first OPENING_CHARS characters of the first prose chunk
 
 
+class TooMuch(ValueError):
+    """The document is past what this server reads from one. The message is for people; it follows a colon."""
+
+
+def check_length(chars: int, most: int | None) -> None:
+    if most is not None and chars > most:
+        raise TooMuch(f"the document has more than {most:,} characters, the most this server reads from one")
+
+
 def _js_trim(s: str) -> str:
     return s.strip(_JS_WS_CHARS)
 
@@ -293,22 +302,28 @@ def pdfium_lock() -> threading.Lock:
         return _PDFIUM_LOCK
 
 
-def _pdf_page_texts(path: Path) -> tuple[list[str], int]:
+def _pdf_page_texts(path: Path, max_pages: int | None = None, max_chars: int | None = None) -> tuple[list[str], int]:
     import pypdfium2 as pdfium  # imported lazily: only PDF jobs pay for it
 
     with pdfium_lock():
         pdf = pdfium.PdfDocument(str(path))
         try:
+            count = len(pdf)
+            if max_pages is not None and count > max_pages:   # a page may be listed any number of times
+                raise TooMuch(f"the document has {count:,} pages, and this server reads at most {max_pages:,}")
             texts = []
-            for i in range(len(pdf)):
+            chars = 0
+            for i in range(count):
                 page = pdf[i]
                 textpage = page.get_textpage()
                 try:
+                    chars += textpage.count_chars()
+                    check_length(chars, max_chars)
                     texts.append(textpage.get_text_range())
                 finally:
                     textpage.close()
                     page.close()
-            return texts, len(pdf)
+            return texts, count
         finally:
             pdf.close()
 
@@ -377,8 +392,8 @@ def _pdf_outline(path: Path) -> tuple[OutlineEntry, ...]:
         return ()
 
 
-def extract_pdf(path: Path) -> Extraction:
-    texts, page_count = _pdf_page_texts(path)
+def extract_pdf(path: Path, max_pages: int | None = None, max_chars: int | None = None) -> Extraction:
+    texts, page_count = _pdf_page_texts(path, max_pages, max_chars)
     chunks: list[Chunk] = []
     for pi, raw in enumerate(texts):
         text = _collapse(raw.replace("\x00", ""))  # Postgres TEXT cannot hold NUL
@@ -387,12 +402,16 @@ def extract_pdf(path: Path) -> Extraction:
     return Extraction(chunks, page_count, _pdf_outline(path), opening_line(chunks))
 
 
-def extract_file(path: Path, file_type: str) -> Extraction:
+def extract_file(path: Path, file_type: str, *, max_pages: int | None = None,
+                 max_chars: int | None = None) -> Extraction:
+    """The file's text. The server never calls this on an uploaded file itself: extract_worker does, in a process
+    with limits."""
     if file_type == "pdf":
-        return extract_pdf(path)
+        return extract_pdf(path, max_pages, max_chars)
     if file_type not in ("text", "markdown"):
         raise ValueError(f"unsupported file_type {file_type!r}")
     raw = Path(path).read_bytes().decode("utf-8-sig")  # BOM stripped, like FileReader
+    check_length(len(raw), max_chars)
     return extract_markdown(raw) if file_type == "markdown" else extract_text(raw)
 
 

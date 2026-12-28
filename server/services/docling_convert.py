@@ -41,7 +41,7 @@ DOCLING_ENABLED = os.environ.get("DOCLING_ENABLED", "false").lower() in ("1", "t
 PICTURE_SCALE = 2.0
 MIN_PICTURE_POINTS = 32
 DEFAULT_MAX_PICTURES = 500
-_FIGURE_REF = re.compile(r"(?:\n\n)?!\[[^\]]*\]\(figures/\d+\.png\)")
+_FIGURE_REF = re.compile(r"(?:\n\n)?!\[[^\[\]]*\]\(figures/(\d+)\.png\)")   # no "[" inside, or it is quadratic
 
 
 class Conversion(NamedTuple):

@@ -7,7 +7,7 @@ import hashlib
 import pytest
 
 from server.auth import scopes
-from server.services import bulk_upload
+from server.services import bulk_upload, doc_storage
 from server.tests import seed
 from server.tests.chat_harness import member
 from server.tests.versions_harness import build_versions_app
@@ -45,7 +45,7 @@ def store(tmp_path):
 async def setup(db_conn, monkeypatch, store):
     """Alice owns P, which holds notes.txt (V1 as its v1)."""
     _app, as_user = build_versions_app(db_conn, monkeypatch, storage_dir=store)
-    monkeypatch.setattr(bulk_upload, "free_mb", lambda: 10_000_000)
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: 10_000_000)
     alice = await member(db_conn, "plan-alice", caps=("reader",))
     pid = await seed.make_project(db_conn, alice.user_id, "P")
     await seed.seed_doc(db_conn, _sha(V1), alice.user_id, file_name="notes.txt", file_type="text",
@@ -164,7 +164,7 @@ async def test_the_match_never_reaches_outside_the_project(db_conn, setup):
 
 async def test_not_enough_disk_refuses_the_whole_plan(setup, monkeypatch):
     as_user, alice, pid, x = setup
-    monkeypatch.setattr(bulk_upload, "free_mb", lambda: 100)
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: 100)
     monkeypatch.setenv("UPLOAD_MIN_FREE_MB", "1024")
     r = await _plan(as_user, alice, pid, [_file("a.pdf", PDF, size=3 * MIB)])
     assert r.status_code == 507, r.text
@@ -176,7 +176,7 @@ async def test_not_enough_disk_refuses_the_whole_plan(setup, monkeypatch):
 
 async def test_unchanged_and_refused_files_need_no_disk(setup, monkeypatch):
     as_user, alice, pid, x = setup
-    monkeypatch.setattr(bulk_upload, "free_mb", lambda: 0)
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: 0)
     r = await _plan(as_user, alice, pid, [_file("notes.txt", V1), _file("e.md", b"", head=False)])
     assert r.status_code == 200, r.text
 
@@ -239,4 +239,4 @@ async def test_bad_settings_fall_back_to_the_defaults(monkeypatch):
     monkeypatch.setenv("BULK_UPLOAD_MAX_FILES", "lots")
     monkeypatch.setenv("UPLOAD_MIN_FREE_MB", "-5")
     assert bulk_upload.max_files() == 200
-    assert bulk_upload.reserve_mb() == 1024
+    assert doc_storage.reserve_mb() == 1024

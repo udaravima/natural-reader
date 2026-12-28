@@ -255,6 +255,63 @@ def test_rebuild_after_a_stop_starts_the_services_before_the_backend(proj, tmp_p
     assert up_services < up_keycloak < recreate
 
 
+def _keycloak_rig(proj, tmp_path, codes=None):
+    """A deployment with its own Keycloak, Postgres running, and a realm script that only notes it was called."""
+    calls, path = _stubbed(tmp_path, codes=codes)
+    run(proj, "ensure_env_file dev", path)
+    _podman_says(tmp_path, calls, postgres="true")
+    (proj / "deploy").mkdir()
+    (proj / "deploy/keycloak-update-realm.sh").write_text(f'echo "realm script ENGINE=$ENGINE" >> "{calls}"\n')
+    return calls, path
+
+
+def test_upgrade_keycloak_replaces_only_keycloak_then_updates_the_realm(proj, tmp_path):
+    # `rebuild` never touches Keycloak, and `start` would also recreate Postgres when the compose file changed.
+    calls, path = _keycloak_rig(proj, tmp_path)
+    out = run(proj, "main upgrade-keycloak", path, ENGINE)
+    assert out.returncode == 0, out.stderr
+    pull, replace = _compose_lines(calls)
+    assert pull.endswith(" pull keycloak")
+    assert replace.endswith(" up -d --force-recreate --no-deps keycloak")
+    log = calls.read_text()
+    assert log.index(replace) < log.index("/realms/natural-reader/") < log.index("realm script ENGINE=podman")
+
+
+def test_upgrade_keycloak_leaves_the_old_one_running_when_the_new_one_cant_be_fetched(proj, tmp_path):
+    calls, path = _keycloak_rig(proj, tmp_path, codes={"podman-compose": 1})
+    out = run(proj, "main upgrade-keycloak", path, ENGINE)
+    assert out.returncode != 0 and "still running" in out.stderr
+    assert not any("--force-recreate" in line for line in _compose_lines(calls))
+
+
+def test_upgrade_keycloak_stops_before_the_realm_when_keycloak_does_not_answer(proj, tmp_path):
+    calls, path = _keycloak_rig(proj, tmp_path, codes={"curl": 1})
+    out = run(proj, "sleep() { :; }; main upgrade-keycloak", path, ENGINE)
+    assert out.returncode != 0 and "logs natural-reader-keycloak" in out.stderr
+    assert "realm script" not in calls.read_text()
+
+
+def test_upgrade_keycloak_says_what_is_left_when_the_realm_script_fails(proj, tmp_path):
+    calls, path = _keycloak_rig(proj, tmp_path)
+    (proj / "deploy/keycloak-update-realm.sh").write_text("exit 1\n")          # e.g. a mistyped password
+    out = run(proj, "main upgrade-keycloak", path, ENGINE)
+    assert out.returncode != 0
+    assert "Keycloak is upgraded, but its realm isn't" in out.stderr and "keycloak-update-realm.sh" in out.stderr
+
+
+@pytest.mark.parametrize("env, postgres, says", [
+    ("OIDC_ISSUER=https://idp.example.org/realms/x\n", "true", "isn't the one in docker-compose.yml"),
+    ("OIDC_ISSUER=http://localhost:18080/realms/natural-reader\n", "", "Postgres isn't running"),
+])
+def test_upgrade_keycloak_refuses_when_there_is_nothing_to_upgrade(proj, tmp_path, env, postgres, says):
+    calls, path = _stubbed(tmp_path)
+    (proj / ".env").write_text(env)
+    _podman_says(tmp_path, calls, postgres=postgres)
+    out = run(proj, "main upgrade-keycloak", path, ENGINE)
+    assert out.returncode != 0 and says in out.stderr
+    assert not calls.exists() or not _compose_lines(calls)
+
+
 def test_start_recreates_a_backend_left_on_an_older_image(proj, tmp_path):
     # podman-compose recreates a container when the compose file changes, not when its image does: a start after
     # a code change built the new image and restarted the old container on the old one (2026-11-14).

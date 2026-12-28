@@ -9,7 +9,7 @@ from typing import Any
 from psycopg.types.json import Jsonb
 
 from ..db import get_pool, is_ready
-from . import doc_pipeline, doc_storage, docling_convert
+from . import doc_pipeline, doc_storage, docling_convert, extract, extract_worker
 
 logger = logging.getLogger("server.routers.docs")   # the name its log lines have always had
 
@@ -80,9 +80,20 @@ async def run_convert_job(doc_id: str, options: dict[str, Any]) -> None:
             if not row or not row[0]:
                 raise RuntimeError("No retained PDF for this document")
 
+            stored = doc_storage.resolve_stored(row[0])
+            # Docling runs inside this process, so a document past the limits (extract_worker.py) is stopped here.
+            # Any other failure to read it is Docling's to report: a scan has no text for the first reader.
+            try:
+                await extract_worker.read_file(stored, "pdf")
+            except extract.TooMuch as e:
+                await progress.close()
+                raise RuntimeError(f"Could not convert: {e}.") from None
+            except RuntimeError:
+                pass
+
             try:
                 converted = await docling_convert.convert_pdf_to_markdown_pages(
-                    doc_storage.resolve_stored(row[0]), options, on_progress=progress)
+                    stored, options, on_progress=progress)
             finally:
                 await progress.close()
             pages = converted.pages

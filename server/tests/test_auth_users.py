@@ -59,6 +59,23 @@ async def test_returning_user_matched_by_sub(db_conn):
     assert a["id"] == b["id"]
 
 
+@pytest.mark.parametrize("verified,stored", [(False, "a@x.io"), (True, "boss@x.io")])
+async def test_a_changed_email_is_taken_up_only_when_the_sign_in_server_verified_it(db_conn, verified, stored):
+    """People may be able to edit their own address there. Taken on trust, it would receive what others share with
+    its real owner, and that owner's first sign-in would be refused."""
+    u1 = await resolve_or_provision_user(db_conn, iss="i", sub="s1", email="a@x.io")
+    u2 = await resolve_or_provision_user(
+        db_conn, iss="i", sub="s1", email="boss@x.io", display_name="A", email_verified=verified)
+    assert (u2["id"], u2["email"], u2["display_name"]) == (u1["id"], stored, "A")
+
+
+async def test_a_verified_email_another_account_holds_doesnt_stop_the_sign_in(db_conn):
+    u1 = await resolve_or_provision_user(db_conn, iss="i", sub="s1", email="a@x.io")
+    await resolve_or_provision_user(db_conn, iss="i", sub="s2", email="b@x.io")
+    u2 = await resolve_or_provision_user(db_conn, iss="i", sub="s1", email="b@x.io", email_verified=True)
+    assert (u2["id"], u2["email"]) == (u1["id"], "a@x.io")
+
+
 async def test_set_status(db_conn):
     await resolve_or_provision_user(db_conn, iss="i", sub="s1", email="a@x.io")
     u = await resolve_or_provision_user(db_conn, iss="i", sub="s2", email="b@x.io")
