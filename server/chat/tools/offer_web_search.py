@@ -61,13 +61,13 @@ class _OfferWebSearch:
         if not query:
             return {"error": "query is required and must be non-empty."}
         if len(query) > QUERY_MAX_CHARS:
-            return {"error": TOO_LONG}
+            return TOO_LONG
         if not reason:
             return {"error": "reason is required: one short sentence for the user."}
         if len(reason) > REASON_MAX_CHARS:
             return {"error": f"reason is too long ({len(reason)} characters): at most {REASON_MAX_CHARS}."}
         if copies_document(query, ctx.seen_text):
-            return {"error": COPIED}
+            return COPIED
         return {"offered": True, "query": query, "reason": reason}
 
     def summarize(self, args: dict[str, Any], result: dict[str, Any], ctx) -> dict[str, Any]:

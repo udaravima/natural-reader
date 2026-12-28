@@ -187,6 +187,88 @@ def _drop_at_line_start(s: str, rule: re.Pattern[str]) -> str:
     return rule.sub(lambda m: m.group(1) if m.group(2) is None else "", s)
 
 
+# Citations a voice leaves out: the twin of src/utils/spokenCitations.js, which says what counts and why.
+_CITATION_MAX = 300  # characters inside the brackets; it bounds every scan below
+_PAGES = r"(?:pages?[ \t]+|pp?\.[ \t]*)[0-9]{1,6}(?:[ \t]*(?:[-–—,&]|,?[ \t]*and\b)[ \t]*[0-9]{1,6})*"
+_PAGE_PART = re.compile(rf"(?:{_DOT}{{1,250}},[ \t]*)?{_PAGES}", re.I)
+_PAGES_SO_FAR = re.compile(r"(?:p|pa|pag|pages?|pp?\.?|(?:pages?[ \t]|pp?\.)[-–—,&and0-9 \t]*)?", re.I)
+_SITE = re.compile(r"(?:https?://)?(?:[a-z0-9-]{1,63}\.){1,5}([a-z]{2,24})(?:/[^\s]*)?")
+# Endings that look like a site's and are a file's ("README.md").
+_FILE_ENDINGS = _KNOWN_EXTENSIONS - {"com", "org", "net", "io", "dev", "mp3", "mp4"}
+
+
+def _is_site(text: str) -> bool:
+    m = _SITE.fullmatch(text.strip())
+    return bool(m) and m.group(1) not in _FILE_ENDINGS
+
+
+def _is_citation(inner: str) -> bool:
+    return len(inner) <= _CITATION_MAX and "\n" not in inner and all(
+        _PAGE_PART.fullmatch(part.strip()) or all(_is_site(s) for s in part.split(",")) for part in inner.split(";"))
+
+
+def _close_of(text: str, opened: int) -> int:
+    """Where the bracket opened at `opened` closes, or -1."""
+    depth = 0
+    for i in range(opened, min(len(text), opened + _CITATION_MAX + 2)):
+        if text[i] == "(":
+            depth += 1
+        elif text[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
+_BRACKET = re.compile(r"[()]")
+_SPACE_AT_END = re.compile(r"(?<![ \t])[ \t]+\Z")
+
+
+def _drop_citations(text: str) -> str:
+    """`text` without its citations, or the space before each. One pass pairs the brackets, so it stays linear."""
+    opened: list[int] = []
+    pairs: list[tuple[int, int]] = []
+    for m in _BRACKET.finditer(text):
+        if m.group() == "(":
+            opened.append(m.start())
+        elif opened:
+            pairs.append((opened.pop(), m.start()))
+    out: list[str] = []
+    copied = 0
+    for start, close in sorted(pairs):
+        if start >= copied and close - start <= _CITATION_MAX + 1 and _is_citation(text[start + 1:close]):
+            out.append(_SPACE_AT_END.sub("", text[copied:start]))
+            copied = close + 1
+    return "".join(out) + text[copied:]
+
+
+def _citation_around(text: str, at: int) -> int:
+    """Whether a cut at `at` would fall inside a citation, for a reply still arriving: 0 when it wouldn't, where the
+    citation ends when it would, and -1 when the text so far can't tell yet."""
+    depth = 0
+    opened = -1
+    for i in range(at - 1, max(-1, at - _CITATION_MAX - 1), -1):
+        if text[i] == ")":
+            depth += 1
+        elif text[i] == "(":
+            if depth == 0:
+                opened = i
+                break
+            depth -= 1
+    if opened < 0:
+        return 0
+    close = _close_of(text, opened)
+    if close >= 0:
+        return close + 1 if _is_citation(text[opened + 1:close]) else 0
+    so_far = text[opened + 1:]
+    if len(so_far) > _CITATION_MAX or "\n" in so_far:
+        return 0
+    *parts, last = re.split(r"[;,]", so_far)
+    waiting = (_PAGES_SO_FAR.fullmatch(last.strip()) or any(_PAGE_PART.fullmatch(p.strip()) for p in parts)
+               or (parts and all(_is_site(p) for p in parts)))
+    return -1 if waiting else 0
+
+
 def _speak_dots(run: re.Match[str]) -> str:
     """markdownToSpeech's speakDots. A voice reads Architecture.md as a sentence ending before "MD", so the dots of a
     file name or a web address are spoken "dot". A dot is spoken when the word after it is an extension, or when
@@ -207,7 +289,7 @@ def plain(raw: str) -> str:
     """Talk's markdownToSpeech (src/utils/markdownToSpeech.js), rule for rule and in the same order, so a caller
     hears what Talk would say: code fences are dropped, a file name or web address is read with "dot"
     (Architecture.md is "Architecture dot md"), emphasis loses its marks, each underscore inside a word is spoken
-    ("room underscore number"), headings get a pause mark. Change it only together with markdownToSpeech, and add
+    ("room underscore number"), headings get a pause mark, a citation ("(page 7)") is left out. Change it only together with markdownToSpeech, and add
     the shared case."""
     s = _FENCE.sub(" ", raw.replace("\r\n", "\n"))  # as markdownToSpeech does, first
     s = _CODE.sub(r"\1", s)
@@ -215,6 +297,7 @@ def plain(raw: str) -> str:
     s = _keep_link_text(s, _LINK)
     s = _pair_emphasis(s, _BOLD)
     s = _pair_emphasis(s, _ITALIC)
+    s = _drop_citations(s)  # after links, so ([example.com](...)) is one; before file names are respelled
     s = _INNER_UNDERSCORES.sub(lambda run: " underscore" * len(run.group()) + " ", s)
     s = _DOTTED.sub(_speak_dots, s)  # after emphasis, so __init__.py is "init dot py"
     s = _STRIKE.sub(r"\1", s)
@@ -256,12 +339,24 @@ class SentenceSplitter:
         self._joins = [j for j in self._joins if j > self._consumed]
 
     def _next_cut(self) -> tuple[int, int] | None:
-        """Where the next piece ends, and where the one after it starts."""
-        sentence = _BOUNDARY.search(self._buffer)
+        """Where the next piece ends, and where the one after it starts. Never inside a citation: `plain` can only
+        drop a whole one."""
+        start = 0
+        while cut := self._cut_from(start):
+            inside = _citation_around(self._buffer, cut[0])
+            if inside == 0:
+                return cut
+            if inside < 0:
+                return None
+            start = inside
+        return None
+
+    def _cut_from(self, start: int) -> tuple[int, int] | None:
+        sentence = _BOUNDARY.search(self._buffer, start)
         end = (sentence.start(), sentence.end()) if sentence else None
         if not self._opening:
             return end
-        clause = _CLAUSE.search(self._buffer, self._first_clause)
+        clause = _CLAUSE.search(self._buffer, max(start, self._first_clause))
         if not clause or (end and end[0] <= clause.start()):
             return end
         return clause.start() + 1, clause.end()

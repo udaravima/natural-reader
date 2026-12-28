@@ -3,15 +3,18 @@ of the open document (journeys J3, J4, J9 in the plan)."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from server.chat import tools as chat_tools
 from server.chat.config import ChatConfig, load_chat_config
+from server.chat.project_scope import ProjectScope
+from server.chat.strategies import PROFILE_MODES, pages_per_call_for
 from server.chat.tools import ToolContext, available_tools, run_tool
-from server.chat.tools import read_document_pages as rp_tool
+from server.chat.tools import read_document_pages as rp_tool, show_media
 from server.llm.types import ToolCall
-from server.services import doc_search
+from server.services import doc_search, doc_storage
 from server.tests import seed
 from server.tests.chat_harness import member, shim_pool
 
@@ -36,7 +39,7 @@ def _no_clock(monkeypatch):
 @pytest.fixture
 async def book(db_conn, monkeypatch):
     """Five pages; page 2 is two chunks (a markdown page has several blocks)."""
-    shim_pool(monkeypatch, db_conn, rp_tool)
+    shim_pool(monkeypatch, db_conn, rp_tool, show_media)
     alice = await member(db_conn, "alice")
     await seed.seed_doc(db_conn, DOC, alice.user_id, file_name="Thesis.pdf", state="indexed")
     await db_conn.execute("UPDATE documents SET page_count = 5 WHERE doc_id = %s", (DOC,))
@@ -211,6 +214,118 @@ def test_the_description_names_no_other_tool():
         if other is not rp_tool.TOOL:
             assert other.name not in text
     assert "3 pages" in rp_tool.TOOL.spec.description
+
+
+@pytest.mark.parametrize("mode", PROFILE_MODES)
+@pytest.mark.parametrize("project", [None, ProjectScope("p", "P", ())])
+def test_the_spec_names_the_pages_one_call_reads_in_this_mode(mode, project):
+    """The guide, analyst and open modes read 6 pages a call: the model asks for them only if it is told."""
+    limit = pages_per_call_for(mode)
+    ctx = ToolContext("u", doc_search.ReadableDoc(DOC, "Book", "indexed"), project=project, pages_per_call=limit)
+    spec = chat_tools.tool_spec(rp_tool.TOOL, ctx)
+    assert f"up to {limit} pages" in spec.description
+    assert f"at most first_page + {limit - 1}" in spec.parameters["properties"]["last_page"]["description"]
+    assert "saved pictures" not in spec.description
+    assert chat_tools.tool_spec(rp_tool.TOOL, ctx) is spec   # the same bytes every turn: the prefix cache
+
+
+async def _markdown(conn, page, text):
+    await conn.execute("INSERT INTO doc_pages (doc_id, page, markdown) VALUES (%s, %s, %s)", (DOC, page, text))
+
+
+@pytest.fixture
+async def illustrated(book, db_conn, monkeypatch, tmp_path):
+    """Page 2 shows a logo (saved picture 1), then the figure its caption calls Figure 3 (saved picture 2)."""
+    monkeypatch.setenv("DOC_STORAGE_DIR", str(tmp_path))
+    doc_storage.replace_figures(DOC, [b"logo", b"chart"])
+    await _markdown(db_conn, 2, "![Image](figures/1.png)\n\nTable 4.2 shows the results.\n\n"
+                                "Figure 3: Accuracy by year.\n\n![Image](figures/2.png)\n\nAccuracy rose to 91%.")
+    # Somebody's own Markdown may name a file like ours: with no saved picture behind it, it isn't one.
+    await _markdown(db_conn, 3, "Page three.\n\n![Image](figures/9.png)")
+    return replace(book[0], show_figures=True)
+
+
+async def test_a_page_lists_its_saved_pictures_with_the_text_beside_each(illustrated):
+    run = await _read(illustrated, {"first_page": 1, "last_page": 3})
+    one, two, three = run.result["pages"]
+    assert "pictures" not in one and "pictures" not in three
+    assert two["pictures"] == [
+        {"number": 1, "text_after": "Table 4.2 shows the results."},
+        {"number": 2, "text_before": "Figure 3: Accuracy by year.", "text_after": "Accuracy rose to 91%."}]
+    assert "figures/" not in two["text"]
+    assert "Figure 3: Accuracy by year." in illustrated.seen_text   # document text: a web query may not copy it
+    assert "saved pictures" in chat_tools.tool_spec(rp_tool.TOOL, illustrated).description
+
+
+async def test_pictures_are_listed_only_where_the_chat_can_show_them(illustrated):
+    run = await _read(replace(illustrated, show_figures=False), {"first_page": 2})
+    assert "pictures" not in run.result["pages"][0]
+
+
+async def test_a_page_with_many_pictures_lists_what_fits_and_says_so(illustrated, db_conn, tmp_path):
+    doc_storage.replace_figures(DOC, [b"%d" % n for n in range(60)])
+    await _markdown(db_conn, 4, "\n\n".join(f"Figure {n}: {'x' * 100}\n\n![Image](figures/{n}.png)" for n in range(1, 61)))
+    run = await _read(illustrated, {"first_page": 4})
+    listed = run.result["pages"][0]["pictures"]
+    assert 5 < len(listed) < 60 and [p["number"] for p in listed] == list(range(1, len(listed) + 1))
+    assert f"Page 4 has {60 - len(listed)} more pictures that aren't listed." in run.result["message"]
+
+
+async def _show(ctx, args):
+    return await run_tool(ToolCall("c2", "show_figure", args), ctx, available_tools(ctx))
+
+
+@pytest.mark.parametrize("args", [
+    {"figure": "Figure 3"}, {"figure": "fig. 3"}, {"figure": "Figure 3: Accuracy by year."},
+    {"figure": "Figure 3", "number": 3},   # the number a model guesses from the name never wins
+    {"number": 2}])                        # from the page's pictures list
+async def test_the_figure_shown_is_the_one_its_caption_names(illustrated, args):
+    """The journey: "show me Figure 3" shows saved picture 2, with the caption beside it so the model can tell. A live
+    gemma4:e4b (2026-12-28) called this with 3 at once instead of reading the page, so the tool does the matching."""
+    run = await _show(illustrated, args)
+    assert run.result == {"message": "Displayed picture 2.", "document": "Thesis.pdf", "page": 2,
+                          "text_before": "Figure 3: Accuracy by year.", "text_after": "Accuracy rose to 91%."}
+    assert run.summary["result_summary"]["media"] == {"doc": DOC, "number": 2}
+
+
+async def test_a_whole_long_caption_finds_its_picture(illustrated, db_conn):
+    caption = "Figure 9: " + "rain in the hills " * 20
+    await _markdown(db_conn, 4, caption + "\n\n![Image](figures/1.png)")
+    assert (await _show(illustrated, {"figure": caption})).result["message"] == "Displayed picture 1."
+
+
+async def test_the_tool_line_names_the_figure_the_person_asked_for(illustrated):
+    line = lambda run: run.summary["result_summary"]["summary_text"]
+    assert line(await _show(illustrated, {"figure": "Figure 3"})) == "Displayed Figure 3 from Thesis.pdf."
+    assert line(await _show(illustrated, {"number": 2})) == "Displayed picture 2 from Thesis.pdf."
+
+
+@pytest.mark.parametrize("figure", ["Figure 1", "Figure 31", "Figure", "Fig", "Accuracy", "3", "Figure 4"])
+async def test_a_name_no_caption_has_shows_nothing_and_says_what_to_do(illustrated, db_conn, figure):
+    """"Figure 31" and "Figure 3.1" are other figures, and a sentence that mentions Figure 4 isn't its caption."""
+    await _markdown(db_conn, 4, "Figure 3.1: Costs.\n\n![Image](figures/1.png)\n\nAs Figure 4 shows, costs fell.")
+    run = await _show(illustrated, {"figure": figure})
+    assert not run.ok and "media" not in run.summary["result_summary"]
+    assert "pictures" in run.result["message"]
+
+
+@pytest.mark.parametrize("page_four,want", [
+    ("**Figure 3.** Costs.\n\n![Image](figures/1.png)", [(2, 2), (4, 1)]),           # the same caption on two pages
+    ("Text.\n\n![Image](figures/1.png)\n\nFigure 3: Costs.\n\n![Image](figures/2.png)", [(2, 2), (4, 1)])])
+async def test_a_name_that_could_mean_two_pictures_lists_them_and_shows_neither(illustrated, db_conn, page_four, want):
+    await _markdown(db_conn, 4, page_four)
+    run = await _show(illustrated, {"figure": "Figure 3"})
+    assert not run.ok and "media" not in run.summary["result_summary"]
+    assert [(p["page"], p["number"]) for p in run.result["pictures"]] == want
+    assert run.result["message"].startswith("Nothing was displayed. Call this again with the number")
+    assert any("Figure 3" in t for t in illustrated.seen_text)   # document text: a web query may not copy it
+
+
+async def test_a_caption_whose_picture_was_not_kept_shows_no_other_picture(illustrated, db_conn):
+    await _markdown(db_conn, 4, "![Image](figures/1.png)\n\nFigure 7: Costs.\n\n<!-- image -->\n\nFigure 8: Rain.\n\n"
+                                "<!-- image -->")
+    run = await _show(illustrated, {"figure": "Figure 8"})
+    assert not run.ok and run.result["error"] == "No saved picture has that caption."
 
 
 def test_chat_read_pages_max_chars_is_read_from_the_environment():

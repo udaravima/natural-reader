@@ -8,51 +8,60 @@ It also owns how a page's text is put together from its chunks (`page_chunks`,
 command stays a command and can't be mistaken for the prose around it."""
 from __future__ import annotations
 
+import asyncio
+import json
 import re
+from functools import lru_cache
 from typing import Any
 
 from ...db import get_pool
 from ...llm.types import ToolSpec
+from ...services import doc_storage
 from ...services.doc_search import ReadableDoc
+from ...services.docling_convert import figure_refs
 from ...services.extract import CHUNK_OVERLAP_CHARS, CODE, CONTINUATION_SUFFIX
 from ..project_scope import ScopeDoc
+from ..prompt import fence
 from .scope import documents_listing, named_in_project, scope_docs
 
-PAGES_PER_CALL = 3
+PAGES_PER_CALL = 3   # the default; guide, analyst and open modes read more (chat/strategies.py)
 CUT_MARKER = " [cut: the rest is not shown]"
+PICTURES_MAX_CHARS = 3000   # what one call's picture lists may add to the prompt
 _MIN_OVERLAP = 16   # a continuation's overlap is far longer (CHUNK_OVERLAP_CHARS)
 
-_SPEC = ToolSpec(
-    name="read_document_pages",
-    description=(
-        "Read whole pages of the open document: the exact text, in reading order, up to 3 pages per "
-        "call (first_page to last_page). Use it when the user names a page, or when a passage you "
-        "found is cut short or points to a table, figure or section on its page."),
-    parameters={
-        "type": "object",
-        "properties": {
-            "first_page": {"type": "integer", "minimum": 1, "description": "The first page to read."},
-            "last_page": {"type": "integer", "minimum": 1, "description": (
-                "The last page to read (at most first_page + 2). Leave it out to read one page.")},
-        },
-        "required": ["first_page"],
-    },
-)
 
-# A project chat (C2.1): any of the project's searchable documents, by the map's number or name.
-_PROJECT_SPEC = ToolSpec(
-    name=_SPEC.name,
-    description=_SPEC.description.replace("of the open document:", "of one of the project's documents:"),
-    parameters={
-        **_SPEC.parameters,
-        "properties": {
-            "document": {"type": ["integer", "string"], "description": (
-                "Which document: its number or exact name in the project map. Leave it out for the one open "
-                "in the reader.")},
-            **_SPEC.parameters["properties"],
+@lru_cache
+def _page_spec(per_call: int = PAGES_PER_CALL, project: bool = False, pictures: bool = False) -> ToolSpec:
+    """What the model is told, from what a call does this turn: the pages it may read (chat/strategies.py sets them
+    by mode), whose document it reads, and whether the pages list their saved pictures. One object for each
+    combination, so a chat's tool list stays the same bytes from turn to turn (the prefix cache)."""
+    whose = "one of the project's documents" if project else "the open document"
+    listed = (" Each page also lists its saved pictures: their numbers, with the text beside each." if pictures else "")
+    # A project chat (C2.1): any of the project's searchable documents, by the map's number or name.
+    document = {"document": {"type": ["integer", "string"], "description": (
+        "Which document: its number or exact name in the project map. Leave it out for the one open "
+        "in the reader.")}} if project else {}
+    return ToolSpec(
+        name="read_document_pages",
+        description=(
+            f"Read whole pages of {whose}: the exact text, in reading order, up to {per_call} pages per "
+            "call (first_page to last_page). Use it when the user names a page, or when a passage you "
+            f"found is cut short or points to a table, figure or section on its page.{listed}"),
+        parameters={
+            "type": "object",
+            "properties": {
+                **document,
+                "first_page": {"type": "integer", "minimum": 1, "description": "The first page to read."},
+                "last_page": {"type": "integer", "minimum": 1, "description": (
+                    f"The last page to read (at most first_page + {per_call - 1}). Leave it out to read one page.")},
+            },
+            "required": ["first_page"],
         },
-    },
-)
+    )
+
+
+def _per_call(ctx) -> int:
+    return getattr(ctx, "pages_per_call", PAGES_PER_CALL) or PAGES_PER_CALL
 
 
 def page_number(value: Any) -> int | None:
@@ -163,12 +172,42 @@ async def page_texts(conn, doc: ReadableDoc, first: int, last: int) -> list[tupl
     return [(page, text) for page, text, _ in await page_chunks(conn, doc, first, last)]
 
 
+async def picture_pages(conn, doc_id: str, first: int = 0, last: int = 2**31 - 1) -> list[tuple[int, str]]:
+    """The converted pages that name a picture, with their Markdown. The page text never names one (strip_figure_refs)."""
+    cur = await conn.execute(
+        "SELECT page, markdown FROM doc_pages WHERE doc_id = %s AND page BETWEEN %s AND %s "
+        "AND position('(figures/' in markdown) > 0 ORDER BY page",
+        (doc_id, first, last))
+    return await cur.fetchall()
+
+
+async def saved_pictures(doc_id: str, pages: list[tuple[int, str]]) -> dict[int, list[dict[str, Any]]]:
+    """Each page's saved pictures, in reading order: the number show_figure takes, and the line of text on each side.
+    A caption's own number is another one ("Figure 3" is rarely saved picture 3: logos count, repeats share a number and
+    tiny pictures are skipped). Only pictures that are on disk: a person's own Markdown can use the same paths."""
+    refs = [(page, ref) for page, markdown in pages for ref in figure_refs(markdown)]
+    numbers = {ref.number for _, ref in refs}
+    on_disk = await asyncio.to_thread(lambda: {n for n in numbers if doc_storage.figure_path(doc_id, n).is_file()})
+    out: dict[int, list[dict[str, Any]]] = {}
+    for page, ref in refs:
+        if ref.number in on_disk:
+            out.setdefault(page, []).append(picture_entry(ref))
+    return out
+
+
+def picture_entry(ref) -> dict[str, Any]:
+    beside = {"text_before": fence(ref.before), "text_after": fence(ref.after)}
+    return {"number": ref.number, **{k: v for k, v in beside.items() if v}}
+
+
 class _ReadDocumentPages:
     name = "read_document_pages"
-    spec = _SPEC
-    project_spec = _PROJECT_SPEC
+    spec = _page_spec()
     reads_documents = True   # brings the data rule (server/chat/prompt.py)
     source = "document"
+
+    def spec_for(self, ctx) -> ToolSpec:
+        return _page_spec(_per_call(ctx), ctx.project is not None, ctx.show_figures)
 
     def available(self, ctx) -> bool:
         return bool(scope_docs(ctx))
@@ -195,8 +234,7 @@ class _ReadDocumentPages:
             if first < 1 or last > count:
                 return {"error": f"This document has pages 1-{count}."}
             wanted_last = last
-            per_call = getattr(ctx, "pages_per_call", PAGES_PER_CALL) or PAGES_PER_CALL
-            last = min(last, first + per_call - 1)
+            last = min(last, first + _per_call(ctx) - 1)
             missing_pages = [p for p in range(first, last + 1) if pool is None or (doc.doc_id, p) not in pool.page_cache]
             if missing_pages:
                 fetched = await page_chunks(conn, doc, min(missing_pages), max(missing_pages))
@@ -208,6 +246,8 @@ class _ReadDocumentPages:
                 ]
             else:
                 rows = [(p, *pool.page_cache[(doc.doc_id, p)]) for p in range(first, last + 1)]
+            converted = await picture_pages(conn, doc.doc_id, first, last) if getattr(ctx, "show_figures", False) else []
+        pictures = await saved_pictures(doc.doc_id, converted)
 
         cap = ctx.cfg.read_pages_max_chars
         room = cap
@@ -240,6 +280,22 @@ class _ReadDocumentPages:
         if resume <= wanted_last:
             span = f"page {resume}" if resume == wanted_last else f"pages {resume}-{wanted_last}"
             messages.append(f"Not read: {span}. Read from page {resume} next.")
+        picture_room = PICTURES_MAX_CHARS
+        for entry in pages:
+            found = pictures.get(entry["page"], [])
+            listed = []
+            for picture in found:
+                picture_room -= len(json.dumps(picture, ensure_ascii=False))
+                if picture_room < 0:
+                    break
+                listed.append(picture)
+                ctx.seen_text.extend(v for k, v in picture.items() if k != "number")
+            if listed:
+                entry["pictures"] = listed
+            if len(listed) < len(found):
+                more = len(found) - len(listed)
+                messages.append(f"Page {entry['page']} has {more} more picture{'' if more == 1 else 's'} that "
+                                f"{'isn' if more == 1 else 'aren'}'t listed.")
         ctx.seen_text.extend(p["text"] for p in pages)   # cut pages too: the model has that text
         ctx.evidence.extend((doc.doc_id, p["page"], p["text"]) for p in pages)
         # The document these pages are from (in a project, not all of them).

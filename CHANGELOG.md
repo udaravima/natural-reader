@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Ask for "Figure 3" and get the picture with that caption. Before, the assistant could show the third saved picture instead, which is often a different one. If a caption could belong to two pictures, it says so and shows neither. Documents already converted work without converting them again.
+- When a web search is slow, the assistant can start other work sooner on a local model, because the model no longer reads the whole prompt again. In one test on a CPU that reading took 0.7 seconds instead of 8.8.
+- Talk, calls and a reply's **Read aloud** leave out page numbers and web sources. The written reply keeps them.
+- In a chat without a document, web search no longer tells the assistant to look in the document first. In a project chat it says "the project's documents".
+- The assistant is told the real number of pages it can read at once in each kind of chat.
+- A profile whose instructions name one of the app's tools gets a warning for all 13 tools. Before, only four names were noticed.
+- Text inside a document or web page can't pose as a message from the app. The app speaks to the model through one field that quoted text can't reach.
+- When the assistant saves something to remember in the last step before it answers, it still sees what it saved.
+
 ## [2.28.0] — 2026-12-26
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.28.0.md)

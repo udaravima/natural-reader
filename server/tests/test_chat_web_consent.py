@@ -214,7 +214,7 @@ async def test_the_offers_result_carries_the_note_to_the_model(conn, engine, ope
     router = FakeRouter(steps=[offer_call(), reply(ANSWER)])
     await turn(conn, router, doc_id="d" * 64)
     result = json.loads(tool_message(router.calls[1]).content)
-    assert result == {"offered": True, **OFFER, "note": OFFER_NOTE_DOCUMENT}      # no project, a document to search: the document
+    assert result == {"offered": True, **OFFER, "message": OFFER_NOTE_DOCUMENT}      # no project, a document to search: the document
 
 
 async def test_a_chat_with_no_document_gets_the_general_note(conn, engine):
@@ -224,8 +224,8 @@ async def test_a_chat_with_no_document_gets_the_general_note(conn, engine):
     await turn(conn, router)
     assert router.calls[0]["tools"] == ["offer_web_search"]
     result = json.loads(tool_message(router.calls[1]).content)
-    assert result == {"offered": True, **OFFER, "note": OFFER_NOTE_NO_DOCUMENT}
-    assert "document" not in result["note"] and "page" not in result["note"]
+    assert result == {"offered": True, **OFFER, "message": OFFER_NOTE_NO_DOCUMENT}
+    assert "document" not in result["message"] and "page" not in result["message"]
 
 
 async def test_an_open_document_that_cannot_be_searched_yet_gets_the_general_note(conn, engine, monkeypatch):
@@ -236,7 +236,7 @@ async def test_an_open_document_that_cannot_be_searched_yet_gets_the_general_not
     router = FakeRouter(steps=[offer_call(), reply(ANSWER)])
     await turn(conn, router, doc_id="d" * 64)
     assert "search_documents" not in router.calls[0]["tools"]
-    assert json.loads(tool_message(router.calls[1]).content)["note"] == OFFER_NOTE_NO_DOCUMENT
+    assert json.loads(tool_message(router.calls[1]).content)["message"] == OFFER_NOTE_NO_DOCUMENT
 
 
 @pytest.mark.parametrize("state", [None, "stored", "indexed"])
@@ -250,7 +250,7 @@ async def test_the_note_and_the_documents_first_sentence_never_disagree(conn, en
     router = FakeRouter(steps=[offer_call(), reply(ANSWER)])
     await turn(conn, router, doc_id="d" * 64 if state else None)
     system = router.calls[0]["messages"][0].content
-    note = json.loads(tool_message(router.calls[1]).content)["note"]
+    note = json.loads(tool_message(router.calls[1]).content)["message"]
     searchable = "search_documents" in router.calls[0]["tools"]
     assert ("Search the document first when it may cover any part of it." in system) == searchable
     assert (note == OFFER_NOTE_DOCUMENT) == searchable and (note == OFFER_NOTE_NO_DOCUMENT) == (not searchable)
@@ -260,7 +260,7 @@ async def test_the_note_names_the_documents_in_a_project(conn, engine):
     router = FakeRouter(steps=[offer_call(), reply(ANSWER)])
     _, pid = await _two_doc_project(conn)
     await turn(conn, router, project_id=pid, user=await member(conn, "alice"))
-    assert json.loads(tool_message(router.calls[1]).content)["note"] == OFFER_NOTE_PROJECT
+    assert json.loads(tool_message(router.calls[1]).content)["message"] == OFFER_NOTE_PROJECT
 
 
 async def test_a_project_with_nothing_searchable_yet_gets_the_general_note(conn, engine):
@@ -274,7 +274,7 @@ async def test_a_project_with_nothing_searchable_yet_gets_the_general_note(conn,
     await turn(conn, router, project_id=pid, user=alice)
     assert "search_documents" not in router.calls[0]["tools"]
     assert "Search the documents first" not in router.calls[0]["messages"][0].content
-    assert json.loads(tool_message(router.calls[1]).content)["note"] == OFFER_NOTE_NO_DOCUMENT
+    assert json.loads(tool_message(router.calls[1]).content)["message"] == OFFER_NOTE_NO_DOCUMENT
 
 
 async def test_a_project_with_a_searchable_document_still_gets_the_project_note(conn, engine):
@@ -286,7 +286,7 @@ async def test_a_project_with_a_searchable_document_still_gets_the_project_note(
     await turn(conn, router, project_id=pid, user=alice)
     assert "search_documents" in router.calls[0]["tools"]
     assert "Search the documents first when they may cover any part of it." in router.calls[0]["messages"][0].content
-    assert json.loads(tool_message(router.calls[1]).content)["note"] == OFFER_NOTE_PROJECT
+    assert json.loads(tool_message(router.calls[1]).content)["message"] == OFFER_NOTE_PROJECT
 
 
 def test_the_offer_notes_are_exact():
@@ -313,7 +313,7 @@ async def test_the_extra_step_runs_when_the_offer_round_was_the_last_allowed_one
     assert types(events)[-2:] == ["data-web-offer", "finish"]
     assert (await _msg(conn, claim.turn_id))[2] == ANSWER
     # The offer says what to write; the tools-are-over note is for the results that carry no offer.
-    assert json.loads(tool_message(router.calls[1]).content)["note"] == OFFER_NOTE_DOCUMENT
+    assert json.loads(tool_message(router.calls[1]).content)["message"] == OFFER_NOTE_DOCUMENT
 
 
 async def test_other_results_of_the_last_round_keep_the_rounds_over_note(conn, engine, open_doc):
@@ -321,8 +321,8 @@ async def test_other_results_of_the_last_round_keep_the_rounds_over_note(conn, e
                                 ToolCallReady(ToolCall("o1", "offer_web_search", OFFER)),
                                 Usage(5, 5), Finish("tool_calls")], reply(ANSWER)])
     await turn(conn, router, doc_id="d" * 64, cfg=ChatConfig(max_tool_rounds=1))
-    assert json.loads(tool_message(router.calls[1], "c1").content)["note"] == orchestrator.LAST_ROUND_NOTE
-    assert json.loads(tool_message(router.calls[1], "o1").content)["note"] == OFFER_NOTE_DOCUMENT
+    assert json.loads(tool_message(router.calls[1], "c1").content)["message"].endswith(orchestrator.LAST_ROUND_NOTE)
+    assert json.loads(tool_message(router.calls[1], "o1").content)["message"] == OFFER_NOTE_DOCUMENT
 
 
 async def test_a_second_offer_in_the_round_gets_no_note(conn, engine):
@@ -331,8 +331,8 @@ async def test_a_second_offer_in_the_round_gets_no_note(conn, engine):
                                 ToolCallReady(ToolCall("o2", "offer_web_search", {**OFFER, "query": "another"})),
                                 Usage(5, 5), Finish("tool_calls")], reply(ANSWER)])
     events, _ = await turn(conn, router)
-    assert "note" in json.loads(tool_message(router.calls[1], "o1").content)
-    assert "note" not in json.loads(tool_message(router.calls[1], "o2").content)
+    assert "message" in json.loads(tool_message(router.calls[1], "o1").content)
+    assert "message" not in json.loads(tool_message(router.calls[1], "o2").content)
     assert [e["query"] for e in events if e["type"] == "data-web-offer"] == [OFFER["query"]]
 
 
@@ -457,7 +457,7 @@ async def test_an_offer_the_guard_refuses_does_not_end_the_turn(conn, engine, op
     router = FakeRouter(steps=[offer_call(query=copied, reason="Because."), reply("Done.")])
     events, _ = await turn(conn, router, pins=[{"kind": "selection", "text": copied, "page": 1, "fileName": "a.pdf"}])
     assert "data-web-offer" not in types(events) and len(router.calls) == 2
-    assert json.loads(router.calls[1]["messages"][-1].content) == {"error": ws_tool.COPIED}
+    assert json.loads(router.calls[1]["messages"][-1].content) == ws_tool.COPIED
 
 
 # ---- the yes: context.web ----
@@ -540,7 +540,7 @@ async def test_approved_query_skips_the_copy_guard_but_model_queries_keep_it(con
     assert engine.queries == [copied]                              # the user's query went out
     assert not any(e["type"] == "tool-output-error" and e["toolCallId"] == "app-web-1" for e in events)
     # ... and the same words from the model were refused.
-    assert json.loads(router.calls[1]["messages"][-1].content) == {"error": ws_tool.COPIED}
+    assert json.loads(router.calls[1]["messages"][-1].content) == ws_tool.COPIED
 
 
 async def test_the_apps_search_skips_the_guard_whatever_the_turn_has_seen(engine):
@@ -553,7 +553,7 @@ async def test_the_apps_search_skips_the_guard_whatever_the_turn_has_seen(engine
     assert run.ok and run.call_id == "app-web-1" and engine.queries == [copied]
     assert sorted(ctx.web_results) == [1] and ctx.web_results[1]["query"] == copied
     model = await run_tool(ToolCall("c1", "web_search", {"query": copied}), ctx, [ws_tool.TOOL])
-    assert model.result == {"error": ws_tool.COPIED} and engine.queries == [copied]
+    assert model.result == ws_tool.COPIED and engine.queries == [copied]
 
 
 async def test_a_failing_search_engine_leaves_an_error_exchange_and_the_turn_goes_on(conn, engine, caplog):
@@ -872,7 +872,7 @@ async def test_an_offer_after_the_result_budget_is_spent_still_ends_the_turn_wit
     assert "error" not in types(events) and types(events)[-2:] == ["data-web-offer", "finish"]
     # The offer is unmetered, so its final step is too: search, offer, then the answer with no tools.
     assert len(router.calls) == 3 and router.calls[2]["tools"] == [] and events[-1]["finishReason"] == "stop"
-    assert json.loads(tool_message(router.calls[2]).content)["note"] == OFFER_NOTE_DOCUMENT
+    assert json.loads(tool_message(router.calls[2]).content)["message"] == OFFER_NOTE_DOCUMENT
     status, reason, _, _, tool_calls, doc_context, stats = await _msg(conn, claim.turn_id)
     assert (status, reason) == ("complete", "stop")
     assert doc_context == {"notes": [{"kind": "web_offer", **OFFER}]}

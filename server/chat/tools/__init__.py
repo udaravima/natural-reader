@@ -87,7 +87,8 @@ class ToolContext:
 class Tool(Protocol):
     name: str
     spec: ToolSpec   # what it does and how to use it; never contradicts the strategy (server/chat/prompt.py)
-    # A tool whose wording depends on the scope also has `project_spec`, sent in a project chat (tool_spec).
+    # A tool whose wording depends on the scope also has `project_spec`, sent in a project chat, or `spec_for(ctx)`
+    # (tool_spec).
     source: str      # "document" | "web" | "app" (the server's own, such as its clock): where its results come from
     reads_documents: bool   # its results are document text (brings the data rule)
 
@@ -155,11 +156,15 @@ def offered_on(channel: str, name: str) -> bool:
 def tool_spec(tool: Tool, ctx: ToolContext) -> ToolSpec:
     """The spec the model gets for `tool` this turn: a project chat's own wording when the tool has one (it
     reaches every searchable document of the project, named by the map's number or name), else the one spec.
-    Each is a constant, so a chat's tool list stays the same bytes from turn to turn (the prefix cache)."""
+    A tool whose wording depends on more than that has `spec_for` (the page read: the mode's page limit). Each is a
+    constant for a chat's scope and profile, so its tool list stays the same bytes from turn to turn (the prefix
+    cache)."""
     if tool is generate_media.TOOL and ctx.media:
         params = tool.spec.parameters
         fields = {**params["properties"], "kind": {"type": "string", "enum": sorted(ctx.media)}}
         return replace(tool.spec, parameters={**params, "properties": fields})
+    if (spec_for := getattr(tool, "spec_for", None)) is not None:
+        return spec_for(ctx)
     if ctx.project is not None:
         project_spec = getattr(tool, "project_spec", None)
         return project_spec if project_spec is not None else tool.spec
@@ -186,6 +191,13 @@ async def run_tool(call: ToolCall, ctx: ToolContext, offered: list[Tool]) -> Too
     result = {k: v for k, v in result.items() if not k.startswith("_")}
     return ToolRun(call.id, call.name, call.arguments, result,
                    {"name": call.name, "arguments": call.arguments, "result_summary": summary})
+
+
+def with_message(result: dict[str, Any], text: str) -> dict[str, Any]:
+    """`result` with `text` in its top-level "message", after what is there. That field is the app's own voice, and
+    the only part of a result the rules let the model follow (server/chat/prompt.py), so nothing a document, a web
+    page or a person wrote may go in it: names and quoted text get fields of their own."""
+    return {**result, "message": " ".join(filter(None, (result.get("message"), text)))}
 
 
 def result_text(result: dict[str, Any]) -> str:

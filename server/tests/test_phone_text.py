@@ -50,9 +50,11 @@ def test_verdict_cases_match_talk(case):
     "[a](" * 75000,
     "![a](" * 40000,
     "\n" * 20000,
+    "(" * 100000,
+    "(page 1, " * 20000,
 ], ids=["letters", "underscore words", "double underscore words", "a dotted chain (a guard, not a regression test)",
         "spaces", "links with no closing bracket", "links with no closing parenthesis",
-        "images with no closing parenthesis", "newlines"])
+        "images with no closing parenthesis", "newlines", "open brackets", "citations with no closing bracket"])
 def test_plain_takes_linear_time(text):
     """plain() runs on the event loop every live call shares, and Asterisk drops a call after 2 s with no audio, so
     one long degenerate reply must not stall it (R15.5). Quadratic rules took 1 to 17 s on all but the dotted chain

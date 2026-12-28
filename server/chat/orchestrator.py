@@ -44,7 +44,7 @@ from .config import ChatConfig
 from .context import TurnInput, build_context, history_real_values, today_text
 from .evidence import EvidencePool
 from .privacy import PrivacyEnvelope
-from .pending_web import INTERIM_RULE, PendingWeb
+from .pending_web import PendingWeb
 from .project_map import ProjectMap, build_doc_outline_map, build_map
 from .project_scope import ProjectScope, load_library_scope, load_project_scope, load_selected_scope
 from .prompt import OUTLINE, document_tools_offered
@@ -52,7 +52,7 @@ from .strategies import pages_per_call_for
 from .reader import BatchCall, ReaderConfig, get_reader_config, resolve_model
 from .sources import answer_sources, sources_by_document, web_sources
 from .store import TurnClaim, title_from_prompt
-from .tools import ToolContext, ToolRun, TurnTools, available_tools, offered_on, result_text, tool_spec
+from .tools import ToolContext, ToolRun, TurnTools, available_tools, offered_on, result_text, tool_spec, with_message
 from .tools.scope import scope_docs
 from .web_consent import (APP_WEB_CALL_ID, app_web_search, clean_query, offer_note, search_possible,
                           web_offer)
@@ -81,8 +81,8 @@ ANSWER_SKIPPED_NOTICE = "Daily inference budget exhausted — no written answer 
 # A step whose reply was only a control token, when it isn't asked again (the turn's one retry is spent).
 NO_ANSWER_NOTICE = "The model sent no answer. Try sending your message again."
 # Added to the results of the last tool round (v2.3 Task A). Worded to match
-# the rule in server/chat/prompt.py ("When a tool result says the tool rounds
-# are over, answer from what you already have").
+# the rule in server/chat/prompt.py ("When the message says the tool rounds are
+# over, answer from what you have"), and put in the result's "message" (with_message).
 LAST_ROUND_NOTE = ("The tool rounds are over for this answer: answer now from what you found, "
                    "and say what you could not find.")
 
@@ -325,7 +325,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                                                                   len(pending.searches)),
                                       cold_digest=_cold_digest(run))
             if search.last_round:
-                payload = result_text({**run.result, "note": LAST_ROUND_NOTE})
+                payload = result_text(with_message(run.result, LAST_ROUND_NOTE))
             messages[search.position] = replace(messages[search.position], content=payload)
             pending.searches.pop(0)
             yield tool_result(run, search.event_id)
@@ -476,20 +476,21 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 async for event in finish_searches():
                     yield event
             interim = bool(pending.searches)
-            step_messages, step_settings = messages, settings
+            step_settings, sent = settings, tools_now
             if interim:
                 # Only one independent step per turn. Never start more web
                 # requests or a user-facing action on provisional information.
+                # The model still gets the whole list, and its instruction in the pending result (pending_web.PENDING):
+                # another tool list or system message would make a local model read the whole prompt again, and nothing
+                # of this step shows until it has.
                 tools_now = [t for t in tools_now if t.source == "document" or t.name == "current_time"]
-                step_messages = list(messages)
-                step_messages[0] = replace(messages[0], content=messages[0].content + "\n" + INTERIM_RULE)
                 limit = settings.num_predict
                 step_settings = replace(settings, num_predict=min(256, limit) if limit and limit > 0 else 256)
             # rounds > 0: "max-steps" means a tool round actually ran and got
             # capped, not merely that CHAT_MAX_TOOL_ROUNDS=0 kept tools off
             # from the first step (fix round 1, item 3).
             capped = bool(offered) and rounds > 0 and not tools_now
-            state.pending_messages = step_messages
+            state.pending_messages = messages
             state.pending_output = ""
             state.pending_usage = None
             state.step_recorded = False
@@ -499,11 +500,11 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             usage: Usage | None = None
             finish = "stop"
             open_text = open_reasoning = tools_dropped = False
-            probe = _TextProbe(active=bool(tools_now))   # nothing to recover on a tools-off step
+            probe = _TextProbe(active=bool(sent))   # nothing to recover on a tools-off step
             last_flush = time.monotonic()
             failed = False
             try:
-                async with aclosing(router.stream_chat(req.model_id, step_messages, [tool_spec(t, tool_ctx) for t in tools_now],
+                async with aclosing(router.stream_chat(req.model_id, messages, [tool_spec(t, tool_ctx) for t in sent],
                                                        step_settings)) as stream:
                     async for chunk in stream:
                         timings.chunk(chunk)
@@ -560,9 +561,12 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             if open_reasoning:
                 yield ev("reasoning-end", id=f"r{step}")
             recovered = (None if calls or tools_dropped or not probe.held
-                         else _text_tool_call(probe.held, tools_now, step))
-            dropped = ""   # a reply of only control tokens: billed below, never shown or saved
-            if recovered:
+                         else _text_tool_call(probe.held, sent, step))
+            dropped = ""   # a reply of only control tokens, or a refused call: billed below, never shown or saved
+            if recovered and all(t.name != recovered.name for t in tools_now):   # a web call while one is pending
+                dropped = probe.held
+                probe.release()
+            elif recovered:
                 # Run it as the native call it was meant to be; its JSON is
                 # never shown or saved (probe.held is still billed below).
                 logger.debug("recovered text tool call name=%s", recovered.name)
@@ -591,7 +595,7 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
             if failed and not _billable(usage, text + dropped + probe.held + reasoning):
                 usage = Usage(0, 0)   # refused before generating anything: nothing to charge (as _finalize)
             else:
-                usage = await asyncio.shield(_record_usage(req.user_id, usage, step_messages,
+                usage = await asyncio.shield(_record_usage(req.user_id, usage, messages,
                                                            text + dropped + probe.held + reasoning,
                                                            model=req.model_id, kind="chat"))
             state.add(usage, finish)
@@ -677,10 +681,10 @@ async def run_turn(req: TurnRequest, claim: TurnClaim, *, router: Any, cfg: Chat
                 first_offer = offer is None and (offer := web_offer(runs)) is not None
                 if first_offer and not text.strip():
                     # The model offers without having written anything: its next step is the answer.
-                    result = {**run.result, "note": offer_note(
-                        project is not None, document_tools_offered(t.name for t in offered))}
+                    result = with_message(run.result, offer_note(
+                        project is not None, document_tools_offered(t.name for t in offered)))
                 elif last_round:
-                    result = {**run.result, "note": LAST_ROUND_NOTE}
+                    result = with_message(run.result, LAST_ROUND_NOTE)
                 else:
                     result = run.result
                 raw_payload = result_text(run.result)

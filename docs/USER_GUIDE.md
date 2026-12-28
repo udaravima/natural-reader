@@ -2055,7 +2055,8 @@ panel says **Heard by Google Cloud**; when Google reads replies, **Settings → 
 says so, and your own voice in **Voice & reading** still reads documents.
 
 The assistant only remembers the part of a reply you actually heard, so if you stop it
-halfway it won't assume you heard the rest. The conversation stays in the chat, with a
+halfway it won't assume you heard the rest. Page numbers and web sources are left out of what
+is spoken; the written reply in the chat keeps them. The conversation stays in the chat, with a
 reply you cut short kept up to where you stopped it. On a phone, the screen stays on
 while you talk.
 
@@ -2329,7 +2330,10 @@ request and counts toward your daily limit.
 
 Admins can also enable pictures saved during document conversion and media
 search. Media search requires SearXNG and automatic web search. Ask for a
-figure from the current document or a media link from the web.
+figure from the current document, such as "show me Figure 3", or a media link
+from the web. A figure is found by its caption. The assistant can't see saved
+pictures, so for one without a caption it goes by the text beside it and can
+pick the wrong one. Open the page to check.
 
 ---
 

@@ -24,10 +24,9 @@ COPIED_RUN_WORDS = 8     # a run this long shared with document text is a copy, 
 COPIED_RUN_CHARS = 12
 _NO_SPACES = ("\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff"
               "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff")
-COPIED = ("That query copies text from the document or an earlier answer. Search the web with "
-          "the topic in a few words, not text from the document.")
-TOO_LONG = (f"That query is over {QUERY_MAX_CHARS} characters. Search the web with the topic in a "
-            "few words, not text from the document.")
+_USE_THE_TOPIC = "Search the web with the topic in a few words, not text from the document."
+COPIED = {"error": "That query copies text from the document or an earlier answer.", "message": _USE_THE_TOPIC}
+TOO_LONG = {"error": f"That query is over {QUERY_MAX_CHARS} characters.", "message": _USE_THE_TOPIC}
 SNIPPET_MAX_CHARS = 300
 _WORD = re.compile(rf"[^\W{_NO_SPACES}]+")
 _UNSPACED = re.compile(rf"[{_NO_SPACES}]+")
@@ -49,27 +48,37 @@ def copies_document(query: str, texts: list[str]) -> bool:
     return bool(runs) and any(runs & _runs(t) for t in texts)
 
 
-_SPEC = ToolSpec(
-    name="web_search",
-    # v2.4: the old text invited it for "a factual question requiring ...
-    # verification" — "What is the project's codename?" is one, and a 3B model
-    # sent it to the web every time (ledger 2026-10-05).
-    description=(
-        "Search the internet for current or outside information: news, prices, weather, recent events, "
-        "facts that can't be in the user's document. Not for the open document's contents: a name or "
-        "term you don't recognise is probably from the document, so search the document first. The "
-        "query is the topic in a few words, never text copied from the document. It lists each result's "
-        "title, address and a short snippet; the snippets are not the pages."),
-    parameters={
-        "type": "object",
-        "properties": {
-            "query": {"type": "string",
-                      "description": 'The topic in a few words, e.g. "Tromsø weather today".'},
-            "count": {"type": "integer", "minimum": 1, "maximum": 10, "description": "Number of results."},
+def _spec(outside: str, documents: str, query_source: str) -> ToolSpec:
+    return ToolSpec(
+        name="web_search",
+        description=(
+            f"Search the internet for current or outside information: news, prices, weather, recent events, {outside}. "
+            f"{documents}The query is the topic in a few words, never text copied from {query_source}. It lists each "
+            "result's title, address and a short snippet; the snippets are not the pages."),
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string",
+                          "description": 'The topic in a few words, e.g. "Tromsø weather today".'},
+                "count": {"type": "integer", "minimum": 1, "maximum": 10, "description": "Number of results."},
+            },
+            "required": ["query"],
         },
-        "required": ["query"],
-    },
-)
+    )
+
+
+# One wording for each kind of chat. With documents it sends the model to them first: v2.3's text invited the web for
+# "a factual question requiring ... verification" — "What is the project's codename?" is one, and a 3B model sent it to
+# the web every time (ledger 2026-10-05). With none, there is no document to name.
+_SPEC = _spec(
+    "facts that can't be in the user's document",
+    "Not for the open document's contents: a name or term you don't recognise is probably from the document, so "
+    "search the document first. ", "the document")
+_PROJECT_SPEC = _spec(
+    "facts that can't be in the project's documents",
+    "Not for the contents of the project's documents: a name or term you don't recognise is probably from them, so "
+    "search the documents first. ", "the documents")
+_GENERAL_SPEC = _spec("facts you don't have", "", "a file the user shared")
 
 
 def _snippet(text: Any) -> str:
@@ -104,6 +113,11 @@ class _WebSearch:
     spec = _SPEC
     source = "web"
 
+    def spec_for(self, ctx) -> ToolSpec:
+        if ctx.project is not None:
+            return _PROJECT_SPEC
+        return _SPEC if ctx.doc is not None else _GENERAL_SPEC
+
     def available(self, ctx) -> bool:
         """Only where the deployment searches without asking ("auto"). In "ask" mode every search is a yes the user
         gave to a query they saw, and the app runs that one itself (chat/web_consent.py): the model is never
@@ -118,9 +132,9 @@ class _WebSearch:
         if not query:
             return {"error": "query is required and must be non-empty."}
         if len(query) > QUERY_MAX_CHARS:
-            return {"error": TOO_LONG}
+            return TOO_LONG
         if ctx is not None and copies_document(query, ctx.seen_text):
-            return {"error": COPIED}
+            return COPIED
         count = args.get("count", RESULT_COUNT)
         if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 10:
             return {"error": "count must be between 1 and 10."}

@@ -1,6 +1,7 @@
 import { markdownToSpeech } from '../../utils/markdownToSpeech';
+import { citationAround } from '../../utils/spokenCitations';
 
-const BOUNDARY = /(?<=[.!?])\s+|\n\s*\n/;
+const BOUNDARY = /(?<=[.!?])\s+|\n\s*\n/g;
 const CLAUSE = /[,;:]\s+/g;
 const SAYS_SOMETHING = /[\p{L}\p{N}]/u;
 
@@ -9,6 +10,7 @@ const SAYS_SOMETHING = /[\p{L}\p{N}]/u;
  * for. `onSentence({ text, end })`: `text` is what to say, with the markdown gone; `end` is where it ends in the reply
  * as written, so a reply can be cut at what was heard. The time to that first sound grows with the first sentence, so
  * past `firstClauseChars` characters (0: never) the opening is cut at a comma instead of waiting for the full stop.
+ * No cut falls inside a citation, "(Guide.md, page 7)": markdownToSpeech drops it, and can only drop a whole one.
  */
 export function createSentenceSplitter(onSentence, { firstClauseChars = 0 } = {}) {
   let buffer = '';
@@ -25,10 +27,21 @@ export function createSentenceSplitter(onSentence, { firstClauseChars = 0 } = {}
 
   // The next cut: where the piece ends, and where the one after it starts.
   const nextCut = () => {
+    for (let from = 0; ;) {
+      const cut = cutFrom(from);
+      const inside = cut ? citationAround(buffer, cut.end) : 0;
+      if (!inside) return cut;
+      if (inside < 0) return null;
+      from = inside;
+    }
+  };
+
+  const cutFrom = (from) => {
+    BOUNDARY.lastIndex = from;
     const sentence = BOUNDARY.exec(buffer);
     const end = sentence && { end: sentence.index, next: sentence.index + sentence[0].length };
     if (!opening) return end;
-    CLAUSE.lastIndex = firstClauseChars;
+    CLAUSE.lastIndex = Math.max(from, firstClauseChars);
     const clause = CLAUSE.exec(buffer);
     if (!clause || (end && end.end <= clause.index)) return end;
     return { end: clause.index + 1, next: clause.index + clause[0].length };

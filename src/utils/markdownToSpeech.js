@@ -1,4 +1,5 @@
 import { CALLOUT_TITLES } from './callouts';
+import { dropCitations } from './spokenCitations';
 
 // Extensions spoken with "dot" whatever their case (R15.1), after a stem of two characters or more (R15.5), so the
 // degrees B.Com and M.Com keep their full stop while ASP.NET is "ASP dot NET". Any other 2–5 character extension
@@ -139,7 +140,8 @@ const dropAtLineStart = (s, rule) => s.replace(rule, (_, space, tail) => (tail =
  * Convert a markdown fragment into TTS-friendly plain text.
  * Keeps visible text + light punctuation; drops markup that would otherwise be
  * vocalized as "star star" / "hash". Technical words are read precisely:
- * Architecture.md is "Architecture dot md", room_number is "room underscore number".
+ * Architecture.md is "Architecture dot md", room_number is "room underscore number". A reply's citations,
+ * "(page 7)" or "(example.com)", are left out.
  *
  * Used by chat read-aloud and its audio download (useChatEngine.js,
  * useTtsEngine.downloadTextAudio) and by Talk (src/lib/speech/sentences.js);
@@ -163,6 +165,9 @@ export function markdownToSpeech(md) {
     // Bold / italic — keep inner text (pairEmphasis)
     s = pairEmphasis(s, BOLD);
     s = pairEmphasis(s, ITALIC);
+    // Citations are for the eye (spokenCitations.js). After links, so ([example.com](…)) is one; before file names
+    // are respelled.
+    s = dropCitations(s);
     // Underscores inside a word are spoken, each one: AB_12 → "AB underscore 12", foo__bar → "foo underscore underscore bar"
     s = s.replace(/(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}])/gu, (run) => `${' underscore'.repeat(run.length)} `);
     // File names and web addresses → "dot" (speakDots). After emphasis, so __init__.py is "init dot py".

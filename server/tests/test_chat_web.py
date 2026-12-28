@@ -162,7 +162,7 @@ async def test_a_result_the_model_sees_is_inert_and_short(web):
 async def test_web_search_keeps_the_copy_guard(web):
     ctx = make_ctx(seen_text=["the committee approved the budget for the new hospital wing in March"])
     run = await _search(ctx, "committee approved the budget for the new hospital wing in March")
-    assert run.result == {"error": ws_tool.COPIED}
+    assert run.result == ws_tool.COPIED
     assert ctx.web_results == {}
 
 
