@@ -70,6 +70,13 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-28 · v2.29.1 release
+
+The prompt audit fixes below, on top of v2.29.0. The
+[upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.29.1.md) have no manual steps
+beyond rebuilding both halves. Schema 047 and extension 0.3.1 are unchanged.
+Deployment remains separate.
+
 ## 2026-12-28 · Prompt audit fixes (branch `fix/prompt-audit`)
 
 Fixes for contradictions between what the model is told and what the app does. [CHANGELOG](CHANGELOG.md) has them in the
