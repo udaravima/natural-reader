@@ -11,9 +11,12 @@ A converted document's pictures are `<dir>/figures/<doc_id>/<n>.png`.
 from __future__ import annotations
 
 import hashlib
+import logging
+import math
 import os
 import re
 import shutil
+import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +25,10 @@ from fastapi import UploadFile
 
 from ..http_errors import refusal
 
+logger = logging.getLogger(__name__)
+
 MIB = 1024 * 1024
+RESERVE_MB_DEFAULT = 1024
 _EXT = {"attachment": "bin", "pdf": "pdf", "text": "txt", "markdown": "md"}
 
 
@@ -83,11 +89,63 @@ def resolve_stored(raw: str | os.PathLike | None) -> Path | None:
     return storage_dir() / stored.name
 
 
+def whole_setting(env: str, default: int, *, minimum: int) -> int:
+    raw = os.environ.get(env)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = minimum - 1
+    if value < minimum:
+        logger.warning("%s=%r is not a whole number of at least %d; using %d", env, raw, minimum, default)
+        return default
+    return value
+
+
+def reserve_mb() -> int:
+    """UPLOAD_MIN_FREE_MB: what the storage folder keeps free, in MB. Postgres is often on the same disk."""
+    return whole_setting("UPLOAD_MIN_FREE_MB", RESERVE_MB_DEFAULT, minimum=0)
+
+
+def free_mb() -> int:
+    """Free space where uploads are stored, in whole MB."""
+    folder = storage_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    return shutil.disk_usage(folder).free // MIB
+
+
+def require_room(size: int, *, stored: bool = False) -> None:
+    """507 unless `size` more bytes leave the reserve free. `stored`: those bytes are on the disk already."""
+    _keep_free(math.ceil(size / MIB), free_mb(), reserve_mb(), stored)
+
+
+def require_spool_room(size: int) -> None:
+    """require_room for an upload still arriving, with `size` bytes to come. It waits in the temporary folder, which
+    in the container shares a disk with Postgres. A small one of its own (a tmpfs) keeps a quarter free instead."""
+    require_room(size)
+    temp = shutil.disk_usage(tempfile.gettempdir())
+    _keep_free(math.ceil(size / MIB), temp.free // MIB, min(reserve_mb(), temp.total // MIB // 4), False)
+
+
+def _keep_free(needed: int, free: int, reserve: int, stored: bool) -> None:
+    if free < reserve + (0 if stored else needed):
+        raise refusal(507, "not_enough_space",
+                      f"This upload needs {needed} MB, and the server has {free} MB free, "
+                      f"of which it keeps {reserve} MB in reserve.",
+                      needed_mb=needed, free_mb=free, reserve_mb=reserve)
+
+
 def cap_mb(file_type: str) -> int:
     """The size cap for a file type, in MB (PDF_UPLOAD_MAX_MB, TEXT_UPLOAD_MAX_MB)."""
     if file_type == "pdf":
         return int(os.environ.get("PDF_UPLOAD_MAX_MB", "50"))
     return int(os.environ.get("TEXT_UPLOAD_MAX_MB", "10"))
+
+
+def largest_cap_mb() -> int:
+    """The most any upload may hold, in MB: what a route reads before it knows the file's type."""
+    return max(cap_mb(kind) for kind in _EXT)
 
 
 def type_from_name(name: str) -> str:
@@ -142,6 +200,7 @@ def _check_type(path: Path, file_type: str, head: bytes) -> None:
 
 
 async def stage_upload(upload: UploadFile, file_name: str, *, project=False) -> Staged:
+    """Every upload comes through here, so what must hold for all of them is checked here."""
     file_type = project_type(file_name) if project else type_from_name(file_name)
     cap = cap_mb(file_type)
     staging = storage_dir() / ".staging"
@@ -151,6 +210,7 @@ async def stage_upload(upload: UploadFile, file_name: str, *, project=False) -> 
     size = 0
     head = b""
     try:
+        require_room(upload.size or 0)
         with open(tmp, "wb") as out:
             while chunk := await upload.read(MIB):
                 size += len(chunk)
@@ -164,6 +224,7 @@ async def stage_upload(upload: UploadFile, file_name: str, *, project=False) -> 
         if size == 0:
             raise refusal(422, "empty_file", "The file is empty.")
         _check_type(tmp, file_type, head)
+        require_room(size, stored=True)   # again: others may have been writing at the same time
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

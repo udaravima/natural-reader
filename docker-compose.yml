@@ -52,7 +52,7 @@ services:
   # desyncing the app's users.oidc_sub rows (409 "email already linked to
   # another identity").
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.3
+    image: quay.io/keycloak/keycloak:26.8.4
     container_name: natural-reader-keycloak
     # deploy/keycloak-entrypoint.sh: drops an empty KC_PROXY_HEADERS (Keycloak refuses it and restarts
     # forever), gives any unset secret below a random value, then runs kc.sh with `command`.
@@ -137,6 +137,9 @@ services:
       - ${NR_DATA_DIR:-./data/pdfs}:/app/data/pdfs
       - ${NR_LOG_DIR:-./logs}:/app/logs
       - cache:/app/.cache
+    # The most memory the backend and what it starts may use, e.g. 8g; 0 = no limit. Past it the kernel stops the
+    # process inside, not something else on this machine. See docs/DEPLOYMENT.md, "Limits on reading a document".
+    mem_limit: ${BACKEND_MEMORY_LIMIT:-0}
     restart: always
 
 volumes:

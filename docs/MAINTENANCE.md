@@ -17,6 +17,7 @@ Run the commands from the checkout. They use `podman`; with Docker, write
 | [Apply a `.env` change](#after-changing-env) | every time you edit `.env` | `./startup.sh rebuild` |
 | [Back up](#backup-and-restore) | before every upgrade, and regularly | one script, run by hand or nightly |
 | [Upgrade](#upgrading-to-a-new-release) | a new release | back up, check out, rebuild both halves |
+| [Upgrade Keycloak](#upgrading-to-a-new-release) | the release notes say so | back up, then `./startup.sh upgrade-keycloak` |
 | [Roll back](#rolling-back) | an upgrade went wrong | restore the backup under the old release |
 | [Rotate secrets](#rotating-the-keycloak-secrets) | a realm created by v2.11.0 or earlier; a secret that may have leaked | Keycloak console, `.env`, `./startup.sh rebuild` |
 | [Free disk space](#freeing-disk-space) | the disk fills up; after many rebuilds | `podman image prune` |
@@ -247,7 +248,7 @@ dependencies installed. Have the two images in the local Podman cache first.
 
 ```bash
 podman pull docker.io/pgvector/pgvector:pg16
-podman pull quay.io/keycloak/keycloak:26.8.3
+podman pull quay.io/keycloak/keycloak:26.8.4
 python -m scripts.restore_drill
 ```
 
@@ -281,8 +282,8 @@ the browser OIDC redirect, cron, external credentials or a production upgrade.
    If your web server serves a copy of `dist/` rather than the checkout's own,
    copy it there, for example
    `sudo rsync -a --delete dist/ /var/www/chat.example.com/`. When the notes say
-   Keycloak changed, also `podman rm -f natural-reader-keycloak` and
-   `./startup.sh start`: `rebuild` only makes a new backend.
+   Keycloak changed, also run `./startup.sh upgrade-keycloak`: `rebuild` only
+   makes a new backend. It replaces Keycloak alone, then updates its realm.
 5. **Check:** `./startup.sh logs` shows `Applying migration …` for each new
    migration, then `Application startup complete`; the health check says `ok`;
    after a reload, **Settings** ends with the new release number.

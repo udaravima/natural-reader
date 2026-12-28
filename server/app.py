@@ -13,6 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .appconfig import cors_allow_credentials, parse_cors_origins
 from .auth.config import load_auth_config, startup_guard, warn_published_secrets
 from .db import close_db, get_pool, init_db, init_db_until_ready, is_ready as db_is_ready
+from .http_body import DEFAULT_MAX_BODY
 from .http_errors import install_handlers
 from .logging_config import configure_logging
 from .chat import orchestrator as chat_orchestrator
@@ -60,7 +61,8 @@ def create_app() -> FastAPI:
     # Idempotent — also covers uvicorn worker subprocesses, which re-import the
     # app module rather than going through run.py's __main__.
     configure_logging()
-    app = FastAPI()
+    # What any request may send unless its route says otherwise. A body is read before sign-in (http_body.py).
+    app = FastAPI(max_body_size=DEFAULT_MAX_BODY)
     _background: list[asyncio.Task] = []   # loops started with the app, cancelled at shutdown
     install_handlers(app)
 

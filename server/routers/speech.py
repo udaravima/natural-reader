@@ -24,6 +24,7 @@ from starlette.requests import ClientDisconnect
 
 from ..auth import deps
 from ..db import get_pool
+from ..http_body import COUNTS_ITS_OWN
 from ..http_errors import refusal
 from ..services import chat_options
 from ..speech import catalogue, service, window
@@ -223,7 +224,7 @@ async def _read_upload(request: Request) -> tuple[str | None, UploadFile | None]
     return (language if isinstance(language, str) else None), (file if isinstance(file, UploadFile) else None)
 
 
-@router.post("/transcriptions")
+@router.post("/transcriptions", max_body_size=COUNTS_ITS_OWN)
 async def transcribe(request: Request, access: SpeechAccess = Depends(speech_access)):
     # Order matters: nothing is read for a request that can't succeed. Capability (the dependency), voice off, a
     # declared length over the cap; then the body is parsed in memory with a running cap (`language` lives in it,

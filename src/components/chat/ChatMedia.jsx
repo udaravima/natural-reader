@@ -28,25 +28,36 @@ export function UserText({ text }) {
     if (index % 2 === 0) return part;
     try {
       const url = new URL(part);
-      if (previewType(url, false)) return <MediaLink key={index} href={part}>{part}</MediaLink>;
+      if (previewType(url, false)) return <MediaLink key={index} href={part} own>{part}</MediaLink>;
     } catch { /* Incomplete addresses stay as text. */ }
     return part;
   });
 }
 
-export function MediaLink({ href, picture = false, children }) {
+// Room for a video id or a short search; a sentence or a row of figures is longer.
+const carriesText = (url) => url.search.length + url.hash.length > 20 || (url.host + url.pathname).length > 120;
+
+// The model chooses a link's words, and a file or web page it read can talk it into choosing the address too, with
+// other text packed inside. So a link names its site, and one with room for such text asks before it is followed.
+// `own`: the person typed the address themselves.
+export function MediaLink({ href, picture = false, own = false, children }) {
   const [loaded, setLoaded] = useState(null);
   let url;
   try { url = new URL(href); } catch { /* A relative link is just a link. */ }
   const type = url && previewType(url, picture);
-  const link = <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-500 underline break-all">{children}</a>;
-  if (!type) return link;
+  const outside = url && /^https?:$/.test(url.protocol) && url.origin !== location.origin;
+  const allowed = () => own || !outside || !carriesText(url) || window.confirm(
+    `Open this link to ${url.host}?\n\n${url.href}\n\nThe address carries text to that site. Check that nothing in it is private.`);
+  const ask = (e) => { if (!allowed()) e.preventDefault(); };
+  const link = <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-500 underline break-all"
+    onClick={ask} onAuxClick={(e) => { if (e.button === 1) ask(e); }}>{children}</a>;
+  if (!type) return outside && children !== href ? <>{link} <span className="text-xs opacity-75 break-all">({url.host})</span></> : link;
   const open = loaded === url.href;
   return (
     <span className="inline-block w-full my-1.5 rounded-lg border border-slate-400/35 px-3 py-1 align-middle text-xs">
       <span className="flex items-center justify-between gap-2 flex-wrap">
         <span className="min-w-0 flex-1">{link}<span className="block opacity-75 break-all">{url.host}</span></span>
-        <button type="button" className="min-h-11 font-semibold hover:underline" onClick={() => setLoaded(open ? null : url.href)}>
+        <button type="button" className="min-h-11 font-semibold hover:underline" onClick={() => { if (open) setLoaded(null); else if (allowed()) setLoaded(url.href); }}>
           {open ? 'Close preview' : `Load ${type}`}
         </button>
       </span>

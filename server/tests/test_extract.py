@@ -47,7 +47,7 @@ def test_pdf_one_chunk_per_non_empty_page(tmp_path):
 def test_pdf_text_never_contains_nul(tmp_path, monkeypatch):
     p = tmp_path / "x.pdf"
     p.write_bytes(make_pdf(["abc"]))
-    monkeypatch.setattr(extract, "_pdf_page_texts", lambda path: (["a\x00b."], 1))
+    monkeypatch.setattr(extract, "_pdf_page_texts", lambda path, *limits: (["a\x00b."], 1))
     assert extract.extract_pdf(p).chunks[0].text == "ab."
 
 

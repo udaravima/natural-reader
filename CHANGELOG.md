@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.29.0] — 2026-12-28
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.29.0.md)
+
+**Upgrading an existing server takes three steps by hand:** update both nginx sites from the samples ([app](docs/sample_configs/chat.example.com.sample), [Keycloak](docs/sample_configs/auth.example.com.sample)), run `./startup.sh upgrade-keycloak` once, and mark an email verified whenever you change it in Keycloak.
+
+- Check sign-in and project roles before reading an upload. Requests to other routes are limited to 1 MB unless the route allows more.
+- Read each document in a separate process with limits on pages, text, memory and time. A document past one is marked failed with the reason. See [the settings](docs/DEPLOYMENT.md#limits-on-reading-a-document).
+- Keep `UPLOAD_MIN_FREE_MB` free for every kind of upload, not only batches into a project.
+- Accept only the recording formats browsers and phones make, and stop reading a recording after 20 seconds of work.
+- Limit one person to 3 replies being written at once (`CHAT_MAX_ACTIVE_TURNS`, 0 for no limit).
+- Name the site beside a link in a chat reply. Ask before opening a link whose address carries text, and show the whole address.
+- Take up a changed email at sign-in only when the sign-in server verified it. An address another account already holds no longer stops the sign-in.
+- New Keycloak realms pause after repeated wrong passwords, ask for 12 characters and let only admins change an email. The sample proxy opens Keycloak's own console only to the addresses you list.
+- Fix Admin → People on Keycloak 26.8.2 and later, which refused the app's service account. New realms work at once; an older realm needs `upgrade-keycloak`.
+- Move the Compose Keycloak to 26.8.4, which includes its own security fixes. Add `./startup.sh upgrade-keycloak`, which replaces only Keycloak and then updates its realm.
+- Add `BACKEND_MEMORY_LIMIT` for the backend container.
+
 ## [2.28.0] — 2026-12-26
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.28.0.md)

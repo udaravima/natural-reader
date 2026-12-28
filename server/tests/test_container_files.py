@@ -196,6 +196,12 @@ def test_keycloak_gets_its_secrets_from_env_and_none_is_written_in_the_file(tmp_
     assert not bare["KC_BOOTSTRAP_ADMIN_PASSWORD"] and not bare["OIDC_CLIENT_SECRET"]
 
 
+def test_the_backends_memory_can_be_capped_from_env():
+    """Unset must mean no limit: a cap below what the speech and conversion models need would kill the backend."""
+    backend = yaml.safe_load((REPO / "docker-compose.yml").read_text())["services"]["backend"]
+    assert backend["mem_limit"] == "${BACKEND_MEMORY_LIMIT:-0}"
+
+
 def test_the_realm_file_holds_placeholders_not_secrets():
     import json
     realm = json.loads((REPO / "deploy/keycloak/realm-export.json").read_text())
@@ -203,6 +209,50 @@ def test_the_realm_file_holds_placeholders_not_secrets():
     assert secrets == {"natural-reader": "${OIDC_CLIENT_SECRET}", "natural-reader-admin": "${KC_ADMIN_CLIENT_SECRET}"}
     values = [c["value"] for u in realm["users"] for c in u.get("credentials", [])]
     assert values == ["${KC_SEED_USER_PASSWORD}"]
+
+
+def test_a_new_realm_slows_password_guessing():
+    realm = json.loads((REPO / "deploy/keycloak/realm-export.json").read_text())
+    assert realm["bruteForceProtected"] is True
+    assert realm["permanentLockout"] is False   # or anyone could lock a colleague out for good, by guessing
+    assert realm["failureFactor"] <= 10 and realm["maxFailureWaitSeconds"] <= 900
+    # No longer than what the app and the starters generate: secrets.token_urlsafe(12) is 16, startup.sh cuts at 20.
+    shortest = int(re.search(r"length\((\d+)\)", realm["passwordPolicy"]).group(1))
+    assert 12 <= shortest <= 16
+
+
+def test_only_an_admin_can_change_an_email_in_a_new_realm():
+    """The app shows people by email and shares by it, so nobody may give themselves a colleague's address."""
+    realm = json.loads((REPO / "deploy/keycloak/realm-export.json").read_text())
+    [profile] = realm["components"]["org.keycloak.userprofile.UserProfileProvider"]
+    [config] = profile["config"]["kc.user.profile.config"]
+    edit = {a["name"]: a["permissions"]["edit"] for a in json.loads(config)["attributes"]}
+    assert edit == {"username": ["admin", "user"], "email": ["admin"],
+                    "firstName": ["admin", "user"], "lastName": ["admin", "user"]}
+
+
+def test_the_script_for_older_realms_sets_what_a_new_realm_has():
+    realm = json.loads((REPO / "deploy/keycloak/realm-export.json").read_text())
+    script = (REPO / "deploy/keycloak-update-realm.sh").read_text()
+    for name in ("bruteForceProtected", "permanentLockout", "failureFactor", "waitIncrementSeconds",
+                 "maxFailureWaitSeconds"):
+        assert f"-s {name}={json.dumps(realm[name])}" in script
+    assert f"-s 'passwordPolicy={realm['passwordPolicy']}'" in script
+
+
+def test_the_app_may_call_keycloaks_admin_api_in_a_new_realm():
+    """Since Keycloak 26.8.2 a token without the kc-admin-api scope gets 401 there: Admin > People then can't
+    enrol anyone or change a role."""
+    realm = json.loads((REPO / "deploy/keycloak/realm-export.json").read_text())
+    [client] = [c for c in realm["clients"] if c["clientId"] == "natural-reader-admin"]
+    assert {"kc-admin-api", "roles", "basic"} <= set(client["defaultClientScopes"])
+
+
+def test_the_sample_proxy_keeps_keycloaks_own_console_off_the_internet():
+    lines = _lines("docs/sample_configs/auth.example.com.sample")
+    start = lines.index("location ~ ^/(admin|realms/master)(/|$) {")
+    block = lines[start:lines.index("}", start)]
+    assert "deny  all;" in block and "proxy_pass http://127.0.0.1:18080;" in block
 
 
 def _entrypoint(tmp_path, env):
@@ -224,6 +274,16 @@ def test_the_keycloak_entrypoint_never_lets_a_placeholder_through_empty(tmp_path
     assert all(re.fullmatch(r"[0-9a-f]{64}", r) for r in randoms) and len(set(randoms)) == 3
     assert "KC_SEED_USER_PASSWORD is not set" in warned and not any(r in warned for r in randoms)
     assert got["PROXY"] == "unset" and got["ARGS"] == "start-dev --import-realm"
+
+
+def test_the_keycloak_entrypoint_says_when_a_new_realm_would_refuse_the_seed_password(tmp_path):
+    """Keycloak then stops at start with nothing but "invalidPasswordMinLengthMessage"."""
+    realm = json.loads((REPO / "deploy/keycloak/realm-export.json").read_text())
+    shortest = int(re.search(r"length\((\d+)\)", realm["passwordPolicy"]).group(1))
+    got, warned = _entrypoint(tmp_path, {"KC_SEED_USER_PASSWORD": "x" * (shortest - 1)})
+    assert f"KC_SEED_USER_PASSWORD is shorter than {shortest} characters" in warned
+    assert got["KC_SEED_USER_PASSWORD"] == "x" * (shortest - 1)   # kept: an existing realm never reads it
+    assert "shorter" not in _entrypoint(tmp_path, {"KC_SEED_USER_PASSWORD": "x" * shortest})[1]
 
 
 def test_keycloak_reader_theme():

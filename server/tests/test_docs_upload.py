@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import io
 import logging
 
 import pytest
+from fastapi import HTTPException, UploadFile
 
 from server.auth import deps
 from server.auth.users import resolve_or_provision_user, set_status
@@ -229,6 +231,32 @@ async def test_pdf_without_magic_is_415(db_conn, as_user):
         r = await _upload(c, "fake.pdf", b"not a pdf at all")
     assert r.status_code == 415
     assert r.json()["detail"]["error"] == "unsupported_type"
+
+
+async def test_an_upload_never_eats_into_the_free_space_kept_for_the_server(db_conn, as_user, store, monkeypatch):
+    """The disk usually holds Postgres too: a script that uploads for ever must stop before it is full."""
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: 100)
+    monkeypatch.setenv("UPLOAD_MIN_FREE_MB", "101")
+    alice = await _member(db_conn, "u-alice")
+    async with as_user(alice) as c:
+        r = await _upload(c, "a.txt", TEXT)
+        assert r.status_code == 507 and r.json()["detail"]["error"] == "not_enough_space"
+        assert await _doc(db_conn, _sha(TEXT)) is None
+        assert list(store.rglob("*.part")) == []
+        monkeypatch.setenv("UPLOAD_MIN_FREE_MB", "99")
+        assert (await _upload(c, "a.txt", TEXT)).status_code == 202
+
+
+async def test_a_file_there_is_no_room_for_is_refused_before_it_is_written(store, monkeypatch):
+    """Checked only afterwards, several large files at once could fill the disk while each was being written."""
+    monkeypatch.setenv("DOC_STORAGE_DIR", str(store))
+    monkeypatch.setattr(doc_storage, "free_mb", lambda: 100)
+    monkeypatch.setenv("UPLOAD_MIN_FREE_MB", "98")
+    upload = UploadFile(io.BytesIO(b"a" * (3 * 1024 * 1024)), size=3 * 1024 * 1024, filename="a.txt")
+    with pytest.raises(HTTPException) as refused:
+        await doc_storage.stage_upload(upload, "a.txt")
+    assert refused.value.status_code == 507 and refused.value.detail["needed_mb"] == 3
+    assert upload.file.closed and list((store / ".staging").iterdir()) == []
 
 
 async def test_oversize_text_is_413_with_limit(db_conn, as_user, monkeypatch):

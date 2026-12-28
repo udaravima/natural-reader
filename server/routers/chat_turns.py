@@ -31,7 +31,7 @@ from ..chat import store
 from ..chat.config import get_chat_config
 from ..chat.orchestrator import TurnRequest, abandon_turn, run_turn
 from ..db import get_pool, is_ready
-from ..http_body import read_capped_body
+from ..http_body import COUNTS_ITS_OWN, read_capped_body
 from ..http_errors import refusal
 from ..llm.router import get_router
 from ..llm.types import Attachment, CallSettings, Capabilities
@@ -433,7 +433,7 @@ async def stop_turn(session_id: SessionId, turn_id: str,
     return {"stopping": True}
 
 
-@router.post("/{session_id}/turns")
+@router.post("/{session_id}/turns", max_body_size=COUNTS_ITS_OWN)
 async def post_turn(session_id: SessionId, request: Request,
                     principal: Principal = Depends(require_capability("chat"))):
     if not is_ready():
@@ -519,7 +519,13 @@ async def post_turn(session_id: SessionId, request: Request,
             text=text, attachments=attachments,
             retry_of=body.retry_of, retry_user=retry_user,
             heard=store.Heard(body.heard.message_id, body.heard.chars) if body.heard else None,
-            new_session_pins=body.session.pins if body.session else None, scope_project_id=requested)
+            new_session_pins=body.session.pins if body.session else None, scope_project_id=requested,
+            max_active=cfg.max_active_turns)
+    except store.TooManyTurns:
+        n = cfg.max_active_turns
+        raise refusal(429, "too_many_turns",
+                      f"You already have {n} {'reply' if n == 1 else 'replies'} being written. "
+                      "Wait for one to finish, or stop one.", limit=n)
     except store.RetryUnavailable:
         raise refusal(409, "retry_unavailable", "This reply has changed. Reopen the chat to see the latest reply.")
     except store.NotOwner:

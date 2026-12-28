@@ -148,6 +148,23 @@ async def test_second_tab_gets_409_and_first_turn_is_untouched(db_conn, app):
     assert (await _one(db_conn, "SELECT status FROM chat_messages WHERE id=%s", (first.turn_id,)))[0] == "streaming"
 
 
+async def test_a_person_with_enough_replies_running_is_told_to_wait(db_conn, app, monkeypatch):
+    monkeypatch.setenv("CHAT_MAX_ACTIVE_TURNS", "2")
+    _, fake, _ = app
+    alice = await member(db_conn, "alice")
+    for sid in ("s-8", "s-9"):
+        await store.begin_turn(session_id=sid, user_id=alice.user_id, model_id="ollama:m", text="first",
+                               attachments=[], new_session_pins=None)
+    r = await _post(app, alice)
+    assert r.status_code == 429
+    assert r.json()["detail"] == {
+        "error": "too_many_turns", "limit": 2,
+        "message": "You already have 2 replies being written. Wait for one to finish, or stop one."}
+    assert fake.calls == []
+    monkeypatch.setenv("CHAT_MAX_ACTIVE_TURNS", "0")   # no limit
+    assert (await _post(app, alice)).status_code == 200
+
+
 async def test_body_over_the_cap_is_413(db_conn, app, monkeypatch):
     monkeypatch.setenv("CHAT_MAX_REQUEST_MB", "1")
     alice = await member(db_conn, "alice")
