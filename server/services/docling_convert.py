@@ -41,7 +41,10 @@ DOCLING_ENABLED = os.environ.get("DOCLING_ENABLED", "false").lower() in ("1", "t
 PICTURE_SCALE = 2.0
 MIN_PICTURE_POINTS = 32
 DEFAULT_MAX_PICTURES = 500
-_FIGURE_REF = re.compile(r"(?:\n\n)?!\[[^\[\]]*\]\(figures/(\d+)\.png\)")   # no "[" inside, or it is quadratic
+_FIGURE_REF = re.compile(r"(?:\n\n)?!\[[^\[\]]*\]\(figures/(\d+)\.png\)")   # the picture's number is group 1
+_NOT_TEXT = re.compile(rf"{_FIGURE_REF.pattern}|<!-- image -->")   # a picture kept, and one that wasn't
+BESIDE_MAX_CHARS = 160   # characters of the line beside a picture: enough for a caption's label and subject
+_BESIDE_WINDOW = 2000   # characters looked at on each side for that line
 
 
 class Conversion(NamedTuple):
@@ -70,6 +73,96 @@ def strip_figure_refs(markdown: str) -> str:
     """The page without its picture references: a path isn't words, so it stays out
     of the chunks, the embeddings and what the chat reads."""
     return _FIGURE_REF.sub("", markdown)
+
+
+class FigureRef(NamedTuple):
+    number: int    # figures/<number>.png
+    before: str    # the nearest line of text above it: where Docling writes a picture's caption
+    after: str     # ... and below it
+
+
+def figure_refs(markdown: str) -> list[FigureRef]:
+    """A converted page's picture references, in order, each with the line of text on either side: strip_figure_refs
+    takes them out of what the chat reads, so this is where a caption and a picture's number can be matched."""
+    def line(text: str, last: bool) -> str:
+        lines = [ln for ln in (raw.strip() for raw in _NOT_TEXT.sub("\n", text).splitlines()) if ln]
+        found = lines[-1 if last else 0] if lines else ""
+        return found if len(found) <= BESIDE_MAX_CHARS else found[:BESIDE_MAX_CHARS - 1] + "…"
+    return [FigureRef(int(m.group(1)), line(markdown[max(0, m.start() - _BESIDE_WINDOW):m.start()], True),
+                      line(markdown[m.end():m.end() + _BESIDE_WINDOW], False))
+            for m in _FIGURE_REF.finditer(markdown)]
+
+
+class NamedFigure(NamedTuple):
+    number: int | None   # figures/<number>.png; None: that picture wasn't kept
+    certain: bool        # False: the caption could belong to another picture
+    titled: bool         # "Figure 3: ..." and not a sentence that starts with "Figure 3 shows"
+
+
+_FIG = re.compile(r"^fig(?:ure)?\b\.?\s*")
+
+
+def _plain(text: str) -> str:
+    """A caption or the name of one, for comparing: "**Fig. 3**" and "Figure 3" are the same."""
+    return _FIG.sub("figure ", " ".join(re.sub(r"[*_#>`\\]", "", text[:300]).split()).casefold())
+
+
+def named_figures(markdown: str, name: str) -> list[NamedFigure]:
+    """The pictures of a converted page whose caption starts with `name` ("Figure 3" isn't "Figure 31" or "3.1").
+
+    Docling writes a caption it linked to a picture above it, with the picture's description between the two if it made
+    one; a caption it didn't link stays where the page had it, often below. So a caption between two pictures is read
+    with its whole run: caption, picture, caption, picture puts captions above; picture, caption, picture, caption puts
+    them below; any other run doesn't say, and the answer isn't certain."""
+    name = _plain(name).rstrip(" .:")[:100]   # a caption kept beside a picture is cut too: compare its start
+    word, _, rest = name.partition(" ")
+    if not rest:   # "Figure" or "3" alone names nothing
+        return []
+    items: list[tuple[str, Any, int]] = []   # ("picture", number) or ("caption", line), and the lines of text before it
+    text = at = 0
+
+    def lines(chunk: str) -> None:
+        nonlocal text
+        for line in chunk.splitlines():
+            if line.strip():
+                plain = _plain(line)
+                if plain.startswith(word + " "):
+                    items.append(("caption", plain, text))
+                    text = 0
+                else:
+                    text += 1
+
+    for m in _NOT_TEXT.finditer(markdown):
+        lines(markdown[at:m.start()])
+        items.append(("picture", int(m.group(1)) if m.group(1) else None, text))
+        text, at = 0, m.end()
+    lines(markdown[at:])
+
+    # The run each item is in: neighbours of different kinds, with at most a description between caption and picture.
+    runs: list[list[int]] = []
+    for i, (kind, _, between) in enumerate(items):
+        if i and items[i - 1][0] != kind and between <= (1 if kind == "picture" else 0):
+            runs[i - 1][1] = i
+            runs.append(runs[i - 1])   # one shared [first, last]
+        else:
+            runs.append([i, i])
+
+    found = []
+    for i, (kind, line, _) in enumerate(items):
+        after = line[len(name):] if kind == "caption" and line.startswith(name) else None
+        if after is None or re.match(r"\w|[.\-–]\d", after) and len(name) < 100:
+            continue
+        first, last = runs[i]
+        titled = not after or after.lstrip()[:1] in tuple(".:|—–-")
+        above, below = first < i, last > i   # is there a picture there?
+        captions_first, captions_last = items[first][0] == "caption", items[last][0] == "caption"
+        if below and (not above or captions_first and not captions_last):
+            found.append(NamedFigure(items[i + 1][1], True, titled))
+        elif above and captions_last and not captions_first:
+            found.append(NamedFigure(items[i - 1][1], True, titled))
+        else:
+            found.extend(NamedFigure(items[j][1], False, titled) for j, there in ((i - 1, above), (i + 1, below)) if there)
+    return found
 
 
 def collect_pictures(document) -> list[bytes]:

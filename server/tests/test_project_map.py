@@ -310,10 +310,26 @@ async def test_document_outline_without_an_outline_says_how_the_document_starts(
     ctx = _tool_ctx(True)
     run = await _call(ctx, {"document": 2})
     assert run.result == {"document": {"ref": 2, "name": "Notes.txt"}, "outline": [],
-                          "message": 'This document has no outline. It starts: "Meeting notes from Monday."'}
+                          "message": "This document has no outline.", "starts": "Meeting notes from Monday."}
     bare = _tool_ctx(True, outlines={})
     assert (await _call(bare, {"document": 1})).result == {
         "document": {"ref": 1, "name": "Guide.md"}, "outline": [], "message": "This document has no outline."}
+
+
+async def test_an_opening_from_document_outline_cannot_be_sent_to_a_web_search(monkeypatch):
+    """The tool is offered when the map left an opening out, so the map hasn't registered it: the tool must."""
+    sent = []
+
+    async def search(query, count):
+        sent.append(query)
+        return {"query": query, "results": []}
+
+    monkeypatch.setattr(web_search_tool, "web_search", search)
+    opening = "Minutes of the private board meeting held on Monday to discuss the merger."
+    ctx = _tool_ctx(True, outlines={_id(2): _outline(opening=opening, source="none")})
+    assert (await _call(ctx, {"document": 2})).result["starts"] == opening
+    assert await web_search_tool.TOOL.execute({"query": opening}, ctx) == web_search_tool.COPIED
+    assert sent == []
 
 
 async def test_document_outline_errors_name_the_valid_documents():
@@ -461,7 +477,7 @@ async def test_text_copied_from_the_map_cannot_be_sent_to_a_web_search(db_conn, 
     router = FakeRouter(steps=[[ToolCallReady(ToolCall("c1", "web_search", {"query": query})),
                                 Usage(5, 5), Finish("tool_calls")]])
     await _project_turn(db_conn, monkeypatch, router)
-    assert json.loads(router.calls[1]["messages"][-1].content) == {"error": web_search_tool.COPIED}
+    assert json.loads(router.calls[1]["messages"][-1].content) == web_search_tool.COPIED
 
 
 async def test_a_document_chat_has_no_map(db_conn, monkeypatch):

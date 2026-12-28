@@ -70,4 +70,7 @@ Use the [test map](TESTING.md) to find checks for a disputed feature.
   adaptive); limits and privacy → DEPLOYMENT.md § Learning memory.
 - "Why did the assistant answer that way / search the web?" → CHAT_WITH_PDF.md,
   then the project-chat HANDOFF (known answer-quality gaps).
-- "Where's the next work?" → the top entry of HANDOVER.md.
+- "Where's the next work?" → ROADMAP.md, then the newest dated entry in
+  HANDOVER.md.
+- "What am I allowed to do in the owner's checkout?" → HANDOVER.md § Current
+  operating rules.

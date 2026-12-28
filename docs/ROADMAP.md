@@ -9,7 +9,7 @@ Start from [v2.29.0](Release_notes/RELEASE_NOTES_v2.29.0.md), which includes mig
 1. Read the latest checkpoint in issue #13 and the [handover](../HANDOVER.md). Pick the first open item unless a checkpoint identifies a blocker.
 2. Run `git fetch origin`, `git worktree list` and `git status -sb`. Resume the recorded branch in its worktree or branch from current `origin/development` in a separate worktree. Check for existing implementations and open PRs before coding.
 3. Run focused tests first. Run memory-heavy builds and model checks one at a time. Use disposable services and synthetic accounts. Leave upgrades to the operator.
-4. Before stopping, commit and push work in progress to the task branch. Add a checkpoint to #13 using the template below. Link the PR and verification results before checking an item. Update this file when scope changes.
+4. Before stopping, ask the owner whether to commit, push and post a checkpoint. Each needs its own yes ([operating rules](../HANDOVER.md#current-operating-rules)). A checkpoint goes in #13 and uses the template below. Link the PR and verification results before checking an item. Update this file when scope changes.
 
 ```text
 Task ID and branch

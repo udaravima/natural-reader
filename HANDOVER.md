@@ -1,10 +1,88 @@
 # Session handover
 
-> Working notes (now tracked in git). Latest session on top.
 [Roadmap and restart instructions](docs/ROADMAP.md) · [Progress tracker #13](https://github.com/udaravima/natural-reader/issues/13)
 
+> This file is public. Hostnames, addresses, account names, passwords and security problems that aren't fixed yet
+> don't belong in it. They go in the owner's private notes, `data/private/operator-notes.md`, which git ignores.
+
+## Current operating rules
+
+**These are the only instructions in this file.** Everything under [Dated entries](#dated-entries) records what was true
+on its day. Where an entry gives an order that differs from this section, this section wins. When a rule changes, change
+it here; don't write a new version into an entry. They are for anyone, person or agent, working in the owner's checkout.
+Contributors with their own fork follow [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**Permission**
+
+- Every commit, push, merge, tag, release, deploy and post on GitHub needs the owner's word, each time. A yes covers the
+  one action it answered. Approving a plan approves the work in it, not its commits.
+- Do the work, show the result, then ask. Stage files by name.
+
+**Where to work**
+
+- One worktree and branch per session, cut from `development`. Another session may be using the main checkout, its
+  branch or its test database: look at `git worktree list` and the listening ports first.
+- Never `git stash`: all worktrees share one stash list.
+
+**How a piece of work goes**
+
+1. Agree what the owner wants. If they say to use your recommendations, list your choices as decisions in the spec.
+2. For a large change, write a spec (`docs/superpowers/specs/`) and a plan (`docs/superpowers/plans/`), and wait for "go
+   ahead". A small fix needs neither.
+3. Build it with tests. Use an agent where it saves context: mapping code, a fresh review, a large build. Make small
+   edits yourself.
+4. Walk the user's journey in the running app and name the control for each step. A step with no control is a gap: build
+   it or say so.
+5. Update the docs from what the walk showed. Get a final review of the whole branch.
+6. Add a dated entry here, then ask the owner about committing, pushing and merging.
+
+**Databases, services and processes**
+
+- The app's own Postgres is on `127.0.0.1:5433`. Never write to it or test against it. Bare `pytest` refuses to run there.
+- Tests need a scratch Postgres: [TESTING.md](docs/TESTING.md), "A scratch database". Check that its port is free.
+  Variables don't carry over between an agent's commands, so set them in the command or in a script.
+- The compose Keycloak is a real identity server. Never enroll or test against it.
+- Walk the app with a scratch database, scratch `DOC_STORAGE_DIR` and `LOG_DIR`, and `AUTH_ENABLED=false`, which is
+  accepted on loopback only. Start `run.py` under `env -i` with explicit values. Never use port 8000: it belongs to the
+  live app.
+- Browser checks: [TESTING.md](docs/TESTING.md#chromium-journeys-and-accessibility).
+- Stop only what you started, by its PID or task ID. Never `pkill -f run.py`.
+- In a snap terminal, run `podman` and `startup.sh` under `env -u XDG_DATA_HOME`.
+
+**Evals**
+
+- Always on a scratch database, never with the local `llama3.2:3b`.
+- To compare two versions, run both on the same day, from two worktrees, each on its own database.
+- Method and past results: [EVAL.md](docs/superpowers/handoff/2026-10-18-project-chat/EVAL.md). It uses a cloud model:
+  check that the account has credit before planning a run.
+
+**Secrets and public text**
+
+- Never print `.env` values. Check that a key is there with `grep -c '^KEY=' .env`.
+- No value from a real deployment in code, docs, commit messages or GitHub posts. Use `example.com` and `192.0.2.x`.
+
+**Deploying** is the owner's step, after a backup. [MAINTENANCE.md](docs/MAINTENANCE.md#upgrading-to-a-new-release) is
+the procedure. The commands in old entries are history.
 
 ---
+
+# Dated entries
+
+Newest first. Records, not instructions.
+
+## 2026-12-28 · Prompt audit fixes (branch `fix/prompt-audit`)
+
+Fixes for contradictions between what the model is told and what the app does. [CHANGELOG](CHANGELOG.md) has them in the
+user's terms. The main decision: in a tool's result, only the top-level `message` is the app speaking. Every other field
+is information, so text in a document or a web page can't give orders. New tools should put anything the model must act on
+in `message` (`with_message` in `server/chat/tools/__init__.py`).
+
+Checked with a live `gemma4:e4b`. "Show me Figure 3" first failed: the model guessed the number instead of reading the page,
+so `show_figure` now finds a figure by its caption. Walked in the app on a scratch database: a converted PDF, "Show me
+Figure 2", and **Read aloud** on a reply with a page number. Not run: Docling's "describe" pictures and a phone call. A
+picture without a caption can still be picked wrongly.
+
+Also here: the operating rules above, which replace three older lists that disagreed.
 
 ## 2026-12-28 · v2.29.0 release
 
@@ -460,7 +538,7 @@ Gates on `20e8ff7`: backend 4139 passed / 17 skipped (scratch DB), the touched U
 
 ---
 
-## 2026-11-05 — v2.11.0 released: choose the embedding model, and change it without losing search (START HERE)
+## 2026-11-05 — v2.11.0 released: choose the embedding model, and change it without losing search
 
 **State.** On the owner's "Merge" and then "please do the release": `fix/bucket-list` and `feat/embeddings-2b` fast-forwarded into `development` (`dbf346c`, 30 commits), the release commit on top (version 2.11.0, changelog dated, `docs/Release_notes/RELEASE_NOTES_v2.11.0.md`, TESTING rows), `development` merged into `master`, annotated tag `v2.11.0`, pushed, and a GitHub release from the notes. Gates on the merged tree: pytest 3099 passed / 16 skipped, vitest 1849 in 152 files, eslint 0 errors, build OK. The only review of phase 2b is my own (no fresh reviewer: agents only when the owner asks). The scratch test database container stopped by itself once this morning (clean exit around 10:02); `podman start nr-c21-testpg` brought it back, and every test erroring at once is that, not the code.
 
@@ -478,7 +556,7 @@ Gates on `20e8ff7`: backend 4139 passed / 17 skipped (scratch DB), the touched U
 
 **Mistake owned.** `a2f7707` was committed with one test red (the gate read only the summary line); `fc3bcaa` fixed the test's stand-in, and commits since are gated on "passed" with no "failed".
 
-### Bucket list (current, 2026-11-05; replaces the 2026-11-03 one below)
+### Bucket list (as of 2026-11-05; replaces the 2026-11-03 one below)
 
 **Done since 2026-11-03.** Released in v2.11.0, from `fix/bucket-list`: `BOOTSTRAP_ADMIN_EMAIL` reserves the seed admin, a People tick changes only that capability, the speech lists settle instead of switching at each arrow, conversions use a scratch download under a lock, `touch.stamp` skips on a full pool, the eval scorer takes "do not list". From `feat/embeddings-2b`: phase 2b embeddings and its follow-ups. Earlier: a recognizer per language and the current time (v2.10.0); speech models offered to people, a model by language, a reply voice per person (v2.9.0).
 
@@ -701,7 +779,7 @@ Checked 2026-11-03 after the v2.7.0 docs pass. Done since the v2.5.0 list: the 3
 - **A People tick sends the whole set as the list shows it.** A list loaded before the person's second login sent `['talk']` and removed their `reader` and `chat`, in Keycloak too. Pre-existing for every role; documented in USER_GUIDE, not fixed. The fix would be add/remove semantics on `PATCH /v1/admin/users/{id}`.
 - **`talk` alone gave an endless Loading…** (so did `docling` alone): fixed, the gate now needs a capability that opens a view (`src/lib/access.js`).
 - **The admin's phone header was already too wide** without the Talk view (15 px at 375, 30 at 360); the narrow padding and hidden logo stay.
-- **Pre-existing, security-relevant, not fixed: `BOOTSTRAP_ADMIN_EMAIL` doesn't reserve the seed admin.** On a fresh database with it set to `admin@example.com`, `tess@example.com` signed in first and became admin: branch 3 of `resolve_or_provision_user` claims the seed row `WHERE oidc_sub IS NULL` for any brand-new identity, without comparing the pinned email, and the callback gave her the `admin` realm role too. A deployment is exposed only between its first start and the founder's first login. The fix is for branch 3 to skip the seed row while its email is pinned. Ask the owner before changing it.
+- **Found here, fixed later (see CHANGELOG): `BOOTSTRAP_ADMIN_EMAIL` didn't reserve the seed admin.** On a fresh database with it set to `admin@example.com`, `tess@example.com` signed in first and became admin: branch 3 of `resolve_or_provision_user` claims the seed row `WHERE oidc_sub IS NULL` for any brand-new identity, without comparing the pinned email, and the callback gave her the `admin` realm role too. Branch 3 now skips the seed row while its email is pinned.
 
 **Owed.** The owner, on real hardware: speakers without headphones, a real room, a phone. Whether the smoothness is better, and what still feels rough; the open levers are a shorter silence (700 ms now), a turn detector (Smart Turn v3), and streaming the voice. Then admin-curated lists, then Sinhala and Tamil. One vitest flake seen once under load: "Escape cancels while recording" (voice input), passed alone and in two more full runs.
 
@@ -732,7 +810,7 @@ Checked 2026-11-03 after the v2.7.0 docs pass. Done since the v2.5.0 list: the 3
 
 **State.** Built and walked on `feat/voices-and-dropdowns`, cut from `development` at `06b4569`, then merged and **released as v2.5.1** on the owner's word. **v2.5.1 is not deployed:** live is the branch at `f8af89e`. Nothing is migrated, but it needs Node 22.13 or 24 and both halves rebuilt. The owner deployed v2.5.0 on the evening of 2026-11-02, so the v2.5.0 entry's "Nothing is deployed" is out of date, and then deployed this branch at `f8af89e` at 22:38. The `en-us` bug and the `af_river` label are fixed here.
 
-**Trap:** live serves its own copy of the build, under `/var/www`, not this repo's `dist/`, so `vite build` here doesn't touch it.
+**Trap:** a site that serves its own copy of the build isn't changed by `vite build` here.
 
 **How Sinhala reads.** Kokoro takes phonemes, never text. espeak switches language by itself on a script it wasn't asked for, so any voice can read Sinhala or Tamil. Each switch left `(si)` or `(enus)` in the phonemes, in characters Kokoro accepts, so it spoke them. `server/tts_language.py` removes them and picks espeak's language from the voice's first letter. English audio is identical, sample for sample, on three test texts.
 
@@ -868,18 +946,9 @@ Phase 2b (the embedding provider), then figures with a vision model and the Deep
 
 **State.** `feat/admin-console-v2-phase3` was fast-forwarded into `development` (`85b85d6`) on the owner's "merge"; the gates on the merged tree were backend `2447 passed, 16 skipped, 2 deselected` (scratch 5434), frontend `1190 passed`, eslint clean. The local branch was deleted (its origin copy is identical). `d7f106d` adds the design and plan for the message box inputs. **`origin/development` is at `85b85d6`: the unidentified auto-pusher pushed `development` itself**, so phases 1, 2a and 3 are public; nobody here ran `git push`. **Not deployed:** live still runs an older build; deploying phase 3 needs a database backup first (migration 023; its Down SQL is in the file's header).
 
-### How a piece of work goes (the procedure we follow)
+### How a piece of work goes
 
-1. **Brainstorm** what the owner wants, or skip the questions when the owner says "go with your recommendations"; the designer's calls are then listed as decisions in the spec.
-2. **Spec** in `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`: why, goals, non-goals, anti-goals, constraints, decisions with their cost if wrong, what's not verified.
-3. **Plan** in `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`: tasks with exact names, signatures and tests; a Review Focus list; the walk before the docs.
-4. **The owner reviews and says "Go ahead".** That is the permission for per-task commits on a feature branch cut from `development`, and nothing more.
-5. **Execution, subagent-driven by default:** a fresh implementer per task, a task review, a fix loop; a ledger with every ruling in `.superpowers/sdd/<plan>/progress.md` (git-ignored).
-6. **Walk the user's journey in the running app** (scratch DB, port 8100, no compose Keycloak), naming the control for each step. A step with no control is a gap, said plainly.
-7. **Docs** from the walk's results, then a whole-branch final review on the most capable model, one fix wave, a re-review.
-8. **A HANDOVER entry**, then the finishing menu (merge locally / push and PR / keep). **Merge, push, deploy and every commit outside step 4 need the owner's word, each time.**
-
-The environment and safety rules (test DB, Keycloak, secrets, PIDs) are in the 2026-10-25 entry's "Environment and safety rules"; they still hold.
+Moved to [Current operating rules](#current-operating-rules).
 
 ### Recommended order of work
 
@@ -1107,7 +1176,7 @@ Admins open the console with the **shield button in the header** (the profile me
 - **An existing Keycloak realm must have the `docling` realm role created by hand.** The realm export only seeds a fresh database. Until then ticking docling under People fails at the Keycloak write (a 502, capability unchanged) while the Keycloak admin client is configured. A role granted in Keycloak applies at the person's next login; one ticked in People applies at once. Only needed for `role` mode.
 - **The Overview reads the database first, then runs the network checks** (a check cancelled mid-query would break the connection).
 - **Env fallbacks:** `DOCLING_CONVERT_BY=readers`, `DOCLING_PRESETS=fast,standard,accurate`, `DOCLING_ALLOW_OCR=true`, `DOCLING_ALLOW_PICTURE_DESCRIPTION=true`, `DOCLING_MAX_PAGES=0` (0 = no limit). The env value is the outer bound; the console can only narrow it.
-- **The walk backend ran on port 8100**, never 8000: nginx on this host proxies the live site's `/v1` to 8000, and an `AUTH_ENABLED=false` backend there would serve the seed admin to the public.
+- **The walk backend ran on port 8100**, never 8000, which belongs to the live app.
 - **44 px targets** were brought to the moved sections (People, Projects, Chat, Defaults, Usage) with sizing classes only, after the walk measured 13-34 px there (`1100e71`).
 - Task 6's profile test asserts `>= n + 900`, not the plan's `n + 1000` (the plan's arithmetic was wrong; the delta is 999 tokens).
 
@@ -1164,7 +1233,7 @@ It also loads a 6.7 GB model into the same Ollama as chat and embeddings, which 
 
 ### Starting a fresh session
 
-Paste this as the first message:
+The first message used then:
 
 > Read `HANDOVER.md` (the 2026-10-25 entry) and `docs/superpowers/specs/2026-10-25-admin-console-v2-design.md`. I approve the spec's §7 decisions [or: change X]. Write the implementation plan for **phase 1** of that spec with superpowers:writing-plans, on a new branch from `development` after merging the fix branch.
 
@@ -1230,32 +1299,13 @@ The §8 measurements (gemma4:e4b as the reader, reload time) are deferred by the
    - migrations 020–022 apply at backend start.
 5. **Still open from earlier:**
    - the one local `gemma4:e4b` eval run (only with the owner's go-ahead);
-   - replace the old access token (which one is in Claude's memory, deliberately not in git);
+   - one operational item, in the owner's private notes;
    - remove the `nr-c21-testpg` container when done;
    - delete or keep the old plan workspace under `.superpowers/sdd/`.
 
-### Environment and safety rules (each one was learned the hard way)
+### Environment and safety rules
 
-- **The real database:** `127.0.0.1:5433`, database `natural_reader`. **Never write to it, and never run tests against it.** Without the variables below, pytest defaults to 5433.
-- **The scratch database** is the container `nr-c21-testpg` (`pgvector:pg16`) on `127.0.0.1:5434`. Its data is on **tmpfs**, so stopping the container wipes every database in it. Start it with `podman start nr-c21-testpg`, then run tests with:
-  `TEST_ADMIN_DATABASE_URL=postgresql://natural_reader:natural_reader@127.0.0.1:5434/postgres TEST_DATABASE_URL=postgresql://natural_reader:natural_reader@127.0.0.1:5434/natural_reader_test .venv/bin/python -m pytest -q`
-  Shell variables don't persist between agent tool calls: put them on every command, or in a wrapper script.
-- **Frontend:** `npx vitest run`, then `npx eslint src`.
-- **The compose Keycloak is the owner's real identity server** (its `.env` points at the public auth host). Never enroll or test against it.
-- **Walking the app** doesn't need Keycloak: `AUTH_ENABLED=false` is accepted on a loopback bind only. Run `run.py` under `env -i` with explicit values: `HOST=127.0.0.1`, a scratch `DATABASE_URL` on 5434, scratch `DOC_STORAGE_DIR` and `LOG_DIR`, `DOCLING_ENABLED=true` when needed, `OLLAMA_URL`, `INFERENCE_MODELS=gemma4:31b-cloud`, `EMBEDDING_MODEL=nomic-embed-text`. Then `npx vite --port 5173`.
-  - Headless Chromium: use the Playwright in `~/.npm/_npx/*/node_modules/playwright` with `executablePath` set to `~/.cache/ms-playwright/chromium_headless_shell-1217/...`, because its own browser build isn't downloaded.
-  - To open a folder, delete `window.showDirectoryPicker` in an init script, so the app falls back to its `webkitdirectory` input, which `setFiles(dir)` can fill.
-- **Evals** (`docs/superpowers/handoff/2026-10-18-project-chat/EVAL.md`):
-  - always a scratch database (the script refuses `natural_reader`);
-  - always `SUMMARIZE_MODEL=gemma4:31b-cloud`, with `--model ollama:gemma4:31b-cloud --repeat 3`;
-  - **never the local `llama3.2:3b`**;
-  - comparing two versions needs a same-day control: a `git worktree` at the old commit, run in parallel against a second scratch database;
-  - SearXNG isn't running, so the document eval's `live` case logs `ConnectError`, the same in both arms.
-- **Processes:** never `pkill -f run.py`; stop a process by its PID, or by the agent's task ID.
-- **Secrets:** never print `.env` values; check a key's presence with `grep -c '^KEY=' .env`.
-- **Git:** commit or push only with per-action permission from the owner. Stage explicit paths.
-- **Open source:** no deployment-specific value in code or docs; docs use example.com.
-- **zsh traps:** quote globs (`--include='*.py'`), and don't use `#` as the `sed` delimiter on Markdown.
+Moved to [Current operating rules](#current-operating-rules).
 
 ### Pointers
 
@@ -1269,21 +1319,19 @@ The §8 measurements (gemma4:e4b as the reader, reload time) are deferred by the
 
 **Branch:** `development` · **Commits:** `175ef05`, `df82ef3`, `b20a0cc` (all today) · **Tests:** backend 245, frontend 229 (guard 10/10) · Nothing merged to `master`. Two threads got fixed-and-committed; the last (docs-404) was **diagnosis only — no code**, and opened a design discussion the user is still deciding.
 
-### Deployment topology (verified live this session — keep this, it's not written elsewhere)
-- **This box IS the deployment host.** nginx `sites-enabled/`: `chat.example.com` (443, root `/var/www/chat.example.com/dist`), **`chat-ip-fallback`** (`server_name 192.0.2.10`, port 80 — Android/no-DNS access), `auth.example.com`, `default`. Both chat vhosts proxy `/v1/` → `http://127.0.0.1:8000/v1/` and `/api/` → `127.0.0.1:11434` (Ollama).
-- **Backend is a bare uvicorn on `:8000` — NOT containerized** (sub-project D still pending). Compose only runs `postgres` (`127.0.0.1:5433`), `searxng`, `keycloak` (`18080`).
-- **Postgres:** `127.0.0.1:5433`, db/user `natural_reader`, pw default `natural_reader`. Query: `PGPASSWORD=natural_reader psql -h 127.0.0.1 -p 5433 -U natural_reader -d natural_reader`.
-- **`podman ps` on this box needs `env -u XDG_DATA_HOME`** (snap-storage mismatch) — see memory `startup-podman-env-gotchas`.
+### Deployment topology
+
+Moved to the owner's private notes.
 
 ### Fixed & committed
 - **Founder lockout — "account is active but has no access" for the pruned admin** (`175ef05`). Three disarmed safety nets aligned: (1) `admin-user` had **no realm roles** in `realm-export.json`; (2) `BOOTSTRAP_ADMIN_EMAIL` set routes the founder through JIT **branch 2** (email-match, **no capability floor**) instead of **branch 3** (first-user, force-grants `{admin,reader,chat}`); (3) `KC_ADMIN_*` unset ⇒ the callback self-heal ([auth.py](server/routers/auth.py) `if kc is not None`) is dead. Fix: added `"realmRoles": ["admin","reader","chat"]` to admin-user; wired `KC_ADMIN_CLIENT_ID/SECRET` in `.env` (gitignored); documented across DEPLOYMENT/IDENTITY_AND_ROLES/.env.example/deploy README/README/ARCHITECTURE. **`--import-realm` drift trap:** editing the export only seeds a **fresh** DB — the live realm (Postgres `keycloak` schema) is never re-seeded; must `down -v` + re-import or do live-realm surgery.
 - **OIDC callback 500** (`df82ef3`). Keycloak returned `error=temporarily_unavailable` (no code) → `authorize_access_token` raised an unhandled `OAuthError` → 500. Fix: error-param short-circuit + `try/except OAuthError` → 303 redirect to login. Test `test_callback_idp_error_redirects_not_500`.
 - **Logout "Invalid redirect uri"** (`df82ef3`). Two causes: live-realm drift (post-logout URI not registered) **and** an export bug — `post.logout.redirect.uris` was space-delimited but Keycloak splits on **`##`** (`Constants.CFG_DELIMITER`). Fixed the delimiter in the export; the **live realm still needs the URI registered**.
-- **Library view bounce** (`b20a0cc`). `useViewModeGuard` coerced `library` (not a capability) back to reader; Library is intentionally **ungated**. Fix: `CAP_FREE_VIEWS = ['library']`. Answer to the user's question: **no, Library does not need its own capability** — the guard was the bug. Frontend-only ⇒ needs `npm run build` + redeploy to `/var/www/chat.example.com/dist` to take effect live.
+- **Library view bounce** (`b20a0cc`). `useViewModeGuard` coerced `library` (not a capability) back to reader; Library is intentionally **ungated**. Fix: `CAP_FREE_VIEWS = ['library']`. Answer to the user's question: **no, Library does not need its own capability** — the guard was the bug. Frontend-only ⇒ needs `npm run build` and a redeploy to take effect.
 
 ### `POST /v1/docs 404` while indexing — diagnosed, NOT a bug, no code change
 - **Not a routing 404.** Route is live (unauth `POST` → 401). It's the **anti-hijack ownership guard** in `register_document` ([docs.py:271](server/routers/docs.py#L271)): a `doc_id` that already exists owned by a **different** user → `404 "Document not found"` (deliberately vague to hide existence). `doc_id = sha256(file bytes)` ([docHash.js](src/utils/docHash.js)) ⇒ same file = same id across accounts.
-- **DB state:** users = `user@example.com` (`f7432eb4`, caps `{reader,projects}`) + `admin@example.com` (`00000000-…0001`, caps `{admin,chat,reader}`). **Both docs (README.md, OpenCode…pdf) owned by the first.** So indexing from `admin@example.com` a file the first account owns → collision → 404.
+- **Cause:** one account owned both documents, so indexing the same files from a second account collided and returned 404.
 - **The real knot:** identities are split two ways — the account that **owns** docs (the first) lacks `chat`; the account with `chat` (admin) owns nothing and can't re-register. Neither can own-and-chat the same file. Same identity-churn class as the founder lockout.
 
 ### Access model reference (verified this session — for whoever builds the design changes)
@@ -1299,12 +1347,12 @@ The §8 measurements (gemma4:e4b as the reader, reload time) are deferred by the
 3. **Admin-read-all** — currently no; if added, keep opt-in/audited and **split from delete** (admin read ≠ admin delete).
 4. **Build a real "New Project" + doc-assignment UI.**
 - **Open question that shapes all four:** single-tenant (few trusted identities → collapse to one shared library) vs. genuinely multi-user (isolation is a feature)?
-- **Given to the user as the immediate no-code fix:** create a shared *project* (owner udaravima, member admin, file both docs in) → both identities read+chat. Alternatives: grant udaravima `chat` in Keycloak, or grant admin read on the two docs (SQL, since grant API is owner-only).
+- **Given to the user as the immediate no-code fix:** create a shared *project* (one account owner, the other a member, both docs filed in it) → both identities read+chat. Alternatives: grant the first account `chat` in Keycloak, or grant admin read on the two docs (SQL, since grant API is owner-only).
 
 ### Next
 - User decides tenancy model + which of the 4 changes to build → then brainstorm → spec → plan.
-- **Deploy still pending:** `npm run build` + redeploy `dist` for the Library fix; **re-import realm (or live surgery)** for founder roles + the logout post-logout URI + granting udaravima/admin the roles they're missing.
-- Nothing to `master` (standing rule).
+- **Deploy still pending:** `npm run build` + redeploy `dist` for the Library fix; **re-import realm (or live surgery)** for founder roles + the logout post-logout URI + granting both accounts the roles they're missing.
+- Nothing to `master`.
 
 ---
 

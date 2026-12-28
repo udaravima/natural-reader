@@ -82,7 +82,7 @@ async def test_j2_a_two_hop_trail_is_followed_and_both_pages_cited(conn, corpus)
     assert [e["round"] for e in events if e["type"] == "tool-input-available"] == [1, 2]
     # Rounds remained, so every step offered the tools and no result said "last".
     assert all(c["tools"] for c in router.calls)
-    assert all("note" not in r for r in _tool_results(router.calls[2]))
+    assert all("tool rounds are over" not in r.get("message", "") for r in _tool_results(router.calls[2]))
     second = _tool_results(router.calls[2])[1]
     assert second["passages"][0]["page"] == 22
     status, finish, content, _, tool_calls, _, stats = await _msg(conn, claim.turn_id)
@@ -97,8 +97,8 @@ async def test_the_capped_round_says_so_and_the_final_step_has_no_tools(conn, co
     await _run(conn, router, text="q")
     assert [bool(c["tools"]) for c in router.calls] == [True, True, True, False]
     last = _tool_results(router.calls[3])
-    assert last[-1]["note"] == orchestrator.LAST_ROUND_NOTE
-    assert all("note" not in r for r in last[:-1])
+    assert last[-1]["message"].endswith(orchestrator.LAST_ROUND_NOTE)
+    assert all("tool rounds are over" not in r.get("message", "") for r in last[:-1])
 
 
 async def test_a_four_round_turn_saves_every_call_in_order(conn, corpus):
@@ -183,7 +183,7 @@ async def test_web_search_refuses_document_text_and_allows_the_topic(query, refu
     ctx.seen_text.append(PASSAGE)
     result = await ws_tool.TOOL.execute({"query": query}, ctx)
     if refused:
-        assert "error" in result and "not text from the document" in result["error"]
+        assert "error" in result and "not text from the document" in result["message"]
     else:
         assert "error" not in result
 
@@ -228,7 +228,7 @@ async def test_passages_from_an_earlier_round_are_guarded(conn, corpus):
     await tools.run(ToolCall("c1", "search_documents", {"query": "MIMIC-IV collected by"}), offered)
     run = await tools.run(ToolCall("c2", "web_search", {
         "query": "MIMIC-IV was collected at Beth Israel Deaconess Medical Center"}), offered)
-    assert "not text from the document" in run.result["error"]
+    assert "not text from the document" in run.result["message"]
 
 
 # ---- Task D review fix round 1 ----

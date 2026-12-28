@@ -10,12 +10,14 @@ from .tools import ToolRun, result_text
 
 # Most local lookups complete without spending another inference step.
 GRACE_SECONDS = 0.35
-PENDING = result_text({"status": "pending"})
 INTERIM_RULE = (
     "A web search is still pending. Do only independent work in this step, such as checking the document "
     "or explaining background. Never guess search findings, repeat the search or give the final answer. "
     "If everything depends on the search, return no text. Results will be supplied automatically next step."
 )
+# What stands in the search's place until its result does. The rule is here, in the app's own field, and not in the system
+# message: everything before it stays the same bytes, so a provider's prefix cache survives the step.
+PENDING = result_text({"status": "pending", "message": INTERIM_RULE})
 
 
 @dataclass

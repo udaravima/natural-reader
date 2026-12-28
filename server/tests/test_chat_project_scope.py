@@ -553,7 +553,7 @@ async def test_project_scope_uses_project_tool_rounds(db_conn, monkeypatch):
     # ChatConfig().max_tool_rounds is 3: a project turn has CHAT_PROJECT_MAX_TOOL_ROUNDS (5).
     assert [bool(c["tools"]) for c in router.calls] == [True] * 5 + [False]
     assert sum(e["type"] == "tool-input-available" for e in events) == 5
-    assert json.loads(router.calls[5]["messages"][-1].content)["note"] == orchestrator.LAST_ROUND_NOTE
+    assert json.loads(router.calls[5]["messages"][-1].content)["message"].endswith(orchestrator.LAST_ROUND_NOTE)
     assert events[-1]["type"] == "finish" and events[-1]["finishReason"] == "max-steps"
 
 
