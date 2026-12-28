@@ -71,6 +71,7 @@ class _DocumentOutline:
             result["message"] = "This document has no outline."
             if opening := display_name(outline.opening) if outline else "":
                 result["starts"] = opening   # the document's words, so not in the app's message
+                ctx.seen_text.append(opening)
         ctx.seen_text.extend(e["text"] for e in entries)   # document text the model now has: web_search won't send it out
         result["_doc"] = {"docId": chosen.doc.doc_id, "docName": chosen.doc.name}   # for summarize() only
         result["_count"] = len(entries)
