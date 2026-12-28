@@ -20,7 +20,9 @@ logger = logging.getLogger(__name__)
 PROFILE_MAX_CHARS = 8000   # characters; every one is read before every reply
 # The app describes the tools offered each turn; a profile that names one
 # that isn't offered sends the model calling it in vain.
-APP_TOOLS = ("search_documents", "read_document_pages", "web_search", "current_time")
+APP_TOOLS = ("search_documents", "read_document_pages", "extract_from_documents", "document_outline", "web_search",
+             "read_web_pages", "offer_web_search", "current_time", "remember_about_user", "generate_media",
+             "show_figure", "search_media", "ask_user")   # chat/tools: REGISTRY and OPTIONAL_TOOLS (a test compares them)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")   # all but \t and \n
 _warned_paths: set[str] = set()
 
@@ -32,7 +34,7 @@ def clean_profile(text: str) -> str:
 
 
 def profile_warnings(text: str) -> list[str]:
-    named = [t for t in APP_TOOLS if t in text]
+    named = [t for t in APP_TOOLS if re.search(rf"\b{t}\b", text)]   # whole names: offer_web_search isn't web_search
     if not named:
         return []
     return [f"It names {', '.join(named)}. The app describes the tools available on each turn; naming one "

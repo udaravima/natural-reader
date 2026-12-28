@@ -14,7 +14,7 @@ from server.auth.users import resolve_or_provision_user
 from server.routers import admin as admin_router
 from server.chat import profile_text
 from server.services import profile_library as lib
-from server.services.assistant_profile import PROFILE_MAX_CHARS, clean_profile, profile_warnings
+from server.services.assistant_profile import APP_TOOLS, PROFILE_MAX_CHARS, clean_profile, profile_warnings
 
 
 @pytest.fixture(autouse=True)
@@ -48,6 +48,13 @@ def test_profile_text_is_cleaned_capped_and_tool_names_warned():
     assert clean_profile("Hi\x00 there\x1b[31m\n\tok  ") == "Hi there[31m\n\tok"
     assert len(clean_profile("x" * 9000)) == PROFILE_MAX_CHARS
     assert profile_warnings("Always use web_search.") and not profile_warnings("Be kind.")
+
+
+def test_a_profile_naming_any_tool_of_the_app_is_warned_about():
+    from server.chat.tools import OPTIONAL_TOOLS, REGISTRY
+    assert set(APP_TOOLS) == {t.name for t in (*REGISTRY, *OPTIONAL_TOOLS)}
+    [warning] = profile_warnings("Call offer_web_search first.")
+    assert warning.startswith("It names offer_web_search. ")
 
 
 # ---------- the admin routes ----------

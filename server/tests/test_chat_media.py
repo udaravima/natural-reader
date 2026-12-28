@@ -163,6 +163,10 @@ async def test_media_lookup_obeys_chat_scope_and_web_consent(monkeypatch, tmp_pa
     assert result["_links"] == [{"title": "A", "url": "https://example.com/a.jpg"}]
     monkeypatch.setattr(show_media.doc_storage, "figure_path", lambda doc_id, number: tmp_path / str(number))
     (tmp_path / "1").write_bytes(PNG)
+
+    async def nothing_beside(doc_id, number):   # test_chat_read_pages.py covers the text beside a picture
+        return {}
+    monkeypatch.setattr(show_media, "_where", nothing_beside)
     assert (await show_media.FIGURE.execute({"number": 1}, ctx))["_doc"] == doc.doc_id
     assert "error" in await show_media.FIGURE.execute({"number": 1, "document": 2}, ctx)
     assert not show_media.FIGURE.available(replace(ctx, doc=None))

@@ -67,8 +67,13 @@ async def test_slow_web_can_write_before_search_finishes(conn, gate, monkeypatch
                 outputs.append(event)
     assert done.is_set() and len(outputs) == 1
     interim, final = router.calls[-2:]
-    assert json.loads(interim["messages"][-1].content)["status"] == "pending"
-    assert not {"web_search", "read_web_pages"} & set(interim["tools"])
+    pending = json.loads(interim["messages"][-1].content)
+    assert pending == {"status": "pending", "message": pending_web.INTERIM_RULE}
+    # The same system message and tools as the steps around it: a change there makes a local model read the whole
+    # prompt again (8.8 s against 0.7 s for 2,000 tokens on a CPU, 2026-12-28).
+    assert interim["messages"][0] == final["messages"][0]
+    assert interim["tools"] == final["tools"]
+    assert "pending" not in "".join(m.content for m in final["messages"][1:])
     assert final["messages"][0].role == "system"
     assert "Independent background." in final["messages"][-2].content
     assert json.loads(final["messages"][-1].content)["results"][0]["n"] == 1
@@ -91,6 +96,31 @@ async def test_independent_call_does_not_wait(conn, gate, same_batch):
     assert done.is_set()
     assert [t["name"] for t in (await _msg(conn, claim.turn_id))[4]] == ["web_search", "current_time"]
     assert any("example.com" in m.content for m in router.calls[-1]["messages"] if m.role == "tool")
+
+
+@pytest.mark.parametrize("again", [
+    call(dataclasses.replace(SEARCH, id="again", arguments={"query": "more news"})),
+    reply('{"name": "web_search", "arguments": {"query": "more news"}}'),   # a small model writes the call as text
+    call(ToolCall("ask", "ask_user", {"question": "Which news?"}))])         # nor is anything the person would act on
+async def test_a_call_that_must_wait_for_the_search_is_neither_run_nor_shown(conn, gate, monkeypatch, again):
+    started, release, done = gate
+    router_calls = []
+    events, router, claim = await stream(conn, [call(SEARCH), again, reply("Answer")])
+    stream_chat = router.stream_chat
+
+    def spy(*args, **kwargs):   # the search ends once the waiting step has been asked for
+        router_calls.append(args)
+        if len(router_calls) == 2:
+            asyncio.get_running_loop().call_later(0.05, release.set)
+        return stream_chat(*args, **kwargs)
+
+    monkeypatch.setattr(router, "stream_chat", spy)
+    async with asyncio.timeout(4):
+        seen = [e async for e in events]
+    assert {"web_search", "ask_user"} <= set(router.calls[1]["tools"]) and len(router.calls) == 3
+    assert [e["toolName"] for e in seen if e["type"] == "tool-input-available"] == ["web_search"]
+    status, _, content, _, tools, _, _ = await _msg(conn, claim.turn_id)
+    assert (status, content) == ("complete", "Answer") and len(tools) == 1
 
 
 async def test_stop_cancels_search(conn, gate):

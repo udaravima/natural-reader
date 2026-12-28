@@ -819,7 +819,7 @@ async def test_the_last_round_says_so_in_its_results_and_the_rules_never_change(
     assert final["messages"][0].content == first["messages"][0].content    # same rules on every step
     tool_msg = final["messages"][-1]
     assert tool_msg.role == "tool"
-    assert json.loads(tool_msg.content)["note"] == orchestrator.LAST_ROUND_NOTE
+    assert json.loads(tool_msg.content)["message"].endswith(orchestrator.LAST_ROUND_NOTE)
     assert "answer now" in orchestrator.LAST_ROUND_NOTE
 
 
@@ -979,7 +979,7 @@ async def test_no_note_while_rounds_remain(conn, open_doc, web_auto):
         [ToolCallReady(ToolCall("c1", "search_documents", {"query": "a"})), Usage(5, 5), Finish("tool_calls")],
         reply("Done (page 1).")])
     await _run(conn, router, cfg=ChatConfig(max_tool_rounds=2), text="q")
-    assert "note" not in json.loads(router.calls[1]["messages"][-1].content)
+    assert "tool rounds are over" not in router.calls[1]["messages"][-1].content
     assert router.calls[1]["tools"] == ["search_documents", "read_document_pages", "extract_from_documents", "web_search", "read_web_pages",
                                          "current_time"]
 
