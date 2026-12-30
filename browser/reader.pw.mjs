@@ -4,9 +4,11 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-// Eight seconds of PCM so that Chromium exercises real media time without a model.
-function wav() {
+// Eight seconds of PCM so that Chromium exercises real media time without a model: silence, or a voice-like tone that
+// starts anew three times a second.
+function wav(tone = false) {
     const b = Buffer.alloc(44 + 8 * 8000, 128);
+    if (tone) for (let i = 0; i < 8 * 8000; i++) b[44 + i] = 128 + (i % 2667 < 1400 ? 60 * Math.sin(i * .25) : 0);
     b.write('RIFF'); b.writeUInt32LE(b.length - 8, 4); b.write('WAVEfmt ', 8);
     b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
     b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28);
@@ -652,6 +654,42 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
     });
 }
 
+test('the read-aloud button is picked in Settings and moves to the voice until it is paused', async ({ page }) => {
+    await trackPlayback(page);
+    await start(page);
+    await page.route('**/v1/chat/voice', route => route.fulfill({ json: { audio_base64: wav(true) } }));
+    await page.route('**/v1/synthesize', route => route.fulfill({ json: { audio_base64: wav(true) } }));
+    await page.evaluate(() => localStorage.setItem('neural-pdf-selectedModel', '"ollama:test"'));
+    await page.reload();
+    await page.getByTitle('Settings', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Appearance' }).click();
+    const looks = page.getByRole('radiogroup', { name: 'Read-aloud button' });
+    await expect(looks.getByRole('radio', { name: 'Rings of light' })).toBeChecked();
+    await looks.getByText('Silk wave').click();
+    await audit(page);
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Message' }).fill('How often does it flash?');
+    await page.getByTitle('Send (Enter)').click();
+    await page.getByTitle('Read aloud', { exact: true }).click();
+    await page.waitForFunction(() => window.clip?.currentTime > 0.1);
+
+    // How many different pictures the button shows in half a second. Without a sound, Silk wave is one straight line.
+    const pictures = () => page.getByRole('group', { name: 'Reply being read aloud' }).locator('canvas').evaluate(async canvas => {
+        const seen = new Set();
+        for (let i = 0; i < 10; i++) { seen.add(canvas.toDataURL()); await new Promise(done => setTimeout(done, 50)); }
+        return seen.size;
+    });
+    await expect.poll(pictures).toBeGreaterThan(5);
+    await page.getByRole('button', { name: 'Pause the read-aloud' }).click();
+    await expect.poll(pictures).toBe(1);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Resume the read-aloud' }).click();
+    await page.waitForFunction(() => !window.clip.paused);
+    await expect.poll(pictures).toBe(1);
+});
+
 test('the thinking level is picked in the message box and sent with the turn', async ({ page }) => {
     await start(page);
     await page.route('**/v1/settings/defaults', route => route.fulfill({ json: {
@@ -717,7 +755,7 @@ test('course folders and relative links on a phone', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'Lesson overview' }).first()).toBeVisible();
 });
 
-test('appearance preserves Classic and loads the forest only on the welcome screen', async ({ page }) => {
+test('appearance preserves Classic, recolours the controls and loads the forest only on start screens', async ({ page }) => {
     const assets = [];
     page.on('request', req => { if (req.url().includes('/appearance/')) assets.push(req.url()); });
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -739,13 +777,17 @@ test('appearance preserves Classic and loads the forest only on the welcome scre
     await page.reload();
     await expect(forest).toHaveAttribute('src', /blackforest&dark/);
     await expect(page.locator('html')).toHaveCSS('--water', '#050c0c');
+    const reader = page.getByRole('button', { name: 'Reader', exact: true }).first();
+    await expect(reader).toHaveCSS('background-color', 'rgb(255, 195, 122)');     // lamp light, under dark text
+    await expect(reader).toHaveCSS('color', 'rgb(42, 23, 0)');
     await settings();
-    await page.getByRole('button', { name: 'Forest on welcome screen' }).click();
+    await page.getByRole('button', { name: 'Forest on start screens' }).click();
     await expect(forest).toHaveCount(0);
     await theme.selectOption('classic');
     await expect(page.locator('html')).not.toHaveAttribute('data-look');
+    await expect(reader).toHaveCSS('background-color', 'rgb(0, 115, 104)');
     await theme.selectOption('blackforest');
-    await page.getByRole('button', { name: 'Forest on welcome screen' }).click();
+    await page.getByRole('button', { name: 'Forest on start screens' }).click();
     await page.keyboard.press('Escape');
     await expect(forest).toHaveCount(1);
     await page.setViewportSize({ width: 390, height: 844 });

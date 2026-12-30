@@ -9,6 +9,10 @@ All notable changes to this project will be documented in this file.
 - When you no longer have access to one of the projects chosen for a chat, the message says so and asks you to choose again. Before, it said the chat didn't exist.
 - Pick how much the model thinks in the message box. Admins set the starting level and the highest one people can pick under **Admin → Defaults for users**. After an upgrade, people can go lower than the default but not higher until an admin raises the limit. If the default is **Off**, the switch doesn't appear until then. Talk and phone calls keep thinking off.
 - A floating button pauses, resumes and stops a reply being read aloud, wherever you have scrolled. It stays when you open the Reader or the Library.
+- That button moves with the voice. Pick one of eight looks and how much it moves under **Settings → Appearance**. It settles when you pause, and stays still on a device that asks for less motion.
+- Black Forest and Polar Bear now colour the buttons, tabs, links, sliders and the page around a document too. Before, those stayed teal and navy.
+- With those themes the forest runs across the full width of the welcome screen, and also appears in an empty chat and behind the sign-in card. **Forest on start screens** in Settings hides it.
+- A few warnings and slider tracks followed the computer's dark setting instead of the app's own **Dark mode** switch. They follow the switch now.
 
 ## [2.29.1] — 2026-12-28
 

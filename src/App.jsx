@@ -237,6 +237,8 @@ export default function App() {
   const look = ['blackforest', 'polarbear', 'both'].includes(storedLook) ? storedLook : 'classic';
   const [showForest, setShowForest] = usePersistedState('showForest', true);
   const theme = useTheme(darkMode, look, showForest);
+  const [readAloudButton, setReadAloudButton] = usePersistedState('readAloudButton', 'rings');
+  const [readAloudMovement, setReadAloudMovement] = usePersistedState('readAloudMovement', 1);
 
   const { effectiveIsMobile, sidebarOpen, setSidebarOpen } = useMobileDetect(mobileBreakpoint, layoutMode);
 
@@ -1226,6 +1228,7 @@ export default function App() {
     return (
       <AuthGate
         darkMode={darkMode}
+        scene={theme.scene}
         state={auth.state}
         user={auth.user}
         onLogin={auth.login}
@@ -1257,6 +1260,7 @@ export default function App() {
 
   // --- RENDER ---
   // The chat, as the Chat view and as the column beside the page.
+  const readAloudLook = { button: readAloudButton, movement: readAloudMovement, player: ttsEngine.chatAudioRef };
   const chatViewProps = {
     // Who answers: the chip beside the message box and the cards in an empty chat (character profiles spec).
     profiles: chatProfiles,
@@ -1282,6 +1286,7 @@ export default function App() {
     stopSpeaking,
     chatPaused: ttsEngine.chatPaused,
     toggleChatPause: ttsEngine.toggleChatPause,
+    readAloudLook,
     downloadingMessageId,
     downloadMessageAudio: isLocalhost ? handleDownloadMessageAudio : null,
     showToast,
@@ -1356,7 +1361,7 @@ export default function App() {
 
       {/* A reply keeps being read aloud with the chat off screen: its pause goes along, above Read Selection. */}
       {speakingMessageId && !inChat && !showChatPanel && (
-        <ReadAloudBubble paused={ttsEngine.chatPaused} onToggle={ttsEngine.toggleChatPause} onStop={stopSpeaking}
+        <ReadAloudBubble theme={theme} look={readAloudLook} paused={ttsEngine.chatPaused} onToggle={ttsEngine.toggleChatPause} onStop={stopSpeaking}
           className="fixed bottom-48 md:bottom-24 right-4 md:right-6 z-[150]" />
       )}
 
@@ -1436,7 +1441,7 @@ export default function App() {
         chatSettings={{ chatTtsMode, setChatTtsMode, chatAutoTts, setChatAutoTts, speechLanguage, setSpeechLanguage, googleVoice, setGoogleVoice, googleAccent, setGoogleAccent, playbackSpeed, apiHost, apiPort, canChat }}
         talkSettings={canTalk ? { defaults: speechStatus?.window ?? null, choices: talkChoices, setChoices: setTalkChoices } : null}
         connectionSettings={{ apiHost, setApiHost, apiPort, setApiPort, backendAvailable }}
-        appearanceSettings={{ look, setLook, showForest, setShowForest, darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
+        appearanceSettings={{ look, setLook, showForest, setShowForest, readAloudButton, setReadAloudButton, readAloudMovement, setReadAloudMovement, darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
         accountProps={{ apiHost, apiPort, user: auth.user }}
       />
 

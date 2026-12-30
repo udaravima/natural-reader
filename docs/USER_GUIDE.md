@@ -54,9 +54,17 @@ Your profile stays at the top right. On phones, open it to reach **Settings**.
 Under **Settings → Appearance → Theme**, choose **Classic** (the default),
 **Black Forest**, **Polar Bear**, or **Polar Bear by day, Black Forest by night**.
 The combined theme follows the **Dark mode** switch. The choice is saved in
-this browser. With a custom theme, use **Forest on welcome screen** to
-hide the artwork and keep the colours. Opening a document removes the scene.
+this browser. With a custom theme, the forest also appears on the welcome
+screen, in an empty chat and behind the sign-in card. Turn off **Forest on start
+screens** to hide it and keep the colours. Opening a document removes the scene.
 With reduced motion the scene stays still. Without WebGL the colours still work.
+
+Under **Settings → Appearance → Read-aloud button in the chat**, pick one of
+eight looks for the floating button that pauses a reply being read aloud. The
+previews move as the button will. The first four take the colours of your theme;
+the last four keep their own. **Movement** sets how much the button moves with
+the voice, from **Still** to 150%. If your device asks for less motion, the
+button stays still. Both choices are saved in this browser.
 
 **Since v2.17.1**, long sidebar lists have a search box.
 **Find a chat** searches saved session titles. **Find a chapter** searches
@@ -1680,7 +1688,8 @@ thinking on or off: they treat every level as on. Talk always keeps thinking off
 **Pausing a reply that is being read aloud:** a floating button stays above the
 message box while a reply is read, wherever you have scrolled. It pauses,
 resumes from the same place, and stops. If you go to the Reader or the Library
-while the reply plays, the button goes with you.
+while the reply plays, the button goes with you. It moves with the voice; choose
+its look under **Settings → Appearance**.
 
 **When a reply fails at the provider:** the message says why. "This model is
 busy or rate-limited" (common with free models) means try again shortly or

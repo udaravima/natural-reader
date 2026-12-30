@@ -12,3 +12,6 @@ if (typeof HTMLDialogElement !== 'undefined') {
     HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
     HTMLDialogElement.prototype.close ??= function () { this.open = false; };
 }
+
+// jsdom has <canvas> but nothing to draw with, and says so on every call.
+if (typeof HTMLCanvasElement !== 'undefined') HTMLCanvasElement.prototype.getContext = () => null;

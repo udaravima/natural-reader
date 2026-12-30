@@ -33,6 +33,7 @@ import TextFileViewer from "./TextFileViewer";
 import ScopeChip from "./chat/ScopeChip";
 import ThinkingSwitch from "./chat/ThinkingSwitch";
 import ReadAloudBubble from "./chat/ReadAloudBubble";
+import ForestStrip from "./ForestStrip";
 import ProfileChip from "./chat/ProfileChip";
 import ProfileCards from "./chat/ProfileCards";
 import WebOfferCard from "./chat/WebOfferCard";
@@ -95,6 +96,7 @@ export default function ChatView({
   speakingMessageId,
   chatPaused,
   toggleChatPause,
+  readAloudLook,
   speakMessage,
   stopSpeaking,
   downloadingMessageId,
@@ -583,6 +585,9 @@ export default function ChatView({
         </div>
       )}
 
+      {/* An empty chat has room for the look's forest. The side panel hasn't. */}
+      {messages.length === 0 && !compact && <ForestStrip scene={theme.scene} />}
+
       {/* MESSAGE LIST */}
       <div
         ref={listRef}
@@ -664,7 +669,7 @@ export default function ChatView({
       {/* The list's extra room at the bottom lets the last lines scroll clear of it. */}
       {speakingMessageId && toggleChatPause && (
         <div className="relative z-20">
-          <ReadAloudBubble paused={chatPaused} onToggle={toggleChatPause} onStop={stopSpeaking}
+          <ReadAloudBubble theme={theme} look={readAloudLook} paused={chatPaused} onToggle={toggleChatPause} onStop={stopSpeaking}
             className={`absolute ${narrowComposer ? "bottom-14 right-3" : "bottom-3 right-6"}`} />
         </div>
       )}
