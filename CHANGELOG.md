@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Talk shows both voices. Your voice flows in, in one colour, and the reply flows out, in another. While it prepares a reply a light goes round. Tap the animation to send what you said or to cut in. Muted, it turns grey and still.
+- The look you pick under **Settings → Appearance → Voice animation in the chat** now applies to Talk as well as to the read-aloud button.
+- Talk no longer sits in a box. Its buttons are in one row under the animation, and the messages fade out above it.
+- Black Forest and Polar Bear are lighter at night, about as light as Classic. Before, their page was nearly black.
+- The **Fireflies** look has no disc behind it any more, only the fireflies.
+
 ## [2.30.0] — 2026-12-31
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.30.0.md)

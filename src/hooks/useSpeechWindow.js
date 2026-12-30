@@ -4,6 +4,7 @@ import { refusalMessage } from '../lib/apiErrors';
 import { createConversation } from '../lib/speech/conversation';
 import { listen } from '../lib/speech/listen';
 import { encodeWav } from '../lib/speech/wav';
+import { createEar } from '../lib/voiceSignal';
 import { useLatest } from './useLatest';
 
 export const MIC_BLOCKED = "Microphone blocked: allow it in the browser's site settings";
@@ -46,6 +47,8 @@ export function useSpeechWindow(props) {
   const [microphone, setMicrophone] = useState(null);   // what the browser applied: a phone may keep its own gain
   const run = useRef(null);      // { conversation, mic, audio } while it's on
   const session = useRef(0);     // bumped by every start and end: a late microphone sees a new number
+  const ear = useRef(null);      // the person's voice (createEar) and the reply's player, for the drawing in Talk
+  const player = useRef(null);
   const awake = useRef(null);    // the screen's wake lock while talking: a phone that sleeps stops listening
   const latest = useLatest(props);
 
@@ -104,6 +107,8 @@ export function useSpeechWindow(props) {
     setPhase('starting');
     setClips([]);
     const audio = new Audio();
+    player.current = audio;
+    ear.current = createEar();
     audio.volume = latest.current.volume;
     const conversation = createConversation({
       settings,
@@ -124,7 +129,7 @@ export function useSpeechWindow(props) {
         onSpeechStarted: conversation.speechStarted,
         onSpeechFailed: conversation.speechFailed,
         onSpeechEnded: conversation.speechEnded,
-        onLevel: (level) => latest.current.onLevel?.(level),
+        onSound: (frame) => ear.current.hear(frame),
       });
     } catch (e) {
       if (mine !== session.current) return;
@@ -167,5 +172,5 @@ export function useSpeechWindow(props) {
 
   useEffect(() => close, [close]);
 
-  return { phase, clips, muted, microphone, start, end, toggleMute, cutIn, send };
+  return { phase, clips, muted, microphone, ear, player, start, end, toggleMute, cutIn, send };
 }

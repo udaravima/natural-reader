@@ -122,10 +122,21 @@ describe('ChatView: Talk', () => {
     expect(screen.getAllByRole('button', { name: /^Speaking: / })).toHaveLength(1);
   });
 
-  it('the circle moves with the voice', async () => {
-    await startTalking();
-    act(() => { listen.mock.calls[0][0].onLevel(0.6); });
-    expect(document.querySelector('[style*="--level"]').style.getPropertyValue('--level')).toBe('0.6');
+  it('lies on the chat itself, with no box round it and nothing that clips the drawing', async () => {
+    const boxed = { ...theme, border: 'a-border', bgSecondary: 'a-sheet' };
+    await startTalking({ theme: boxed });
+    const box = document.querySelector('.chat-box');
+    expect(box).not.toHaveClass('a-border');
+    expect(box).not.toHaveClass('a-sheet');
+    expect(box.parentElement).toHaveClass('chat-talk');
+    expect(box.parentElement).not.toHaveClass('overflow-y-auto');
+    fireEvent.click(screen.getByRole('button', { name: 'End' }));
+    expect(document.querySelector('.chat-box')).toHaveClass('a-border', 'a-sheet');
+  });
+
+  it('draws the look picked for the read-aloud', async () => {
+    await startTalking({ readAloudLook: { button: 'line', movement: 1 } });
+    expect(document.querySelector('.talk-stage').style.width).toBe('213.6px');   // the line's 178, at Talk's size
   });
 
   it('opening another chat ends the conversation there', async () => {

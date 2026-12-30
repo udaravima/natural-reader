@@ -654,6 +654,60 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
     });
 }
 
+test('Talk draws the person\'s voice on a small phone, with every control in reach', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await start(page);
+    await page.route('**/v1/auth/me', route => route.fulfill({ json: { id: 'test', role: 'member', email: 'reader@example.org', capabilities: ['reader', 'chat', 'tts', 'talk'] } }));
+    await page.route('**/v1/speech/status', route => route.fulfill({ json: {
+        enabled: true, ready: true, state: 'ready', engine: 'local', heard_by: 'this server', default_model: { id: 'small', label: 'Whisper small' },
+        languages: [{ code: 'si', name: 'Sinhala' }, { code: 'en', name: 'English' }], hears: [{ code: 'en', model: 'small', label: 'Whisper small' }],
+        window: { vad_start: 0.5, vad_stay: 0.35, min_speech_ms: 250, pre_roll_ms: 300, silence_ms: 700, first_clause_chars: 30, gate: true, gate_db: 9, language: 'si' },
+    } }));
+    await page.addInitScript(() => {
+        localStorage.setItem('neural-pdf-selectedModel', '"ollama:test"');
+        // A microphone in a quiet room; hum() makes four syllables a second in it.
+        navigator.mediaDevices.getUserMedia = async () => {
+            const context = new AudioContext(), out = context.createMediaStreamDestination(), loud = context.createGain(), tone = context.createOscillator();
+            loud.gain.value = 0; tone.frequency.value = 220; tone.connect(loud).connect(out); tone.start();
+            window.hum = () => setInterval(() => { loud.gain.value = loud.gain.value ? 0 : .4; }, 125);
+            return out.stream;
+        };
+    });
+    await page.reload();
+    await page.getByRole('button', { name: /^View:/ }).click();
+    await page.getByRole('menu').getByText('Chat', { exact: true }).click();
+    await page.getByRole('button', { name: 'Talk', exact: true }).click();
+    const talk = page.getByRole('group', { name: 'Talk', exact: true });
+    await expect(talk.getByRole('status')).toHaveText('Listening', { timeout: 20_000 });     // the speech detector loads first
+    for (const name of [/^Speaking:/, 'Talk settings', 'Mute', 'End']) {
+        const box = await talk.getByRole('button', { name }).boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(360);
+        expect(box.y + box.height).toBeLessThanOrEqual(640);
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43);
+    }
+    await audit(page);
+
+    // The dots drawn beyond the round button: a voice pushes them there.
+    const reach = () => talk.locator('canvas').evaluate(canvas => {
+        const { width, height } = canvas, { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+        let far = 0;
+        for (let i = 3; i < data.length; i += 4) {
+            const x = (i >> 2) % width, y = Math.floor((i >> 2) / width);
+            if (data[i] > 30 && Math.hypot(x - width / 2, y - height / 2) > width * .19) far += 1;
+        }
+        return far;
+    });
+    await expect.poll(reach).toBe(0);
+    await page.evaluate(() => window.hum());
+    await expect.poll(reach).toBeGreaterThan(50);
+    await talk.getByRole('button', { name: 'Mute' }).click();
+    await expect(talk.getByRole('status')).toHaveText('Muted');
+    await expect.poll(reach).toBe(0);
+    await talk.getByRole('button', { name: 'End' }).click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
+});
+
 test('the read-aloud button is picked in Settings and moves to the voice until it is paused', async ({ page }) => {
     await trackPlayback(page);
     await start(page);
@@ -663,7 +717,7 @@ test('the read-aloud button is picked in Settings and moves to the voice until i
     await page.reload();
     await page.getByTitle('Settings', { exact: true }).click();
     await page.getByRole('tab', { name: 'Appearance' }).click();
-    const looks = page.getByRole('radiogroup', { name: 'Read-aloud button' });
+    const looks = page.getByRole('radiogroup', { name: 'Voice animation' });
     await expect(looks.getByRole('radio', { name: 'Rings of light' })).toBeChecked();
     await looks.getByText('Silk wave').click();
     await audit(page);
@@ -776,7 +830,8 @@ test('appearance preserves Classic, recolours the controls and loads the forest 
     await expect(forest).toHaveAttribute('src', /blackforest&dark/);
     await page.reload();
     await expect(forest).toHaveAttribute('src', /blackforest&dark/);
-    await expect(page.locator('html')).toHaveCSS('--water', '#050c0c');
+    // The page and the forest's own page load the colours separately: a difference would show as a seam.
+    for (const place of [page.locator('html'), forest.contentFrame().locator('html')]) await expect(place).toHaveCSS('--water', '#172a27');
     const reader = page.getByRole('button', { name: 'Reader', exact: true }).first();
     await expect(reader).toHaveCSS('background-color', 'rgb(255, 195, 122)');     // lamp light, under dark text
     await expect(reader).toHaveCSS('color', 'rgb(42, 23, 0)');

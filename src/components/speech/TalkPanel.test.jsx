@@ -48,10 +48,10 @@ describe('TalkPanel', () => {
     expect(end).toHaveBeenCalled();
   });
 
-  it('while it speaks, a tap on the circle cuts in', () => {
+  it('while it speaks, a tap on the animation cuts in, and the words under it say so', () => {
     const cutIn = vi.fn();
     draw({ speech: speech({ phase: 'speaking', cutIn }) });
-    expect(screen.getByRole('button', { name: 'Cut in' })).toHaveTextContent('Cut in');
+    expect(screen.getByText('Speak or tap to interrupt.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cut in' }));
     expect(cutIn).toHaveBeenCalled();
   });
@@ -67,7 +67,8 @@ describe('TalkPanel', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Speaking · Muted');
     fireEvent.click(screen.getByRole('button', { name: 'Cut in' }));
     expect(cutIn).toHaveBeenCalledOnce();
-    expect(screen.queryByText(/speak to interrupt/i)).toBeNull();
+    expect(screen.queryByText(/speak or tap/i)).toBeNull();
+    expect(screen.getByText(/^Tap to interrupt\. It can't hear you/)).toBeInTheDocument();
   });
 
   it('while it listens, there is nothing to cut', () => {
@@ -75,11 +76,11 @@ describe('TalkPanel', () => {
     expect(screen.queryByRole('button', { name: 'Cut in' })).not.toBeInTheDocument();
   });
 
-  // The way out when a room's noise holds a turn open: the circle, so nothing moves under a thumb mid-sentence.
-  it('while it hears you, a tap on the circle sends what you said', () => {
+  // The way out when a room's noise holds a turn open: the animation, so nothing moves under a thumb mid-sentence.
+  it('while it hears you, a tap on the animation sends what you said', () => {
     const send = vi.fn();
     draw({ speech: speech({ phase: 'hearing', send }) });
-    expect(screen.getByRole('button', { name: 'Send now' })).toHaveTextContent('Send now');
+    expect(screen.getByText('Pause, or tap to send now.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
     expect(send).toHaveBeenCalled();
   });
@@ -172,10 +173,28 @@ describe('TalkPanel', () => {
     expect(screen.queryByText(/heard by/i)).not.toBeInTheDocument();
   });
 
-  it('the circle is the element the voice level moves', () => {
-    const orbRef = { current: null };
-    draw({ orbRef });
-    expect(orbRef.current).toBeInstanceOf(HTMLElement);
+  // A drawing that starts again at every turn would jump instead of flowing from one voice to the other.
+  it('keeps one drawing through every turn, with the button over it coming and going', () => {
+    const { container, rerender } = draw();
+    const canvas = container.querySelector('canvas');
+    for (const phase of ['hearing', 'checking', 'thinking', 'speaking', 'listening']) {
+      rerender(<TalkPanel theme={theme} speech={speech({ phase })} silenceMs={700} />);
+      expect(container.querySelector('canvas')).toBe(canvas);
+    }
+  });
+
+  it('turns grey once muted, but not while a reply is still speaking', () => {
+    const { container, rerender } = draw({ speech: speech({ muted: true }) });
+    expect(container.querySelector('.talk-stage')).toHaveClass('grayscale');
+    rerender(<TalkPanel theme={theme} speech={speech({ phase: 'speaking', muted: true })} silenceMs={700} />);
+    expect(container.querySelector('.talk-stage')).not.toHaveClass('grayscale');
+  });
+
+  it('puts every button in one row under the animation', () => {
+    draw({ onSettings: vi.fn() });
+    const row = screen.getByRole('button', { name: 'End' }).parentElement;
+    for (const name of ['Talk settings', 'Mute']) expect(screen.getByRole('button', { name }).parentElement).toBe(row);
+    expect(screen.getByRole('status').compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows each clip with what was decided and how long each step took', () => {

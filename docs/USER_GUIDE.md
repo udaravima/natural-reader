@@ -59,12 +59,12 @@ screen, in an empty chat and behind the sign-in card. Turn off **Forest on start
 screens** to hide it and keep the colours. Opening a document removes the scene.
 With reduced motion the scene stays still. Without WebGL the colours still work.
 
-Under **Settings → Appearance → Read-aloud button in the chat**, pick one of
-eight looks for the floating button that pauses a reply being read aloud. The
-previews move as the button will. The first four take the colours of your theme;
-the last four keep their own. **Movement** sets how much the button moves with
-the voice, from **Still** to 150%. If your device asks for less motion, the
-button stays still. Both choices are saved in this browser.
+Under **Settings → Appearance → Voice animation in the chat**, pick one of eight
+looks. It is used for the floating button that pauses a reply being read aloud
+and for [Talk](#talking-with-the-assistant). The first four take the colours of
+your theme; the last four keep their own. **Movement** sets how much it moves
+with the voice, from **Still** to 150%. If your device asks for less motion, it
+stays still. Both choices are saved in this browser.
 
 **Since v2.17.1**, long sidebar lists have a search box.
 **Find a chat** searches saved session titles. **Find a chapter** searches
@@ -2058,16 +2058,20 @@ hearing you.
 
 1. Choose a chat model and press **Talk**. It starts listening at once; the browser asks
    for the microphone the first time.
-2. The typing box makes way for the conversation: a circle whose halo grows with your
-   voice, **Mute** and **End**. What you say and what it answers appear in the chat
+2. The typing box makes way for the conversation: an animation of both voices, with
+   **Mute** and **End** under it. What you say and what it answers appear in the chat
    above, as ordinary messages.
-3. Speak, with no buttons. Beside the circle it says **Listening**, **Hearing you**,
-   **Checking**, **Preparing reply** or **Speaking**.
-4. **To cut in, just speak, or tap the circle.** Speaking pauses the reply at once. If you
+3. Speak, with no buttons. Your voice flows inward, in one colour. The reply's voice flows
+   outward, in another. While it works something out, a light goes round. The words under
+   it say the same: **Listening**, **Hearing you**, **Checking**, **Preparing reply** or
+   **Speaking**. To change how it looks, see **Settings → Appearance → Voice animation in
+   the chat**.
+4. **To cut in, just speak, or tap the animation.** Speaking pauses the reply at once. If you
    were really talking, it stops, and your words join the conversation; if it was a cough
-   or a knock, the reply carries on from the same word. Tapping the circle stops the reply
+   or a knock, the reply carries on from the same word. Tapping the animation stops the reply
    there and then, and it listens for what you say next.
-5. **Mute** closes the microphone; you can still tap the circle. **End**, or **Esc**,
+5. **Mute** closes the microphone, and the animation turns grey; you can still tap it
+   while a reply is coming. **End**, or **Esc**,
    stops everything, closes the microphone and gives you the typing box back. Opening
    another chat or leaving the chat ends it too.
 
@@ -2118,7 +2122,7 @@ voices 9 dB quieter than yours* while it's on. It compares with your recent turn
 it cuts you off, raise **How much quieter**, or sit closer. It goes by loudness, so it
 can't keep out a colleague who talks nonstop close by: if their sentences start getting
 answered, use a headset microphone, which works best of all. If **Hearing you** stays on
-after you've finished, **tap the circle to send** what you said. Some phones keep their
+after you've finished, **tap the animation to send** what you said. Some phones keep their
 own volume control whatever the app asks; **What it heard** says so when yours does.
 
 ## Asking a whole project

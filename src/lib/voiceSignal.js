@@ -34,29 +34,33 @@ function even(values) {
     for (let i = 0; i < values.length; i++) values[i] = top > 1e-4 ? Math.pow(Math.min(1, values[i] / top), .7) : 0;
 }
 
+const re = new Float32Array(SIZE), im = new Float32Array(SIZE);
+
+/** One moment of sound, SIZE samples from `start`: its loudness, and each pitch band's strength through `put(b, v)`. */
+function reading(samples, start, rate, put) {
+    const edge = (b) => Math.floor(120 * Math.pow(58, b / BANDS) / rate * SIZE);
+    let power = 0;
+    for (let i = 0; i < SIZE; i++) {
+        const v = samples[start + i] || 0;
+        power += v * v;
+        re[i] = v * (.5 - .5 * Math.cos(TAU * i / SIZE)); im[i] = 0;
+    }
+    fft(re, im);
+    for (let b = 0; b < BANDS; b++) {
+        const from = edge(b), to = Math.max(from + 1, edge(b + 1));
+        let sum = 0;
+        for (let k = from; k < to; k++) sum += re[k] * re[k] + im[k] * im[k];
+        put(b, Math.sqrt(sum / (to - from)));
+    }
+    return Math.sqrt(power / SIZE);
+}
+
 /** { count, level, beat, bands } for mono samples at RATE; `beat` is above 0 only on the reading where a syllable starts. */
 export function measure(samples) {
     const hop = RATE / HZ, count = Math.ceil(samples.length / hop);
     const level = new Float32Array(count), beat = new Float32Array(count);
     const bands = Array.from({ length: BANDS }, () => new Float32Array(count));
-    const edge = (b) => Math.floor(120 * Math.pow(58, b / BANDS) / RATE * SIZE);
-    const re = new Float32Array(SIZE), im = new Float32Array(SIZE);
-    for (let f = 0; f < count; f++) {
-        let power = 0;
-        for (let i = 0; i < SIZE; i++) {
-            const v = samples[f * hop + i] || 0;
-            power += v * v;
-            re[i] = v * (.5 - .5 * Math.cos(TAU * i / SIZE)); im[i] = 0;
-        }
-        level[f] = Math.sqrt(power / SIZE);
-        fft(re, im);
-        for (let b = 0; b < BANDS; b++) {
-            const from = edge(b), to = Math.max(from + 1, edge(b + 1));
-            let sum = 0;
-            for (let k = from; k < to; k++) sum += re[k] * re[k] + im[k] * im[k];
-            bands[b][f] = Math.sqrt(sum / (to - from));
-        }
-    }
+    for (let f = 0; f < count; f++) level[f] = reading(samples, f * hop, RATE, (b, v) => { bands[b][f] = v; });
     even(level);
     bands.forEach(even);
     for (let f = 0, last = -HZ; f < count; f++) {
@@ -73,6 +77,43 @@ export async function readClip(url) {
     return measure(sound.getChannelData(0));
 }
 
+const EAR_RATE = 16000, EAR_HZ = EAR_RATE / SIZE, EAR_KEEPS = 64;     // frames: the last 2 s of loudness
+const QUIET_DB = -50, LOUD_DB = -12;                                 // a quiet room is about -57 dBFS
+
+/**
+ * The person's voice while they speak, from the frames the microphone hands over (512 samples at 16 kHz, 31 a second).
+ * Unlike a clip it has no future, and how loud this person gets is learned as they go. It keeps readings, not sound.
+ */
+export function createEar() {
+    const past = new Float32Array(EAR_KEEPS), tops = new Float32Array(BANDS).fill(.02);
+    let loudest = .4, lastBeat = -EAR_HZ;
+    const ear = {
+        count: 0, level: 0, beat: 0, bands: new Float32Array(BANDS),
+        hear(frame) {
+            const raw = new Float32Array(BANDS);
+            const loud = 20 * Math.log10(reading(frame, 0, EAR_RATE, (b, v) => { raw[b] = v; }) || 1e-6);
+            const heard = Math.min(1, Math.max(0, (loud - QUIET_DB) / (LOUD_DB - QUIET_DB)));
+            loudest = Math.max(.4, heard, loudest * .998);
+            ear.level = Math.pow(heard / loudest, 2.2);
+            for (let b = 0; b < BANDS; b++) {
+                tops[b] = Math.max(.02, raw[b], tops[b] * .995);
+                ear.bands[b] = Math.pow(raw[b] / tops[b], .7) * Math.min(1, ear.level * 2);
+            }
+            const rise = ear.level - ear.ahead(-1 / EAR_HZ);
+            ear.beat = rise > .22 && ear.count - lastBeat > 5 ? Math.min(1, .45 + rise) : 0;
+            if (ear.beat) lastBeat = ear.count;
+            past[ear.count % EAR_KEEPS] = ear.level;
+            ear.count += 1;
+        },
+        /** The loudness `s` seconds from now: only the past is known. */
+        ahead(s) {
+            const back = Math.round(-s * EAR_HZ);
+            return back < 0 || back >= Math.min(EAR_KEEPS, ear.count) ? 0 : past[(ear.count - 1 - back) % EAR_KEEPS];
+        },
+    };
+    return ear;
+}
+
 /** A made-up voice, for a preview and for the browser's own speech, whose sound a page can't read. */
 export const madeUp = {
     level: (t) => Math.sin(t * .83) < -.8 ? 0 : Math.pow(Math.max(0, .5 + .5 * Math.sin(t * 15 + 2.6 * Math.sin(t * 1.9))), 1.4),
@@ -83,15 +124,35 @@ export const madeUp = {
  * What the designs read each frame. `on` goes from 1 (speaking) to 0 (paused). `level` and `bands` are 0..1, smoothed:
  * quick to rise, slower to fall. `beat` is above 0 on the frame a syllable starts. `ahead(s)` is the loudness `s`
  * seconds from now, or before now.
+ *
+ * Talk adds whose turn it is (lib/talkStage.js), and a read-aloud leaves these alone: `sign`, what the middle shows;
+ * `inward`, the voice comes in, not out; `you`, 0..1 towards the person's colour; `wait`, 0..1 while nobody speaks and
+ * something is being worked out; `breath`, 0..1 slowly in and out while it listens.
  */
 export function createSignal() {
-    let clip = null, position = 0, seen = 0, made = null;
+    let clip = null, position = 0, seen = 0, made = null, live = null, heard = 0;
     const signal = {
         t: 0, dt: 0, on: 1, level: 0, beat: 0, bands: new Float32Array(BANDS),
-        ahead: (s) => (made !== null ? madeUp.level(Math.max(0, made + s)) : clip?.level[Math.round((position + s) * HZ)] ?? 0),
-        /** `now`: seconds into `readings`, or with no readings the made-up voice's clock; null while there is no sound. */
-        step(dt, { speaking, readings = null, now = null, still = false }) {
+        sign: null, inward: false, you: 0, wait: 0, breath: 0,
+        ahead: (s) => {
+            if (live) return live.ahead(s) * live.gain;
+            return made !== null ? madeUp.level(Math.max(0, made + s)) : clip?.level[Math.round((position + s) * HZ)] ?? 0;
+        },
+        /**
+         * `now`: seconds into `readings`, or with no readings the made-up voice's clock; null while there is no sound.
+         * `ear`: the microphone (createEar) in place of both, and `gain`, how much of it to show.
+         */
+        step(dt, { speaking, readings = null, now = null, still = false, ear = null, gain = 1 }) {
             const ease = (from, to, up, down) => from + (to - from) * (1 - Math.exp(-(to > from ? up : down) * dt));
+            live = ear && { ahead: ear.ahead, gain };
+            if (ear) {
+                signal.dt = dt; signal.t += dt; signal.on = 1;
+                signal.level = ease(signal.level, still ? 0 : ear.level * gain, 38, 11);
+                for (let b = 0; b < BANDS; b++) signal.bands[b] = ease(signal.bands[b], still ? 0 : ear.bands[b] * gain, 34, 10);
+                signal.beat = !still && ear.count !== heard ? ear.beat * gain : 0;
+                heard = ear.count;
+                return;
+            }
             signal.dt = dt; signal.t += dt;
             signal.on = still ? Number(speaking) : ease(signal.on, Number(speaking), 14, 14);
             if (now !== null) { made = readings ? null : now; clip = readings; position = now; }

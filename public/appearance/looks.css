@@ -105,3 +105,12 @@
 @media (max-height: 700px) { :root { --strip: 150px; } }
 @media (max-width: 860px) { :root { --strip: 190px; } }
 @media print { #forest, .forestbox { display: none; } }
+
+/* Natural Reader's own nights: dusk, not black. A page people read for hours is about as light as Classic's night
+   (src/index.css holds the same three surfaces as its slate scale). */
+:root[data-theme="dark"], :root[data-theme="dark"][data-look] {
+	--water: #172a27; --floe: #203834; --melt: #2c4a44; --ink: #ecf4ef; --lead: #b8cfc7; --line: #3a5b54; --ok: #9bdcb0; --bad: #ffab9d;
+}
+:root[data-theme="dark"][data-look="polarbear"] {
+	--water: #152b34; --floe: #1e3a45; --melt: #2a4b58; --ink: #ebf2f1; --lead: #aec6cd; --line: #3a5f6d; --sun: #f3b264; --ok: #8bd8b3; --bad: #ffab9d;
+}

@@ -289,6 +289,34 @@ button:enabled { cursor: pointer; }
   }
 }
 
+/* Talk (TalkPanel.jsx). It lies on the chat itself, no box round it, and the drawing may reach past its place, so
+   nothing here clips. The messages fade out as they go under it. */
+.chat-talk { position: relative; max-height: none; }
+.chat-talk::before {
+  content: "";
+  position: absolute;
+  inset: -1.75rem 0 auto;
+  height: 1.75rem;
+  background: inherit;
+  mask-image: linear-gradient(transparent, #000);
+  pointer-events: none;
+}
+/* Long lists of what it heard scroll here instead of running off a short screen. */
+.chat-talk:has(details[open]) { max-height: 75%; overflow-y: auto; }
+.chat-talk [data-testid="composer-chips"] { position: relative; z-index: 30; }     /* over the drawing, their menus over the buttons above */
+[data-testid="composer-chips"] > div { align-self: center; }
+.talk-stage { margin: 1.5rem 0 1.125rem; }
+.talk-buttons [aria-haspopup] { max-width: 100%; }     /* a long language name gives way, not Mute or End */
+/* A phone on its side: the drawing beside its words, and first. The chips and the pins follow, a scroll away. */
+@media (max-height: 500px) {
+  .chat-talk { max-height: 70%; overflow-y: auto; }
+  .chat-talk .chat-box > :not([aria-label="Talk"]) { order: 1; }
+  .talk-layout { flex-flow: row wrap; justify-content: center; }
+  .talk-middle { flex-direction: row; gap: 1.75rem; text-align: left; }
+  .talk-stage { margin: .5rem 1.5rem .5rem; flex-shrink: 0; }
+  .talk-buttons { width: auto; }
+}
+
 /* The floating pause button of a reply being read aloud (ReadAloudBubble.jsx). */
 @media (prefers-reduced-motion: no-preference) {
   .read-aloud-bubble { animation: read-aloud-in .25s cubic-bezier(.2, 1.4, .4, 1); }
@@ -438,11 +466,11 @@ button:enabled { cursor: pointer; }
   --color-slate-300: #aebfb9;
   --color-slate-400: #93aea5;
   --color-slate-500: #48625f;
-  --color-slate-600: #2c524a;
-  --color-slate-700: #14302b;
-  --color-slate-800: #0c1a19;
-  --color-slate-900: #050c0c;
-  --color-slate-950: #030808;
+  --color-slate-600: #3a5b54;
+  --color-slate-700: #2c4a44;
+  --color-slate-800: #203834;
+  --color-slate-900: #172a27;
+  --color-slate-950: #101e1c;
   --color-blue-50: #fbf1e8;
   --color-blue-100: #f6e0cc;
   --color-blue-200: #ecc4a0;
@@ -467,11 +495,11 @@ button:enabled { cursor: pointer; }
   --color-slate-300: #b3c5c9;
   --color-slate-400: #94b0b8;
   --color-slate-500: #3e5b66;
-  --color-slate-600: #26454f;
-  --color-slate-700: #1a3741;
-  --color-slate-800: #10272f;
-  --color-slate-900: #06151b;
-  --color-slate-950: #030c10;
+  --color-slate-600: #3a5f6d;
+  --color-slate-700: #2a4b58;
+  --color-slate-800: #1e3a45;
+  --color-slate-900: #152b34;
+  --color-slate-950: #0f2028;
   --color-blue-50: #fdf3e6;
   --color-blue-100: #fae3c6;
   --color-blue-200: #f3c890;

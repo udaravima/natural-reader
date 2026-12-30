@@ -251,8 +251,7 @@ export default function ChatView({
   }, [voice.phase]);
   // ------ Talk ------
   // The conversation runs in this chat: what is said goes in as messages, and the panel takes the typing box's
-  // place until End. The halo is moved straight from the microphone's frames, 31 a second, never through a render.
-  const orbRef = useRef(null);
+  // place until End. Its drawing reads both voices for itself, never through a render.
   // The server's window settings with the person's own on top (Settings, Talk; lib/speech/talkSettings.js).
   const talkWindow = talk?.status?.window;
   const talkLanguage = talkWindow?.language || null;   // what Talk sends on Auto (SPEECH_WINDOW_LANGUAGE)
@@ -261,7 +260,6 @@ export default function ChatView({
     [talkWindow, talkChoices]);
   const speech = useSpeechWindow({
     apiHost, apiPort, sendMessage, stopStream, showToast, ...talk, settings: listening,
-    onLevel: (level) => orbRef.current?.style.setProperty('--level', String(level)),
   });
   const talking = speech.phase !== 'off';
   // The Speaking switch for the message box (spec 2026-11-04-speech-choices): beside the microphone, or on a phone and
@@ -690,9 +688,9 @@ export default function ChatView({
 
       {/* INPUT BAR */}
       <div
-        className={`chat-input max-h-[55%] overflow-y-auto ${theme.bg} ${compact ? "px-3 py-2" : "px-4 py-3"}`}
+        className={`chat-input ${talking ? "chat-talk" : "max-h-[55%] overflow-y-auto"} ${theme.bg} ${compact ? "px-3 py-2" : "px-4 py-3"}`}
       >
-        <div className={`chat-box max-w-3xl mx-auto flex flex-col gap-2 p-3 rounded-2xl border ${theme.border} ${theme.bgSecondary} focus-within:border-blue-400`}>
+        <div className={`chat-box max-w-3xl mx-auto flex gap-2 ${talking ? "flex-wrap items-center justify-center" : `flex-col p-3 rounded-2xl border ${theme.border} ${theme.bgSecondary} focus-within:border-blue-400`}`}>
           {ctxTokens > 0 && (
             <div
               data-testid="context-meter"
@@ -733,7 +731,7 @@ export default function ChatView({
                         "Ask AI" on a selection. Persist across sends until
                         explicitly removed. */}
           {pins.length > 0 && (
-            <div className="flex flex-col gap-1.5">
+            <div className={`flex flex-col gap-1.5 ${talking ? "w-full max-h-24 overflow-y-auto" : ""}`}>
               {pins.map((p) => (
                 <DocContextChip
                   key={p.id}
@@ -746,7 +744,7 @@ export default function ChatView({
             </div>
           )}
           {talking ? (
-            <TalkPanel theme={theme} speech={speech} silenceMs={listening?.silence_ms ?? 0} orbRef={orbRef}
+            <TalkPanel theme={theme} speech={speech} silenceMs={listening?.silence_ms ?? 0} look={readAloudLook}
               heardBy={talk?.status?.heard_by} settings={listening ?? null} onSettings={talk?.onOpenSettings ?? null}
               speaking={setSpeechLanguage ? {
                 value: speechLanguage, onChange: setSpeechLanguage, onMore: onOpenSpeechSettings,

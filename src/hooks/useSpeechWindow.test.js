@@ -180,13 +180,14 @@ describe('useSpeechWindow', () => {
     expect(result.current.microphone).toEqual({ autoGainControl: true });
   });
 
-  it('passes the voice level on, for the circle', async () => {
+  it('gives the drawing both voices: the microphone\'s readings and the element that plays the reply', async () => {
     listen.mockResolvedValue(mic());
-    const onLevel = vi.fn();
-    const { result } = renderHook(() => useSpeechWindow(baseProps({ onLevel })));
+    const { result } = renderHook(() => useSpeechWindow(baseProps()));
     await act(async () => { await result.current.start(); });
-    listen.mock.calls[0][0].onLevel(0.4);
-    expect(onLevel).toHaveBeenCalledWith(0.4);
+    expect(result.current.ear.current.level).toBe(0);
+    listen.mock.calls[0][0].onSound(Float32Array.from({ length: 512 }, (_, i) => 0.3 * Math.sin(i / 3)));
+    expect(result.current.ear.current.level).toBeGreaterThan(0.5);
+    expect(result.current.player.current).toBeInstanceOf(Audio);
   });
 
   it('a tap on the circle stops the reply but keeps listening', async () => {

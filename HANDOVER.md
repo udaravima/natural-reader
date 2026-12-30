@@ -72,6 +72,27 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · Talk shows both voices, lighter nights (branch `feat/talk-stage`)
+
+**Not committed when this was written.** Asked for: Talk moves with the voice as the read-aloud button does, no box
+round it, its buttons in one row under it, a lighter Black Forest at night, and no disc in **Fireflies**.
+
+- **One look for both.** `VoiceCanvas` draws the read-aloud button and Talk (`talk` prop). `src/lib/talkStage.js` turns a
+  phase of Talk into what the looks draw: the person's voice inward in `voice.you` (`useTheme.js`), the reply's outward,
+  a passing light in between. A look that ignores `voice.sign` is the read-aloud button and must not change.
+- **The microphone** comes from the frames the VAD already hands over (`createEar` in `voiceSignal.js`). It keeps
+  readings, not sound, and sends nothing. Talk draws about 30 times a second, about 15 while only breathing.
+- **Night colours** are in two places that must agree: the block at the end of `public/appearance/looks.css` (the app and
+  the forest's own page) and the slate scale in `src/index.css`. A browser journey checks the page against the forest.
+- **Checked:** 2,954 app tests, the build, 53 browser journeys (one is new, one expected the old night colour and was changed), text
+  contrast on 20 screens in each of the two themes by day and night, and a spoken conversation in the real app with a
+  recorded voice at four screen sizes.
+- **Short screens** (500 px high or less): the animation and its buttons come first and the chips and pins follow, a
+  scroll away, so **End** never leaves the screen however much is pinned.
+- **Not checked:** a real microphone, battery use on a phone, Safari.
+- **Still open:** Talk ends when you open the Reader or the Library. The owner agreed that a floating Talk button there is
+  the next step.
+
 ## 2026-12-31 · v2.30.0 release
 
 The three entries below plus the extension downloads, on top of v2.29.1. The
