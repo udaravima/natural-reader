@@ -53,6 +53,7 @@ export function useChatEngine({
     apiHost,            // FastAPI host — chat turns, sessions and models
     apiPort,
     currentDocId,       // sha256 of the open doc (null if none) — the server decides what to do with it
+    think = null,       // the thinking level the person picked for their chats; null: the admin's default
     userId = null,      // the signed-in user: "Use this document" is kept per user and per chat (v2.4)
     synthesizeText,     // from useTtsEngine — returns Promise<blobUrl|null>
     playChatUrl,        // from useTtsEngine — plays a pre-fetched blob URL
@@ -75,6 +76,8 @@ export function useChatEngine({
     const [pins, setPins] = useState([]);
     const pinsRef = useRef([]);
     pinsRef.current = pins;
+    const thinkRef = useRef(think);
+    thinkRef.current = think;
     const [isStreaming, setIsStreaming] = useState(false);
     const [availableModels, setAvailableModels] = useState([]);
     // Daily inference budget from the gateway (server mode only): null =
@@ -113,8 +116,8 @@ export function useChatEngine({
     const eventsRef = useRef([]);              // mirror used inside async callbacks
     const activeSession = sessions.find(s => s.id === activeSessionId) || null;
     // What the chat is about: no document, the open one, or a project (C2.1 Task 17).
-    const { scope, setScope, hold: holdScope, read: readScope, adopt: adoptScope, restore: restoreScope, clearProject } = useChatScope({
-        docUse, activeSessionId, activeSession, hasDoc: Boolean(currentDocId),
+    const { scope, setScope, hold: holdScope, read: readScope, adopt: adoptScope, restore: restoreScope, clearProject, forget: forgetScope } = useChatScope({
+        docUse, activeSessionId, activeSession, hasDoc: Boolean(currentDocId), userId,
     });
 
     // Read latest values via refs so the playback loop and queued items pick up
@@ -404,13 +407,13 @@ export function useChatEngine({
     }, [newSession, holdScope]);
 
     const deleteSession = useCallback(async (id) => {
-        await sessionStore.deleteSession(id);
+        if (await sessionStore.deleteSession(id)) forgetScope(id);
         await refreshSessions();
         if (activeSessionIdRef.current === id) {
             // The active session was deleted — start fresh.
             newSession();
         }
-    }, [refreshSessions, newSession, sessionStore]);
+    }, [refreshSessions, newSession, sessionStore, forgetScope]);
 
     const renameSession = useCallback(async (id, newTitle) => {
         const ok = await sessionStore.renameSession(id, newTitle);
@@ -645,14 +648,15 @@ export function useChatEngine({
                     : { id: a.id, kind: a.kind, mime: a.mimeType, name: a.name || '', size: a.size || 0, base64: a.base64 })),
             },
             model: selectedModel,
+            ...(thinkRef.current && !spoken ? { think: thinkRef.current } : {}),
             // "No document": no document, so no prefetch, no document tools (v2.4 Task E).
             // A project chat sends the open document as well (the model may be
             // asked about "this page"). `project_id` is always sent: an id sets
             // the chat's scope, null clears it (C2.1 spec §5.1).
             context: {
                 doc_id: (from.project || from.docEnabled) ? (currentDocId || null) : null,
-                ...(from.projectFiles ? { project_files: from.projectFiles } : {}),
-                ...(from.projectIds ? { project_ids: from.projectIds } : {}),
+                ...(from.projects?.projectFiles ? { project_files: from.projects.projectFiles } : {}),
+                ...(from.projects ? { project_ids: from.projects.projectIds } : {}),
                 ...(from.library ? { library: true } : {}),
                 project_id: from.project ? from.project.id : null,
                 timezone: browserTimezone(),
@@ -694,7 +698,9 @@ export function useChatEngine({
                     setInferenceBudget(budget);
                     showToast?.(`Daily inference budget exhausted — resets at ${formatResetAt(budget.reset_at)}`, 6000);
                 } else {
-                    showToast?.(await describeRefusal(res, { notFound: CHAT_NOT_FOUND, tooLarge: 'Attachments' }), 5000);
+                    // With several projects, a 404 may be about one the person has left: the server says which it is.
+                    const notFound = (from.projects && await refusalMessage(res.clone())) || CHAT_NOT_FOUND;
+                    showToast?.(await describeRefusal(res, { notFound, tooLarge: 'Attachments' }), 5000);
                 }
             } else {
                 for await (const ev of readEvents(res.body)) {
@@ -788,6 +794,7 @@ export function useChatEngine({
                 sendingRef.current = false;
                 setIsStreaming(false);
             }
+            if (refused && isNew) forgetScope(sessionId);   // this chat never existed
             if (refused && activeSessionIdRef.current === sessionId) {
                 const localIds = new Set([userId, assistantId]);
                 setMessages((prev) => retryId ? [...prev.slice(0, -2), ...original] : prev.filter((m) => !localIds.has(m.id)));
@@ -814,7 +821,7 @@ export function useChatEngine({
             }
         }
         return refused ? giveBack : { sent: true };
-    }, [selectedModel, chatTtsMode, chatAutoTts, apiHost, apiPort, currentDocId, readScope, adoptScope, restoreScope, clearProject,
+    }, [selectedModel, chatTtsMode, chatAutoTts, apiHost, apiPort, currentDocId, readScope, adoptScope, restoreScope, clearProject, forgetScope,
         sessionStore, showToast, requestStop, stopSpeaking, flushBufferedSentences, enqueueTts, refreshSessions, refreshEvents, refreshModels]);
 
     // A reloaded chat whose reply the server is still writing: re-read it until

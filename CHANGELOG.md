@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.30.0] — 2026-12-31
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.30.0.md)
+
+**If your server is behind a Cloudflare tunnel or another proxy on the same machine, check your Keycloak site by hand.** Every visitor reaches nginx as `127.0.0.1` there, so the block added in v2.29.0 may leave Keycloak's admin console open to the internet. The [sample](docs/sample_configs/auth.example.com.sample) now has the two lines that fix it and a command to check it.
+
+- Choose projects for a chat in a window with a search box, your groups, one row per project and a **Use** button that is always in view. Before, that button sat at the bottom of a long menu, and a press outside dropped every tick.
+- A chat keeps its choice of several projects, or some of a project's files, when you open another chat or reload the page. Before, it went back to **No document**. The choice stays in this browser.
+- When you no longer have access to one of the projects chosen for a chat, the message says so and asks you to choose again. Before, it said the chat didn't exist.
+- Pick how much the model thinks in the message box. Admins set the starting level and the highest one people can pick under **Admin → Defaults for users**. After an upgrade, people can go lower than the default but not higher until an admin raises the limit. If the default is **Off**, the switch doesn't appear until then. Talk and phone calls keep thinking off.
+- A floating button pauses, resumes and stops a reply being read aloud, wherever you have scrolled. It stays when you open the Reader or the Library.
+- That button moves with the voice. Pick one of eight looks and how much it moves under **Settings → Appearance**. It settles when you pause, and stays still on a device that asks for less motion.
+- Black Forest and Polar Bear now colour the buttons, tabs, links, sliders and the page around a document too. Before, those stayed teal and navy.
+- With those themes the forest runs across the full width of the welcome screen, and also appears in an empty chat and behind the sign-in card. **Forest on start screens** in Settings hides it.
+- A few warnings and slider tracks followed the computer's dark setting instead of the app's own **Dark mode** switch. They follow the switch now.
+- Download the Chrome extension from your own server under **Settings → Downloads**, with the install steps beside it. The VS Code extension is there too if the operator added it to the build.
+- The sample Keycloak site refuses any path with a `;`. A path like `/admin;x/` got past the rule that closes the admin console.
+
 ## [2.29.1] — 2026-12-28
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.29.1.md)

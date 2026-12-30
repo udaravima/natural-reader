@@ -6,10 +6,10 @@ vi.mock('../../utils/apiFetch', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from '../../utils/apiFetch';
 
 const theme = { border: '', bg: '', bgSecondary: '', text: '', textSecondary: '', textMuted: '' };
-const BUILT_IN = { chatAutoTts: false, chatTtsMode: 'after-complete', think: 'off', selectedVoice: 'af_heart', playbackSpeed: 1 };
+const BUILT_IN = { chatAutoTts: false, chatTtsMode: 'after-complete', think: 'off', thinkMax: 'default', selectedVoice: 'af_heart', playbackSpeed: 1 };
 const view = (over = {}) => ({
     values: { ...BUILT_IN }, builtIn: BUILT_IN, overridden: [], epochs: {},
-    choices: { chatTtsMode: ['streaming', 'after-complete'], think: ['off', 'on', 'low', 'medium', 'high'] }, ...over,
+    choices: { chatTtsMode: ['streaming', 'after-complete'], think: ['off', 'on', 'low', 'medium', 'high'], thinkMax: ['default', 'low', 'medium', 'high'] }, ...over,
 });
 const json = (body) => new Response(JSON.stringify(body), { status: 200 });
 const NAMES = { choice_labels: { speechLanguage: { de: 'German', en: 'English' } } };
@@ -39,12 +39,24 @@ describe('Admin → Defaults', () => {
         api({ first: view(), then: view({ epochs: { chatAutoTts: 1 } }) });
         render(<DefaultsSection {...props} />);
         await screen.findByRole('checkbox', { name: /read replies aloud/i });
-        expect(screen.queryByRole('button', { name: /apply thinking to everyone/i })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Apply thinking to everyone' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /apply highest thinking level/i })).toBeNull();   // a limit always applies
         fireEvent.click(screen.getByRole('button', { name: /apply read replies aloud automatically to everyone/i }));
         expect(nonStatus()).toHaveLength(1);   // only asked so far
         expect(screen.getByText(/replaces everyone's own choice/i)).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /^replace for everyone$/i }));
         await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('', '', '/v1/admin/defaults/chatAutoTts/apply-to-everyone', expect.objectContaining({ method: 'POST' })));
+    });
+
+    it('saves the highest thinking level people can pick', async () => {
+        api({ first: view(), then: view({ values: { ...BUILT_IN, thinkMax: 'high' } }) });
+        render(<DefaultsSection {...props} />);
+        const max = await screen.findByRole('combobox', { name: 'Highest thinking level people can pick' });
+        expect(max).toHaveValue('default');
+        fireEvent.change(max, { target: { value: 'high' } });
+        fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+        await waitFor(() => expect(nonStatus()).toHaveLength(2));
+        expect(JSON.parse(nonStatus()[1][3].body).values).toMatchObject({ think: 'off', thinkMax: 'high' });
     });
 
     // The same steps as a person's speed slider (Settings → Voice & reading), so any default is one they can pick.

@@ -70,6 +70,55 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · v2.30.0 release
+
+The three entries below plus the extension downloads, on top of v2.29.1. The
+[upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.30.0.md) have two manual
+steps: the Keycloak site and the thinking limit. Schema 047 and extension 0.3.1
+are unchanged. Deployment remains separate. Next: small orange and green print
+in the Classic theme by day is too pale to read comfortably.
+
+## 2026-12-30 · Read-aloud button looks and complete themes (branch `feat/voice-button-looks`)
+
+[CHANGELOG](CHANGELOG.md) has the changes in the user's terms. Decisions behind them:
+
+- **The voice is read, never rerouted.** `src/lib/voiceSignal.js` decodes a second copy of the clip that is playing and
+  looks its loudness up by the player's clock, so a design that breaks can't silence the voice. The browser's own speech
+  gives a page no sound data: there the button moves to a made-up voice. So does a clip the page may not fetch, for
+  example under a Content-Security-Policy whose `connect-src` leaves out `blob:`.
+- **A new look** is one entry in `src/lib/voiceButtons.js`; Settings and the button list it from there.
+- **Themes:** the app's utilities call the action colour "blue". `src/index.css` gives that scale, and slate, each look's own
+  values under `:root[data-palette]`. By night an action is light under dark text: a new class with a "blue" background
+  must join the list there. Classic has no `data-palette` and keeps its colours.
+- `dark:` in a class now follows the app's switch, not the computer's.
+
+No migration and no server change.
+
+## 2026-12-30 · Project picker, thinking level and floating read-aloud button (branch `feat/chat-controls`)
+
+[CHANGELOG](CHANGELOG.md) has the three changes in the user's terms. Decisions behind them:
+
+- **Projects:** with 24 projects the old menu had 58 rows, nine in view, and its **Use** button far below them. The picker is
+  a native `<dialog>` with the buttons always in view. One whole project is still saved on the server. Several projects, or
+  some of a project's files, are kept per user and chat in `localStorage` (`chatProjectsKey` in `src/db.js`).
+- **Thinking:** this relaxes the earlier rule that a browser can't change inference settings. A typed turn may send `think`,
+  and `user_defaults.allowed_think` lowers it to the admin's highest level (`thinkMax`). The built-in limit is the default
+  level: after an upgrade people can go lower than the default, not higher, until an admin raises it. With the default at Off
+  there is nothing to choose, so the switch stays hidden until then. The old `settings.think` is still ignored. Talk and
+  phone calls stay off.
+- **Read aloud:** `ReadAloudBubble` floats above the message box, and in the corner of the other views while a reply plays.
+
+No migration. Walked in the app on a scratch database with a live `gemma4:e4b`: the request to Ollama carried
+`"think": "low"`. Not checked: a cloud model's levels in the running app.
+
+## 2026-12-30 · Keycloak admin paths in the sample nginx site (branch `fix/proxy-admin-paths`)
+
+The sample's admin block trusts `127.0.0.1`, and behind a tunnel on the same machine every visitor has that address. The
+sample already said so in a sentence; now it has the two `real_ip` lines and a command that shows whether the block works.
+It also refuses any path with a `;`, because `/admin;x/` isn't matched by the block's pattern. Whether Keycloak would have
+served such a path wasn't tested. The sample was run on a throwaway nginx, with the `real_ip` lines on, in front of a dummy
+backend.
+
 ## 2026-12-28 · v2.29.1 release
 
 The prompt audit fixes below, on top of v2.29.0. The

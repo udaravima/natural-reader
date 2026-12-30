@@ -31,6 +31,9 @@ import Callout from "./markdown/Callout";
 import AttachmentPreview from "./AttachmentPreview";
 import TextFileViewer from "./TextFileViewer";
 import ScopeChip from "./chat/ScopeChip";
+import ThinkingSwitch from "./chat/ThinkingSwitch";
+import ReadAloudBubble from "./chat/ReadAloudBubble";
+import ForestStrip from "./ForestStrip";
 import ProfileChip from "./chat/ProfileChip";
 import ProfileCards from "./chat/ProfileCards";
 import WebOfferCard from "./chat/WebOfferCard";
@@ -93,6 +96,7 @@ export default function ChatView({
   speakingMessageId,
   chatPaused,
   toggleChatPause,
+  readAloudLook,
   speakMessage,
   stopSpeaking,
   downloadingMessageId,
@@ -133,6 +137,8 @@ export default function ChatView({
   // The Speaking switch (spec 2026-11-04-speech-choices): null hides it. `onOpenSpeechSettings`: All languages….
   setSpeechLanguage = null,
   onOpenSpeechSettings = null,
+  // How much the model thinks (ThinkingSwitch): { levels, fallback, choice, onChange }. Null hides it.
+  thinking = null,
   // Talk, the spoken conversation in this chat, for someone who may use it (App's canTalk), else null:
   // { status, synthesizeText, voice, speed, volume, requestTimeout, onStarted, sessionId }.
   talk = null,
@@ -579,6 +585,9 @@ export default function ChatView({
         </div>
       )}
 
+      {/* An empty chat has room for the look's forest. The side panel hasn't. */}
+      {messages.length === 0 && !compact && <ForestStrip scene={theme.scene} />}
+
       {/* MESSAGE LIST */}
       <div
         ref={listRef}
@@ -586,7 +595,8 @@ export default function ChatView({
         aria-label="Conversation"
         tabIndex={0}
         onScroll={handleListScroll}
-        className={`flex-1 overflow-y-auto custom-scrollbar ${compact ? "px-3 py-3" : "px-4 md:px-8 py-4 md:py-6"}`}
+        className={`flex-1 overflow-y-auto custom-scrollbar ${compact ? "px-3 pt-3" : "px-4 md:px-8 pt-4 md:pt-6"} ${
+          speakingMessageId ? "pb-28" : compact ? "pb-3" : "pb-4 md:pb-6"}`}
       >
         {messages.length === 0 ? (
           <EmptyState
@@ -656,6 +666,13 @@ export default function ChatView({
         )}
       </div>
 
+      {/* The list's extra room at the bottom lets the last lines scroll clear of it. */}
+      {speakingMessageId && toggleChatPause && (
+        <div className="relative z-20">
+          <ReadAloudBubble theme={theme} look={readAloudLook} paused={chatPaused} onToggle={toggleChatPause} onStop={stopSpeaking}
+            className={`absolute ${narrowComposer ? "bottom-14 right-3" : "bottom-3 right-6"}`} />
+        </div>
+      )}
       {awayFromLatest && messages.length > 0 && (
         <div className="relative z-10 flex justify-center">
           <button type="button" className={`absolute bottom-1 rounded-full px-4 py-2 text-sm font-semibold shadow-md border ${theme.border} ${theme.bgSecondary} ${theme.text}`}
@@ -824,6 +841,8 @@ export default function ChatView({
                 </button>
                 <div ref={micRef} className="contents"><MicButton theme={theme} voice={voice} /></div>
                 {!narrowComposer && speakingSwitch}
+                {thinking && <ThinkingSwitch theme={theme} {...thinking} short={narrowComposer}
+                  modelThinks={modelEntry?.capabilities?.thinking} />}
                 <input
                   type="file"
                   ref={fileInputRef}

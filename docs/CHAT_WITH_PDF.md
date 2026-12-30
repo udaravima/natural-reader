@@ -196,7 +196,7 @@ psql postgresql://natural_reader:natural_reader@127.0.0.1:5433/natural_reader \
 
 ## 6. Asking questions
 
-**Choosing a scope.** A chip above the composer says what the assistant may look at: **No document**, **This document: *name*** (while a document is open), **Project: *name*** or **All library documents**. Its menu also lists each project that holds the open document, and **Choose a project…**. Choosing **No document** sends `context.doc_id: null` and `context.project_id: null`: no Stage 0 search, no document tools, and no document line in the rules. The document choice is kept per signed-in user and per chat in the browser (`neural-pdf-docUse@<user>`, only "off" is stored); a new chat holds it until its first message gives it a session id. The project is kept on the server (`chat_sessions.scope_project_id`), so it is the same on every device and the chat list labels the chat with the project's name. Pins and earlier replies' citations and source chips are unaffected by any change. A project chat is covered in §6.6.
+**Choosing a scope.** A chip above the composer says what the assistant may look at: **No document**, **This document: *name*** (while a document is open), **Project: *name*** or **All library documents**. Its menu also lists each project that holds the open document, and **Choose projects or groups…**. Choosing **No document** sends `context.doc_id: null` and `context.project_id: null`: no Stage 0 search, no document tools, and no document line in the rules. The document choice is kept per signed-in user and per chat in the browser (`neural-pdf-docUse@<user>`, only "off" is stored); a new chat holds it until its first message gives it a session id. The project is kept on the server (`chat_sessions.scope_project_id`), so it is the same on every device and the chat list labels the chat with the project's name. Pins and earlier replies' citations and source chips are unaffected by any change. A project chat is covered in §6.6.
 
 There are a few ways to give the model document context. The first two create
 **pins** — persistent excerpts that stay attached to the conversation (Section 6.3);
@@ -445,18 +445,18 @@ What follows from them:
 
 **All library documents** in the scope menu opts a chat into search across visible indexed uploads, shares and current project documents. Each turn sends `context.library=true` with `project_id=null` and requires Reader and Chat access. The server rechecks visibility every turn. Reopening a chat requires choosing this scope again.
 
-**Several projects, groups and files.** **Select projects or groups** sends
+**Several projects, groups and files.** **Choose projects or groups…** sends
 `context.project_ids` (one or more project ids; a personal group expands to
 its projects in the browser). The turn also needs Reader access, and
 `project_ids` can't be combined with `doc_id`, `project_id` or `library`
 (`422`). If the caller isn't a member of every listed project, the turn is
 refused (`404`, "A selected project is unavailable. Choose projects again.").
-**Choose folders or files** adds `context.project_files`, a map from a listed
+**Files** beside a project adds `context.project_files`, a map from a listed
 project id to the project document ids to keep. A key outside `project_ids`,
 or an empty list, is `422`. A folder choice is expanded to its files when
-chosen, so files added later aren't included. Neither field is stored with the
-chat: the browser sends them on every turn, and the stored single project is
-cleared. With several projects, a file under a folder is cited as
+chosen, so files added later aren't included. The server doesn't store either
+field: the browser remembers them for that chat and sends them on every turn, and
+the stored single project is cleared. With several projects, a file under a folder is cited as
 `project name/path`. Identical bytes at two paths are searched once.
 
 Project chat searches indexed current versions only. To ask about
@@ -466,7 +466,7 @@ Choosing the Librarian profile does not grant access to additional documents.
 
 A project (a team's shelf of documents, see [LIBRARY.md](LIBRARY.md)) can be the thing a chat is about, so "what are the features?" is answered from the README, the deployment guide and the user guide together. Design and the reasons for each call: [the spec](superpowers/specs/2026-10-18-project-chat-design.md); the code-level tour: [ARCHITECTURE.md](ARCHITECTURE.md#project-chat-the-reader-and-web-consent-c21).
 
-**Starting one.** Library → **Projects** → open a project → **Ask about this project** (shown to project members who have the chat permission). Or, in any chat, click the scope chip and pick a project (the ones that hold the open document are listed first, then **Choose a project…**). Every turn sends `context.project_id`, and the server re-checks membership each time, so a removed member's next message is refused (404, "This project doesn't exist or you don't have access.") and the chat falls back to no project.
+**Starting one.** Library → **Projects** → open a project → **Ask about this project** (shown to project members who have the chat permission). Or, in any chat, click the scope chip and pick a project (the ones that hold the open document are listed first, then **Choose projects or groups…**). Every turn sends `context.project_id`, and the server re-checks membership each time, so a removed member's next message is refused (404, "This project doesn't exist or you don't have access.") and the chat falls back to no project.
 
 **What the model is given.**
 - **The map.** One block in the system message, after the rules and before the pins: every current document of the project, numbered from 1 (the `ref` every tool uses), with its page count, its state if it isn't indexed, "open in the reader" if it is, and its outline or opening line.

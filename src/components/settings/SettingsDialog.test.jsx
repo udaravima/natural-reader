@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { apiFetch } from '../../utils/apiFetch';
 
 vi.mock('../../utils/apiFetch', () => ({
@@ -53,7 +53,7 @@ describe('SettingsDialog — a dialog over the current view', () => {
     render(<SettingsDialog {...bags()} />);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveAttribute('aria-modal', 'true');
     expect(screen.getAllByRole('tab').map((t) => t.textContent))
-      .toEqual(['Voice & reading', 'Chat', 'Phone', 'Appearance', 'Connection', 'Access tokens']);
+      .toEqual(['Voice & reading', 'Chat', 'Phone', 'Appearance', 'Connection', 'Downloads', 'Access tokens']);
     expect(screen.getByRole('tab', { name: 'Voice & reading' })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -62,7 +62,7 @@ describe('SettingsDialog — a dialog over the current view', () => {
     const talkSettings = { defaults: { silence_ms: 700 }, choices: {}, setChoices: vi.fn() };
     render(<SettingsDialog {...bags({ tab: 'talk', talkSettings })} />);
     expect(screen.getAllByRole('tab').map((t) => t.textContent))
-      .toEqual(['Voice & reading', 'Chat', 'Talk', 'Phone', 'Appearance', 'Connection', 'Access tokens']);
+      .toEqual(['Voice & reading', 'Chat', 'Talk', 'Phone', 'Appearance', 'Connection', 'Downloads', 'Access tokens']);
     expect(screen.getByRole('slider', { name: 'Pause that ends your turn' })).toBeInTheDocument();
   });
 
@@ -163,6 +163,21 @@ describe('SettingsDialog — a dialog over the current view', () => {
     render(<SettingsDialog {...b} />);
     fireEvent.click(screen.getByLabelText(/dark mode/i));
     expect(setDarkMode).toHaveBeenCalled();
+  });
+
+  it('picks the read-aloud button and how much it moves', () => {
+    const b = bags({ tab: 'appearance' });
+    Object.assign(b.appearanceSettings, { readAloudButton: 'globe', setReadAloudButton: vi.fn(), readAloudMovement: 1, setReadAloudMovement: vi.fn() });
+    render(<SettingsDialog {...b} />);
+    const looks = within(screen.getByRole('radiogroup', { name: 'Read-aloud button' }));
+    expect(looks.getAllByRole('radio')).toHaveLength(8);
+    expect(looks.getByRole('radio', { name: 'Globe of dots' })).toBeChecked();
+    fireEvent.click(looks.getByRole('radio', { name: 'Silk wave' }));
+    expect(b.appearanceSettings.setReadAloudButton).toHaveBeenCalledWith('silk');
+    const movement = screen.getByRole('slider', { name: 'Movement of the read-aloud button' });
+    expect(movement).toHaveAttribute('aria-valuetext', '100%');
+    fireEvent.keyDown(movement, { key: 'Home' });
+    expect(b.appearanceSettings.setReadAloudMovement).toHaveBeenCalledWith(0);
   });
 
   it('renders the Phone panel (id and PIN) for everyone, even without account props', async () => {
@@ -393,4 +408,15 @@ describe('SettingsDialog — chat preferences', () => {
       expect(screen.getByText("Read-aloud mode")).toBeInTheDocument();
     });
   });
+});
+
+it('offers local extension downloads with installation help and checksums', () => {
+  render(<SettingsDialog {...bags({ tab: 'downloads' })} />);
+  const zip = screen.getByRole('link', { name: /Download ZIP/ });
+  expect(zip.getAttribute('href')).toMatch(/^\/downloads\/[a-f0-9]{16}\/natural-reader-extension-.*\.zip$/);
+  expect(screen.getByText('Load unpacked')).toBeTruthy();
+  for (const link of screen.getAllByRole('link')) {
+    expect(link.getAttribute('href')).toBe('/downloads/' +
+      link.closest('section').querySelector('details code').textContent.slice(0, 16) + '/' + link.download);
+  }
 });

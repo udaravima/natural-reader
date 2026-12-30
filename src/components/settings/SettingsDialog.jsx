@@ -1,3 +1,4 @@
+import ExtensionDownloads from './ExtensionDownloads';
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_IDENTITY, footLine } from '../../lib/appIdentity';
 import { KOKORO_VOICES } from '../../constants';
@@ -10,6 +11,7 @@ import { voiceSample, SAMPLE_TEXT } from '../../lib/speech/voiceSample';
 import { TalkSettingsPanel } from './TalkSettingsPanel';
 import { PhonePanel } from './PhonePanel';
 import { PersonalizationSection } from './PersonalizationSection';
+import { ReadAloudLooks } from './ReadAloudLooks';
 
 function Field({ theme, label, children }) {
     return (
@@ -30,6 +32,7 @@ const SETTINGS_TABS = [
     { id: 'phone', label: 'Phone' },
     { id: 'appearance', label: 'Appearance' },
     { id: 'connection', label: 'Connection' },
+    { id: 'downloads', label: 'Downloads' },
     { id: 'tokens', label: 'Access tokens' },
 ];
 
@@ -147,6 +150,7 @@ export default function SettingsDialog({ theme, tab, onTab, onClose, profile = n
                             )}
                             {active === 'appearance' && <AppearancePanel theme={theme} a={appearanceSettings} />}
                             {active === 'connection' && <ConnectionPanel theme={theme} c={connectionSettings} />}
+                            {active === 'downloads' && <ExtensionDownloads theme={theme} />}
                             {active === 'tokens' && (
                                 <AccountPanel theme={theme} apiHost={accountProps.apiHost} apiPort={accountProps.apiPort} user={accountProps.user} />
                             )}
@@ -462,7 +466,7 @@ function AppearancePanel({ theme, a }) {
                 {a.look && a.look !== 'classic' && (
                     <button type="button" aria-pressed={a.showForest} onClick={() => a.setShowForest(!a.showForest)}
                         className={`w-full flex justify-between p-2 rounded-lg border text-xs font-bold ${theme.border} ${theme.bgTertiary}`}>
-                        Forest on welcome screen <span aria-hidden="true">{a.showForest ? 'On' : 'Off'}</span>
+                        Forest on start screens <span aria-hidden="true">{a.showForest ? 'On' : 'Off'}</span>
                     </button>
                 )}
                 <button
@@ -474,6 +478,11 @@ function AppearancePanel({ theme, a }) {
                     <span className="flex items-center gap-2">{a.darkMode ? <Moon size={16} /> : <Sun size={16} />} Dark mode</span>
                     <span>{a.darkMode ? 'On' : 'Off'}</span>
                 </button>
+
+                <Field theme={theme} label="Read-aloud button in the chat">
+                    <ReadAloudLooks theme={theme} button={a.readAloudButton} onButton={a.setReadAloudButton}
+                        movement={a.readAloudMovement} onMovement={a.setReadAloudMovement} sliderClass={SLIDER} />
+                </Field>
 
                 <Field theme={theme} label="Layout mode">
                     <select aria-label="Layout mode" value={a.layoutMode} onChange={(e) => a.setLayoutMode(e.target.value)} className={`w-full ${input}`}>

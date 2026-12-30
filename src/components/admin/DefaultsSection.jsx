@@ -17,13 +17,15 @@ const LABELS = {
   chatAutoTts: 'Read replies aloud automatically',
   chatTtsMode: 'When a reply is read aloud',
   think: 'Thinking',
+  thinkMax: 'Highest thinking level people can pick',
   selectedVoice: 'Voice',
   playbackSpeed: 'Reading speed',
   speechLanguage: 'Speech language',
 };
 const TTS_MODE_LABEL = { streaming: 'While it streams', 'after-complete': 'Once it is complete' };
-const THINK_LABEL = { off: 'Off', on: 'On', low: 'Low', medium: 'Medium', high: 'High' };
-const ORDER = ['chatAutoTts', 'chatTtsMode', 'think', 'selectedVoice', 'playbackSpeed', 'speechLanguage'];
+const THINK_LABEL = { default: 'The default level', off: 'Off', on: 'On', low: 'Low', medium: 'Medium', high: 'High' };
+const CHOICE_LABELS = { chatTtsMode: TTS_MODE_LABEL, think: THINK_LABEL, thinkMax: THINK_LABEL };
+const ORDER = ['chatAutoTts', 'chatTtsMode', 'think', 'thinkMax', 'selectedVoice', 'playbackSpeed', 'speechLanguage'];
 
 // A language default is a code ("de"); the view's `choice_labels.speechLanguage` names it. Without a name the
 // code stands for itself.
@@ -31,7 +33,7 @@ function shown(name, value, languageNames = {}) {
   if (name === 'speechLanguage') return value === 'auto' ? 'Auto' : (languageNames[value] ?? value);
   if (name === 'chatAutoTts') return value ? 'on' : 'off';
   if (name === 'chatTtsMode') return TTS_MODE_LABEL[value] ?? value;
-  if (name === 'think') return THINK_LABEL[value]?.toLowerCase() ?? value;
+  if (name === 'think' || name === 'thinkMax') return THINK_LABEL[value]?.toLowerCase() ?? value;
   if (name === 'selectedVoice') return KOKORO_VOICES.find((v) => v.id === value)?.name ?? value;
   if (name === 'playbackSpeed') return `${value}×`;
   return String(value);
@@ -104,11 +106,11 @@ export function DefaultsSection({ theme, apiHost, apiPort, showToast, onDirtyCha
         </label>
       );
     }
-    if (name === 'chatTtsMode' || name === 'think') {
-      const labels = name === 'think' ? THINK_LABEL : TTS_MODE_LABEL;
+    if (CHOICE_LABELS[name]) {
+      const labels = CHOICE_LABELS[name];
       return (
         <select aria-label={LABELS[name]} value={v} onChange={(e) => set(name, e.target.value)} className={control}>
-          {(data.choices[name] || Object.keys(labels)).map((c) => <option key={c} value={c}>{labels[c] ?? c}</option>)}
+          {(data.choices[name] || [v]).map((c) => <option key={c} value={c}>{labels[c] ?? c}</option>)}
         </select>
       );
     }
@@ -147,7 +149,8 @@ export function DefaultsSection({ theme, apiHost, apiPort, showToast, onDirtyCha
       ) : (
         <div className="flex flex-col gap-2">
           <p className={`text-xs ${theme.textSecondary}`}>
-            Thinking applies to all typed chats when saved. Talk keeps thinking off. People can change the other defaults.
+            People can change these for themselves. In the message box they can pick how much the model thinks, from off up
+            to the highest level you allow here. Talk keeps thinking off.
           </p>
           <ul className="flex flex-col gap-2">
             {ORDER.map((name) => (
@@ -160,7 +163,7 @@ export function DefaultsSection({ theme, apiHost, apiPort, showToast, onDirtyCha
                 </span>
                 <span className="flex items-center gap-3">
                   {field(name)}
-                  {name === 'think' ? null : confirming === name ? (
+                  {name === 'thinkMax' ? null : confirming === name ? (
                     <span className="flex items-center gap-2 text-[10px]">
                       <span className={theme.textSecondary}>Replaces everyone&apos;s own choice with {shown(name, data.values[name] ?? 'auto', languageNames)}.</span>
                       <button onClick={() => applyToEveryone(name)} disabled={busy}

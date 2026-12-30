@@ -47,14 +47,14 @@ def member():
                           role="member", capabilities=frozenset({"reader"}))
 
 
-BUILT_IN = {"chatAutoTts": False, "chatTtsMode": "after-complete", "think": "off",
+BUILT_IN = {"chatAutoTts": False, "chatTtsMode": "after-complete", "think": "off", "thinkMax": "default",
             "selectedVoice": "af_heart", "playbackSpeed": 1.0, "speechLanguage": "auto"}
 
 
 async def test_with_nothing_saved_everyone_gets_the_built_in_defaults(db_conn, member):
     r = await _req(_app(db_conn, member), "GET", "/v1/settings/defaults")
     assert r.status_code == 200
-    assert r.json() == {"values": BUILT_IN, "epochs": {}}
+    assert r.json() == {"values": BUILT_IN, "epochs": {}, "thinkOptions": ["off"]}
 
 
 async def test_an_admin_default_replaces_the_built_in_for_everyone(db_conn, admin, member):
@@ -72,13 +72,43 @@ async def test_saving_a_value_equal_to_the_built_in_drops_the_override(db_conn, 
 
 
 @pytest.mark.parametrize("values", [
-    {"chatAutoTts": "yes"}, {"chatTtsMode": "loud"}, {"think": "max"}, {"playbackSpeed": 9},
+    {"chatAutoTts": "yes"}, {"chatTtsMode": "loud"}, {"think": "max"}, {"thinkMax": "off"}, {"playbackSpeed": 9},
     {"selectedVoice": "<script>"}, {"unknown": 1}, {"speechLanguage": "xx"}, {"speechLanguage": "AUTO"},
     {"speechLanguage": 1},
 ])
 async def test_bad_values_are_refused(db_conn, admin, values):
     r = await _req(_app(db_conn, admin), "PUT", "/v1/admin/defaults", json={"values": values})
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("think,highest,options", [
+    ("off", "default", ["off"]),
+    ("off", "medium", ["off", "low", "medium"]),
+    ("high", "default", ["off", "low", "medium", "high"]),
+    ("on", "default", ["off", "low", "medium", "on"]),
+    ("on", "high", ["off", "low", "medium", "on", "high"]),
+])
+async def test_people_may_pick_any_thinking_level_up_to_the_highest(db_conn, admin, member, think, highest, options):
+    await _req(_app(db_conn, admin), "PUT", "/v1/admin/defaults", json={"values": {"think": think, "thinkMax": highest}})
+    got = (await _req(_app(db_conn, member), "GET", "/v1/settings/defaults")).json()
+    assert got["thinkOptions"] == options
+
+
+@pytest.mark.parametrize("think,highest,asked,level", [
+    ("low", "default", None, "low"), ("low", "default", "off", "off"), ("low", "default", "high", "low"),
+    ("off", "medium", "medium", "medium"), ("off", "medium", "high", "medium"),
+    ("on", "default", "high", "on"), ("off", "high", "on", "medium"), ("off", "low", "on", "low"),
+])
+def test_a_pick_above_the_highest_level_is_lowered_to_it(think, highest, asked, level):
+    assert user_defaults.allowed_think({"think": think, "thinkMax": highest}, asked) == level
+
+
+async def test_the_highest_thinking_level_cant_be_below_the_default(db_conn, admin):
+    app = _app(db_conn, admin)
+    assert (await _req(app, "PUT", "/v1/admin/defaults", json={"values": {"thinkMax": "low"}})).status_code == 200
+    r = await _req(app, "PUT", "/v1/admin/defaults", json={"values": {"think": "high"}})   # against the saved highest
+    assert r.status_code == 422
+    assert "below the default" in r.json()["detail"]
 
 
 async def test_apply_to_everyone_bumps_that_settings_epoch(db_conn, admin, member):

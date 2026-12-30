@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* dark: follows the app's own switch, not the computer's. */
+@custom-variant dark (&:where(.reader-dark, .reader-dark *));
+
 /* Tailwind 4.3's default leads with Roboto and Noto, which on Linux is narrower than the system font the layout was
    drawn with. Each system's own font, as before. */
 @theme {
@@ -286,6 +289,22 @@ button:enabled { cursor: pointer; }
   }
 }
 
+/* The floating pause button of a reply being read aloud (ReadAloudBubble.jsx). */
+@media (prefers-reduced-motion: no-preference) {
+  .read-aloud-bubble { animation: read-aloud-in .25s cubic-bezier(.2, 1.4, .4, 1); }
+  @keyframes read-aloud-in { from { opacity: 0; transform: scale(.7); } }
+}
+/* A look with nothing behind its sign: the text under it goes out of focus towards the middle. No colour, which would
+   show as a disc on a page of another colour. */
+.read-aloud-bare::before {
+  content: "";
+  position: absolute;
+  inset: -.5rem;
+  border-radius: 50%;
+  backdrop-filter: blur(5px);
+  mask-image: radial-gradient(closest-side, #000 35%, transparent);
+}
+
 /* The page fills the pane. The line length stays independent of PDF zoom. */
 .reading-page {
   padding: clamp(1rem, 4cqi, 3.5rem);
@@ -398,8 +417,8 @@ button:enabled { cursor: pointer; }
   .library-page :where(input, select, textarea) { font-size: 1rem; }
   .library-page :where([role="tabpanel"]) { overflow-wrap: anywhere; }
 }
-.library-page .text-red-500 { color: var(--color-red-700); }
-.reader-dark .library-page .text-red-500 { color: var(--color-red-300); }
+:is(.library-page, .conversation-turn) .text-red-500 { color: var(--color-red-700); }
+.reader-dark :is(.library-page, .conversation-turn) .text-red-500 { color: var(--color-red-300); }
 .reader-dark .library-page :is(.text-blue-500, .text-blue-700) { color: var(--color-blue-300); }
 
 ::highlight(cited-quote) {
@@ -407,16 +426,116 @@ button:enabled { cursor: pointer; }
   color: #1c1917;
 }
 
-:root[data-look] { --font-sans: var(--font); }
-:root[data-look] .welcome-intro button.bg-blue-600 {
-  background: var(--strong);
-  color: var(--on-strong);
+/* Black Forest and Polar Bear. Their page colours come from appearance/looks.css through useTheme. The utilities below
+   ("blue" is the action colour, "cyan" its partner in a gradient) take the look's own scale here, so a button, a link
+   or a slider belongs to the look wherever it stands. By day an action is dark under white text; by night it is lamp
+   light under dark text. */
+:root[data-look] { --font-sans: var(--font); --color-violet-400: var(--color-slate-400); }
+:root[data-palette="blackforest"] {
+  --color-slate-50: #f5f8f6;
+  --color-slate-100: #e2ebe7;
+  --color-slate-200: #c6d5d0;
+  --color-slate-300: #aebfb9;
+  --color-slate-400: #93aea5;
+  --color-slate-500: #48625f;
+  --color-slate-600: #2c524a;
+  --color-slate-700: #14302b;
+  --color-slate-800: #0c1a19;
+  --color-slate-900: #050c0c;
+  --color-slate-950: #030808;
+  --color-blue-50: #fbf1e8;
+  --color-blue-100: #f6e0cc;
+  --color-blue-200: #ecc4a0;
+  --color-blue-300: #dc9f6b;
+  --color-blue-400: #c9752f;
+  --color-blue-500: #964509;                    /* --sun, a shade darker: links lie on the page's fog as well */
+  --color-blue-600: #964509;
+  --color-blue-700: #7d3907;
+  --color-blue-800: #6b3108;
+  --color-blue-900: #4a2206;
+  --color-cyan-50: #fbf1e8;
+  --color-cyan-500: #c9752f;
+  --color-cyan-600: #6b3108;
+  --color-cyan-700: #7d3907;
+  --color-teal-500: #dc9f6b;
+  --color-teal-600: #2f6b5e;
 }
-:root[data-look] .welcome-intro button.bg-blue-600:hover { filter: brightness(1.1); }
-.welcome-forest {
-  width: 100%;
-  height: clamp(7rem, 20dvh, 14rem);
-  flex: none;
-  border: 0;
-  margin-bottom: 1rem;
+:root[data-palette="polarbear"] {
+  --color-slate-50: #fafbf8;
+  --color-slate-100: #e9f0f0;
+  --color-slate-200: #d3dfe1;
+  --color-slate-300: #b3c5c9;
+  --color-slate-400: #94b0b8;
+  --color-slate-500: #3e5b66;
+  --color-slate-600: #26454f;
+  --color-slate-700: #1a3741;
+  --color-slate-800: #10272f;
+  --color-slate-900: #06151b;
+  --color-slate-950: #030c10;
+  --color-blue-50: #fdf3e6;
+  --color-blue-100: #fae3c6;
+  --color-blue-200: #f3c890;
+  --color-blue-300: #e8963a;
+  --color-blue-400: #c26f14;
+  --color-blue-500: #8a4a05;
+  --color-blue-600: #0e2a35;
+  --color-blue-700: #1a3f4d;
+  --color-blue-800: #26454f;
+  --color-blue-900: #3e5b66;
+  --color-cyan-50: #e9f0f0;
+  --color-cyan-500: #26454f;
+  --color-cyan-600: #0e2a35;
+  --color-cyan-700: #0e2a35;
+  --color-teal-500: #e8963a;
+  --color-teal-600: #26606e;
 }
+/* By day the page is darker than a sheet, so a line, a warning and small coloured print on it need more ink. */
+:root[data-palette][data-theme="light"] {
+  --line: color-mix(in srgb, var(--color-slate-300) 80%, var(--color-slate-400));
+  --color-red-500: var(--bad);
+  --color-red-700: var(--bad);
+  --color-green-500: #19603e;
+  --color-emerald-500: #19603e;
+  --color-amber-500: #7d4100;
+}
+:root[data-palette][data-theme="dark"] {
+  --color-blue-50: #fff3e2;
+  --color-blue-100: #ffe6c7;
+  --color-blue-200: #ffd9a8;
+  --color-blue-300: #ffcf94;
+  --color-blue-400: var(--sun);
+  --color-blue-500: #f0a850;
+  --color-blue-600: var(--sun);
+  --color-blue-700: #ffcf94;
+  --color-blue-800: #5a3a12;
+  --color-blue-900: #33220d;
+  --color-cyan-300: #ffcf94;
+  --color-cyan-500: #dc9f6b;
+  --color-cyan-600: #c9752f;
+  --color-teal-500: #ffd9a8;
+}
+:root[data-palette][data-theme="dark"] :is(.bg-blue-500, .bg-blue-600, .bg-blue-700, .from-blue-500, .skip-link,
+  .hover\:bg-blue-500:hover, .hover\:bg-blue-600:hover, .hover\:bg-blue-700:hover, .hover\:bg-blue-800:hover,
+  .access-body button:not(.secondary)) { color: var(--on-sun); }
+:root[data-palette] .welcome-intro button.bg-blue-600 { background: var(--strong); color: var(--on-strong); }
+:root[data-palette] .welcome-intro button.bg-blue-600:hover { filter: brightness(1.1); }
+:root[data-palette] :is(.reader-title, .sample-copy h3) { font-family: var(--font); font-weight: 750; letter-spacing: -.025em; }
+:root[data-palette] .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--color-slate-400); }
+:root[data-palette] :focus-visible { outline-color: var(--color-blue-500); box-shadow: 0 0 0 2px var(--floe); }
+:root[data-palette] :has(> .access-screen) { background: var(--water); color: var(--ink); }
+:root[data-palette] .access-screen { position: relative; background: none; color: inherit; }
+:root[data-palette] .access-panel { background: var(--floe); }
+:root[data-palette] .access-body :is(p, footer) { color: var(--lead); }
+
+/* The forest (ForestStrip.jsx) lies across the top of a page, edge to edge, and fades into it below. */
+.forest { width: 100%; height: clamp(7rem, 20dvh, 14rem); flex: none; border: 0; }
+.forest-welcome {
+  --pane: .5rem;                                /* the reading pane's own padding (PdfViewer.jsx) */
+  width: calc(100cqi + 2 * var(--pane));
+  margin: calc(-1 * (var(--pane) + clamp(1rem, 4cqi, 4rem))) calc(50% - 50cqi - var(--pane)) auto;
+}
+@media (min-width: 768px) { .forest-welcome { --pane: 1.5rem; } }
+.welcome:has(> .forest:not([hidden])) { justify-content: start; }
+.welcome:has(> .forest:not([hidden])) > :last-child { margin-bottom: auto; }
+.forest-behind { position: absolute; inset: 0; height: 100%; }
+@media (max-height: 500px) { .forest:not(.forest-behind) { display: none; } }

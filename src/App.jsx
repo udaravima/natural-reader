@@ -60,6 +60,7 @@ import { openServerDoc, openCitation, openNoticeTarget } from './lib/openDoc';
 import { useNotifications } from './hooks/useNotifications';
 import SettingsDialog from './components/settings/SettingsDialog';
 import ChatSidePanel from './components/chat/ChatSidePanel';
+import ReadAloudBubble from './components/chat/ReadAloudBubble';
 import { ProfilePanel } from './components/account/ProfilePanel';
 import MobileBottomNav from './components/MobileBottomNav';
 import DoclingConvertDialog from './components/DoclingConvertDialog';
@@ -118,9 +119,12 @@ export default function App() {
   const refreshNoticesSoon = useCallback(() => { setTimeout(() => refreshNoticesRef.current?.(), 1500); }, []);
   // A notice asked the admin console for a section: {id, n}; cleared once the console has opened it.
   const [adminOpenRequest, setAdminOpenRequest] = useState(null);
-  // Admin → Defaults: what a setting the user hasn't chosen follows.
+  // Reader / Chat top-level view
+  const [viewMode, setViewMode] = usePersistedState('viewMode', 'reader');
+  // Admin → Defaults: what a setting the user hasn't chosen follows. Read again on leaving the console, so an admin
+  // sees a change in their own chat without a reload.
   const deploymentDefaults = useDeploymentDefaults({
-    active: auth.state === 'active', apiHost, apiPort,
+    active: auth.state === 'active', apiHost, apiPort, version: viewMode === 'admin',
   });
   // How diagrams draw their labels (Admin -> Deployment); the diagrams read it from the renderer.
   useDiagramSettings(apiHost, apiPort, auth.state === 'active');
@@ -131,8 +135,6 @@ export default function App() {
   const [mobileBreakpoint, setMobileBreakpoint] = usePersistedState('mobileBreakpoint', 768);
   const [layoutMode, setLayoutMode] = usePersistedState('layoutMode', 'auto');
   const [showHeaderControlsOnMobile, setShowHeaderControlsOnMobile] = usePersistedState('showHeaderControlsOnMobile', false);
-  // Reader / Chat top-level view
-  const [viewMode, setViewMode] = usePersistedState('viewMode', 'reader');
   // The admin console sets this while it is mounted. The header's exits (view buttons, Log out) run
   // through it so a dirty console asks before they unmount it; outside the console it runs them straight.
   const adminLeaveRef = useRef(null);
@@ -140,6 +142,10 @@ export default function App() {
   const [selectedModel, setSelectedModel] = usePersistedState('selectedModel', '');
   const [chatTtsMode, setChatTtsMode] = usePersistedState('chatTtsMode', deploymentDefaults.chatTtsMode);
   const [chatAutoTts, setChatAutoTts] = usePersistedState('chatAutoTts', deploymentDefaults.chatAutoTts);
+  // The thinking level picked in the message box, for all chats; null follows the admin's default. Sent only while the
+  // server offers levels, and the server lowers one above what the admin allows (services/user_defaults.py).
+  const [chatThink, setChatThink] = usePersistedState('chatThink', null);
+  const thinkLevels = deploymentDefaults.thinkOptions ?? [];
   // 'auto' (the engine detects it) or a language code; sent with each voice-input recording.
   const [speechLanguage, setSpeechLanguage] = usePersistedState('speechLanguage', deploymentDefaults.speechLanguage);
   // Google's voice for this person's replies, when an admin has Google read them; '' for the admin's (Settings → Chat).
@@ -231,6 +237,8 @@ export default function App() {
   const look = ['blackforest', 'polarbear', 'both'].includes(storedLook) ? storedLook : 'classic';
   const [showForest, setShowForest] = usePersistedState('showForest', true);
   const theme = useTheme(darkMode, look, showForest);
+  const [readAloudButton, setReadAloudButton] = usePersistedState('readAloudButton', 'rings');
+  const [readAloudMovement, setReadAloudMovement] = usePersistedState('readAloudMovement', 1);
 
   const { effectiveIsMobile, sidebarOpen, setSidebarOpen } = useMobileDetect(mobileBreakpoint, layoutMode);
 
@@ -389,6 +397,7 @@ export default function App() {
     authReady: auth.state === 'active',
     selectedModel,
     chatTtsMode, chatAutoTts,
+    think: thinkLevels.length > 1 ? chatThink : null,
     isLocalhost, selectedVoice, playbackSpeed, requestTimeout,
     apiHost, apiPort,
     currentDocId,
@@ -1219,6 +1228,7 @@ export default function App() {
     return (
       <AuthGate
         darkMode={darkMode}
+        scene={theme.scene}
         state={auth.state}
         user={auth.user}
         onLogin={auth.login}
@@ -1250,6 +1260,7 @@ export default function App() {
 
   // --- RENDER ---
   // The chat, as the Chat view and as the column beside the page.
+  const readAloudLook = { button: readAloudButton, movement: readAloudMovement, player: ttsEngine.chatAudioRef };
   const chatViewProps = {
     // Who answers: the chip beside the message box and the cards in an empty chat (character profiles spec).
     profiles: chatProfiles,
@@ -1275,6 +1286,7 @@ export default function App() {
     stopSpeaking,
     chatPaused: ttsEngine.chatPaused,
     toggleChatPause: ttsEngine.toggleChatPause,
+    readAloudLook,
     downloadingMessageId,
     downloadMessageAudio: isLocalhost ? handleDownloadMessageAudio : null,
     showToast,
@@ -1292,6 +1304,7 @@ export default function App() {
     // The Speaking switch beside the microphone and in Talk sets it; All languages… opens Settings → Chat.
     setSpeechLanguage,
     onOpenSpeechSettings: () => openSettings('chat'),
+    thinking: { levels: thinkLevels, fallback: deploymentDefaults.think, choice: chatThink, onChange: setChatThink },
     openDocName: currentDocId ? pdfFileName : null,
     openDocVersion: currentDocId && versionOld ? versionOld.version : null,
     allowLibrary: canReader,
@@ -1345,6 +1358,12 @@ export default function App() {
         onCopySentence={() => showToast('Copied to clipboard', 2000)}
         onClose={() => setContextMenu(null)}
       />
+
+      {/* A reply keeps being read aloud with the chat off screen: its pause goes along, above Read Selection. */}
+      {speakingMessageId && !inChat && !showChatPanel && (
+        <ReadAloudBubble theme={theme} look={readAloudLook} paused={ttsEngine.chatPaused} onToggle={ttsEngine.toggleChatPause} onStop={stopSpeaking}
+          className="fixed bottom-48 md:bottom-24 right-4 md:right-6 z-[150]" />
+      )}
 
       <ReadSelectionButton
         hasDocument={hasDocument && !settingsOpen && (viewMode === "reader" || isReadingSelection)}
@@ -1422,7 +1441,7 @@ export default function App() {
         chatSettings={{ chatTtsMode, setChatTtsMode, chatAutoTts, setChatAutoTts, speechLanguage, setSpeechLanguage, googleVoice, setGoogleVoice, googleAccent, setGoogleAccent, playbackSpeed, apiHost, apiPort, canChat }}
         talkSettings={canTalk ? { defaults: speechStatus?.window ?? null, choices: talkChoices, setChoices: setTalkChoices } : null}
         connectionSettings={{ apiHost, setApiHost, apiPort, setApiPort, backendAvailable }}
-        appearanceSettings={{ look, setLook, showForest, setShowForest, darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
+        appearanceSettings={{ look, setLook, showForest, setShowForest, readAloudButton, setReadAloudButton, readAloudMovement, setReadAloudMovement, darkMode, setDarkMode, layoutMode, setLayoutMode, mobileBreakpoint, setMobileBreakpoint, showHeaderControlsOnMobile, setShowHeaderControlsOnMobile }}
         accountProps={{ apiHost, apiPort, user: auth.user }}
       />
 

@@ -36,6 +36,21 @@ describe('useDeploymentDefaults', () => {
 describe('applyEpochs (Apply to everyone)', () => {
     beforeEach(() => localStorage.clear());
 
+    it('gives the levels a person may pick, and reads again when asked', async () => {
+        apiFetch.mockResolvedValueOnce(ok({ values: BUILT_IN_DEFAULTS, epochs: {}, thinkOptions: ['off'] }))
+            .mockResolvedValueOnce(ok({ values: BUILT_IN_DEFAULTS, epochs: {}, thinkOptions: ['off', 'low'] }));
+        const { result, rerender } = renderHook((version) => useDeploymentDefaults({ active: true, apiHost: '', apiPort: '', version }), { initialProps: true });
+        await waitFor(() => expect(result.current.thinkOptions).toEqual(['off']));
+        rerender(false);
+        await waitFor(() => expect(result.current.thinkOptions).toEqual(['off', 'low']));
+    });
+
+    it('applying the thinking default drops a pick made in the message box', () => {
+        localStorage.setItem('neural-pdf-chatThink', '"high"');
+        applyEpochs({ think: 1 });
+        expect(localStorage.getItem('neural-pdf-chatThink')).toBeNull();
+    });
+
     it('drops the user\'s own choice once per new epoch', () => {
         const { result } = renderHook(() => usePersistedState('chatAutoTts', false));
         act(() => result.current[1](true));

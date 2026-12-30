@@ -1,8 +1,10 @@
+import { extensionDownloads } from './vite.extensions.js'
 import { pythonDefine } from './vite.python.js'
 import { defineConfig } from 'vitest/config';
 import { mermaidDefine } from './vite.mermaid.js';
 
 export default defineConfig({
+    plugins: [extensionDownloads()],
     define: { ...mermaidDefine, ...pythonDefine },
     test: {
         environment: 'jsdom',

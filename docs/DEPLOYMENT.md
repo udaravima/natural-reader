@@ -749,8 +749,15 @@ server ceiling permits it before switching clients. An existing administrator
 setting continues to work. Check available memory first. Larger windows
 reserve more memory, and changing a loaded size can cause a reload.
 
-**Admin → Defaults for users → Thinking** applies to typed chats. Talk requests
-thinking off. Chat leaves keep-alive and reply length to the provider.
+**Admin → Defaults for users → Thinking** is the level for typed chats when
+a person hasn't picked one. **Highest thinking level people can pick** sets how
+far they may go with the **Thinking** switch in the message box. It starts as
+*The default level*: people can pick less than the default, never more, so an
+upgrade can't raise anyone's use by itself. If the default is Off, there is nothing
+to pick, and the switch doesn't appear until you raise the highest level. The server applies the limit to every
+message. A pick above it runs at the highest allowed level. Higher levels use
+more tokens and take longer. Talk requests thinking off. Chat leaves keep-alive and
+reply length to the provider.
 Phone line keep-alive and internal task output limits remain separate.
 
 A model whose provider reports no context window (most OpenAI-compatible
@@ -2326,3 +2333,25 @@ Accepted file signatures include PNG, JPEG, WebP, WAV, MP3, Ogg, MP4 and WebM. P
 | Start returns 409 | Refresh the job. If the provider configuration changed, request a fresh proposal. |
 | Start returns 429 | Check the person's daily media allowance. Retrying consumes another request. |
 | Job remains queued | Check running jobs, worker logs and the concurrency setting. See [maintenance](MAINTENANCE.md#monitoring-media-jobs). |
+
+## Include extension downloads
+
+The frontend build packages Chrome directly from the runtime files listed
+in `vite.extensions.js`. Update the list when adding extension files.
+
+To include the optional VS Code extension, build the reviewed extension source
+with `npm ci`, `npm test` and `npm run package` in its own checkout. Copy the
+resulting VSIX into the Natural Reader checkout before building the frontend.
+
+```sh
+mkdir -p local-packages
+cp /path/to/natural-reader-vscode-0.1.0.vsix local-packages/reader.vsix
+npm run build
+```
+
+Only stage trusted packages. The build checks the extension identity and
+required files, then embeds versions and checksums. This does not verify a
+publisher signature. The staging folder is ignored by Git. Supply it on
+each clean build that should offer VS Code. Restart the dev server after
+replacing either extension. Serve the whole build including `dist/downloads/`.
+These static files are public and must contain no user settings or tokens.

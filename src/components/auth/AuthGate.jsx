@@ -1,4 +1,5 @@
 import SoundBook from '../SoundBook';
+import ForestStrip from '../ForestStrip';
 import { hasAccess } from '../../lib/access';
 import { DEFAULT_IDENTITY, footLine } from '../../lib/appIdentity';
 
@@ -71,10 +72,12 @@ function NoAccessScreen({ onLogout, onRetry }) {
   );
 }
 
-export function AuthGate({ darkMode, state, user, children, ...props }) {
+export function AuthGate({ darkMode, scene, state, user, children, ...props }) {
   if (state === 'active' && hasAccess(user)) return <>{children}</>;
   return (
-    <div className={darkMode ? 'reader-dark' : ''}>
+    <div className={`relative ${darkMode ? 'reader-dark' : ''}`}>
+      {/* Not while it is only finding out who is there: a signed-in person would see it flash by. */}
+      {state !== 'loading' && <ForestStrip scene={scene} className="forest-behind" />}
       <AccessState state={state} {...props} />
     </div>
   );

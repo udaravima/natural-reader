@@ -1,3 +1,4 @@
+import { extensionDownloads } from './vite.extensions.js'
 import { playgroundLicenses, pythonDefine } from './vite.python.js'
 import process from 'node:process'
 import { defineConfig } from 'vite'
@@ -53,6 +54,7 @@ function pythonFiles() {
 export default defineConfig({
   define: { ...mermaidDefine, ...pythonDefine },
   plugins: [
+    extensionDownloads(),
     react(),
     tailwindcss(),
     vadFiles(),

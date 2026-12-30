@@ -1,7 +1,7 @@
 {
   "name": "natural-reader",
   "private": true,
-  "version": "2.29.1",
+  "version": "2.30.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -58,6 +58,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "fake-indexeddb": "^6.2.9",
+    "fflate": "^0.8.4",
     "globals": "^17.15.0",
     "jsdom": "^30.1.3",
     "postcss": "^8.5.34",

@@ -1,6 +1,8 @@
 # Natural Reader documentation
 
-**Published version** [v2.29.1](https://github.com/udaravima/natural-reader/releases/tag/v2.29.1) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.29.1/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.30.0](https://github.com/udaravima/natural-reader/releases/tag/v2.30.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.30.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+
+[v2.30.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.30.0.md) covers the Keycloak site check, the thinking limit and extension downloads.
 
 [v2.29.1 upgrade guide](Release_notes/RELEASE_NOTES_v2.29.1.md) covers figures by name and speech without citations.
 
