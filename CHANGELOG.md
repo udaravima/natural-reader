@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Choose projects for a chat in a window with a search box, your groups, one row per project and a **Use** button that is always in view. Before, that button sat at the bottom of a long menu, and a press outside dropped every tick.
+- A chat keeps its choice of several projects, or some of a project's files, when you open another chat or reload the page. Before, it went back to **No document**. The choice stays in this browser.
+- When you no longer have access to one of the projects chosen for a chat, the message says so and asks you to choose again. Before, it said the chat didn't exist.
+- Pick how much the model thinks in the message box. Admins set the starting level and the highest one people can pick under **Admin → Defaults for users**. After an upgrade, people can go lower than the default but not higher until an admin raises the limit. If the default is **Off**, the switch doesn't appear until then. Talk and phone calls keep thinking off.
+- A floating button pauses, resumes and stops a reply being read aloud, wherever you have scrolled. It stays when you open the Reader or the Library.
+
 ## [2.29.1] — 2026-12-28
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.29.1.md)

@@ -749,8 +749,15 @@ server ceiling permits it before switching clients. An existing administrator
 setting continues to work. Check available memory first. Larger windows
 reserve more memory, and changing a loaded size can cause a reload.
 
-**Admin → Defaults for users → Thinking** applies to typed chats. Talk requests
-thinking off. Chat leaves keep-alive and reply length to the provider.
+**Admin → Defaults for users → Thinking** is the level for typed chats when
+a person hasn't picked one. **Highest thinking level people can pick** sets how
+far they may go with the **Thinking** switch in the message box. It starts as
+*The default level*: people can pick less than the default, never more, so an
+upgrade can't raise anyone's use by itself. If the default is Off, there is nothing
+to pick, and the switch doesn't appear until you raise the highest level. The server applies the limit to every
+message. A pick above it runs at the highest allowed level. Higher levels use
+more tokens and take longer. Talk requests thinking off. Chat leaves keep-alive and
+reply length to the provider.
 Phone line keep-alive and internal task output limits remain separate.
 
 A model whose provider reports no context window (most OpenAI-compatible

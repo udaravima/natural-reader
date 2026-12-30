@@ -42,7 +42,7 @@ async def recent(conn, *, subject=None, before=None, limit=50):
 def _setting_value(name, value):
     # Never persist free text, model names, voices, or cloud identifiers.
     if value is None or isinstance(value, (int, bool, float)) or name in {
-        "timezone", "web_search", "speech_engine", "think", "chatTtsMode"
+        "timezone", "web_search", "speech_engine", "think", "thinkMax", "chatTtsMode"
     }:
         return value
     return "configured"

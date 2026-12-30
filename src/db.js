@@ -51,6 +51,8 @@ const LEGACY_DRAFT_KEY = 'neural-pdf-chatDraft';
 export const chatDraftKey = (ownerId) => `neural-pdf-chatDraft@${ownerId}`;
 // v2.4: which chats a user switched "Use this document" off in: { [sessionId]: false }.
 export const docUseKey = (ownerId) => `neural-pdf-docUse@${ownerId}`;
+// The several projects a user picked for a chat: { [sessionId]: { projectIds, projectNames, projectFiles? } }.
+export const chatProjectsKey = (ownerId) => `neural-pdf-chatProjects@${ownerId}`;
 
 /** The signed-in user the per-browser stores are scoped to, or null. */
 export const getLibraryOwner = () => currentOwnerId;

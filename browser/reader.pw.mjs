@@ -515,10 +515,12 @@ test('project briefing keeps group scope, pauses, resumes and opens its evidence
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
     await page.getByRole('button', { name: 'No document' }).click();
-    await page.getByText('Select projects or groups…').click();
-    await page.getByRole('menuitemcheckbox', { name: /Group: Hill collection/ }).click();
-    await page.getByRole('menuitemcheckbox', { name: 'Harbor', exact: true }).click();
-    await page.getByText('Use selected projects (2)').click();
+    await page.getByText('Choose projects or groups…').click();
+    await page.getByRole('button', { name: 'Hill collection (1)' }).click();
+    await page.getByRole('checkbox', { name: 'Harbor', exact: true }).check();
+    await audit(page);
+    await page.getByRole('button', { name: 'Use 2 projects' }).click();
+    await expect(page.getByRole('button', { name: 'Projects: Hill, Harbor' })).toBeFocused();
     const draft = page.getByRole('button', { name: 'Draft a project briefing' });
     const editor = page.getByRole('textbox', { name: 'Message' });
     await editor.fill('Existing question');
@@ -607,6 +609,72 @@ test('admin reviews access, cancels promotion and checks activity on mobile', as
     await expect(page.getByText('status · pending → active')).toBeVisible();
 });
 
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+    test(`a long reply is paused from where it is being read, and in the Library, at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await trackPlayback(page);
+        await start(page);
+        await page.route('**/turns', route => {
+            const events = loadFixture('context');
+            events.find(e => e.type === 'text-delta').delta = 'The keeper checks the weather every hour.\n\n'.repeat(60);
+            return route.fulfill({ contentType: 'text/event-stream', body: sseText(events) });
+        });
+        const go = async name => {
+            if (width > 600) return page.getByRole('button', { name, exact: true }).click();
+            await page.getByRole('button', { name: /^View:/ }).click();
+            await page.getByRole('menu').getByText(name, { exact: true }).click();
+        };
+        await page.evaluate(() => localStorage.setItem('neural-pdf-selectedModel', '"ollama:test"'));
+        await page.reload();
+        await go('Chat');
+        await page.getByRole('textbox', { name: 'Message' }).fill('What does the keeper do?');
+        await page.getByTitle('Send (Enter)').click();
+        await page.getByTitle('Read aloud', { exact: true }).click();
+        await page.waitForFunction(() => window.clip?.currentTime > 0.1);
+
+        const list = page.getByRole('region', { name: 'Conversation' });
+        await list.evaluate(el => { el.scrollTop = 200; });
+        await expect(page.getByTitle('Pause reading')).not.toBeInViewport();      // the reply's own button is far below
+        const pause = page.getByRole('button', { name: 'Pause the read-aloud' });
+        await expect(pause).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole('button', { name: 'Latest message ↓' })).toBeVisible();
+        await audit(page);
+        await pause.click();                                                       // Latest message doesn't cover it
+        await page.waitForFunction(() => window.clip.paused);
+        expect(await list.evaluate(el => el.scrollTop)).toBe(200);
+
+        await go('Library');
+        await page.getByRole('button', { name: 'Resume the read-aloud' }).click();
+        await page.waitForFunction(() => !window.clip.paused);
+        await page.getByRole('button', { name: 'Stop the read-aloud' }).click();
+        await page.waitForFunction(() => window.clip.paused);
+        await expect(page.getByRole('group', { name: 'Reply being read aloud' })).toHaveCount(0);
+    });
+}
+
+test('the thinking level is picked in the message box and sent with the turn', async ({ page }) => {
+    await start(page);
+    await page.route('**/v1/settings/defaults', route => route.fulfill({ json: {
+        values: { think: 'low', thinkMax: 'medium' }, epochs: {}, thinkOptions: ['off', 'low', 'medium'],
+    } }));
+    await page.evaluate(() => localStorage.setItem('neural-pdf-selectedModel', '"ollama:test"'));
+    await page.reload();
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    const ask = async text => {
+        await page.getByRole('textbox', { name: 'Message' }).fill(text);
+        const sent = page.waitForRequest(request => request.url().endsWith('/turns'));
+        await page.getByTitle('Send (Enter)').click();
+        return (await sent).postDataJSON();
+    };
+    expect(await ask('First')).not.toHaveProperty('think');                        // nobody chose: the admin's default
+    await page.getByRole('button', { name: 'Thinking: Low' }).click();
+    await expect(page.getByRole('menuitemradio')).toHaveText([/^Off/, /^Low \(default\)/, /^Medium/]);
+    await page.getByRole('menuitemradio', { name: /^Medium/ }).click();
+    expect((await ask('Second')).think).toBe('medium');
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Thinking: Medium' })).toBeVisible();
+});
+
 test('chat limits a course to a folder and leaves solutions out', async ({ page }) => {
     await start(page);
     await page.route('**/v1/projects/hill/documents', route => route.fulfill({ json: [
@@ -616,10 +684,10 @@ test('chat limits a course to a folder and leaves solutions out', async ({ page 
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
     await page.getByRole('button', { name: 'No document' }).click();
-    await page.getByText('Select projects or groups…').click();
-    await page.getByText('Choose folders or files in Hill').click();
-    await page.getByRole('menuitemcheckbox', { name: 'course/starter/', exact: true }).click();
-    await page.getByText('Use selected projects (1)').click();
+    await page.getByText('Choose projects or groups…').click();
+    await page.getByRole('button', { name: 'Files in Hill' }).click();
+    await page.getByRole('checkbox', { name: 'course/starter/', exact: true }).check();
+    await page.getByRole('button', { name: 'Use 1 project' }).click();
     await page.locator('textarea:visible').fill('Explain the starter');
     const sent = page.waitForRequest(request => request.url().endsWith('/turns'));
     await page.getByTitle('Send (Enter)').click();

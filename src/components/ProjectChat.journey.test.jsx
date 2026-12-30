@@ -121,7 +121,7 @@ describe('project chat, start to finish (C2.1 Task 17)', () => {
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'No document' }));
         fireEvent.click(screen.getByRole('button', { name: 'No document' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a project…' }));
-        fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Q3 Audit' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Q3 Audit' }));
         await user.type(screen.getByRole('textbox'), 'Hello{Enter}');
         await waitFor(() => expect(postTurn).toHaveBeenCalledTimes(1));
         expect(postTurn.mock.calls[0][0].body.context).toMatchObject({ project_id: 'p1', doc_id: null });

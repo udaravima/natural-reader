@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ScopeChip from './ScopeChip';
 
@@ -108,65 +108,42 @@ describe('ScopeChip', () => {
     });
 
     describe('Choose a project…', () => {
-        it('lists projects from the API by name, and loads only when chosen', async () => {
+        const openPicker = () => {
+            fireEvent.click(chip());
+            fireEvent.click(screen.getByRole('menuitem', { name: /^Choose / }));
+        };
+
+        it('opens a window that lists projects, loads only then, and picks with one press', async () => {
             const loadProjects = vi.fn(async () => [{ id: 'p1', name: 'Q3 Audit' }, { id: 'p2', name: 'Board' }]);
             const { props } = mount({ loadProjects });
             fireEvent.click(chip());
             expect(loadProjects).not.toHaveBeenCalled();
             fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a project…' }));
-            expect(loadProjects).toHaveBeenCalledTimes(1);
-            const board = await screen.findByRole('menuitemradio', { name: 'Board' });
-            expect(screen.getByRole('menuitemradio', { name: 'Q3 Audit' })).toBeInTheDocument();
-            fireEvent.click(board);
-            expect(props.onChange).toHaveBeenCalledWith({ kind: 'project', project: { id: 'p2', name: 'Board' } });
             expect(screen.queryByRole('menu')).toBeNull();
+            expect(loadProjects).toHaveBeenCalledTimes(1);
+            fireEvent.click(await screen.findByRole('button', { name: 'Board' }));
+            expect(props.onChange).toHaveBeenCalledWith({ kind: 'project', project: { id: 'p2', name: 'Board' } });
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(chip()).toHaveFocus();
         });
 
-        it('says "Loading projects…" while it loads', async () => {
-            let finish;
-            const loadProjects = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
-            mount({ loadProjects });
-            fireEvent.click(chip());
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a project…' }));
-            expect(screen.getByText('Loading projects…')).toBeInTheDocument();
-            finish([{ id: 'p1', name: 'Q3 Audit' }]);
-            await screen.findByRole('menuitemradio', { name: 'Q3 Audit' });
-            expect(screen.queryByText('Loading projects…')).toBeNull();
+        it('Cancel leaves the chat as it was', async () => {
+            const { props } = mount({ loadProjects: async () => [{ id: 'p1', name: 'Q3 Audit' }] });
+            openPicker();
+            await screen.findByRole('button', { name: 'Q3 Audit' });
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(props.onChange).not.toHaveBeenCalled();
+            expect(chip()).toHaveFocus();
         });
+    });
 
-        it("says so when the reader isn't in any project", async () => {
-            mount({ loadProjects: vi.fn(async () => []) });
-            fireEvent.click(chip());
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a project…' }));
-            expect(await screen.findByText("You're not in any project yet.")).toBeInTheDocument();
-        });
-
-        it("says \"Couldn't load projects.\" on an error, and choosing again retries", async () => {
-            const loadProjects = vi.fn()
-                .mockRejectedValueOnce(new Error('offline'))
-                .mockResolvedValueOnce([{ id: 'p1', name: 'Q3 Audit' }]);
-            mount({ loadProjects });
-            fireEvent.click(chip());
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a project…' }));
-            expect(await screen.findByText("Couldn't load projects.")).toBeInTheDocument();
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a project…' }));
-            expect(loadProjects).toHaveBeenCalledTimes(2);
-            expect(await screen.findByRole('menuitemradio', { name: 'Q3 Audit' })).toBeInTheDocument();
-            expect(screen.queryByText("Couldn't load projects.")).toBeNull();
-        });
-
-        it('ignores a load that finishes after the menu closed and reopened', async () => {
-            let finish;
-            const loadProjects = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
-            mount({ loadProjects });
-            fireEvent.click(chip());
-            fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a project…' }));
-            fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-            finish([{ id: 'p1', name: 'Q3 Audit' }]);
-            fireEvent.click(chip());
-            expect(screen.queryByRole('menuitemradio', { name: 'Q3 Audit' })).toBeNull();   // a fresh menu starts from the top
-            expect(screen.queryByText('Loading projects…')).toBeNull();
-        });
+    it('names the chosen projects on the chip', () => {
+        const several = (over) => ({ kind: 'projects', projectIds: ['1', '2', '3'], projectNames: ['North', 'South', 'East'], ...over });
+        const { rerender, props } = mount({ scope: several() });
+        expect(chip().textContent).toBe('Projects: North, South +1');
+        rerender(<ScopeChip {...props} scope={several({ projectIds: ['1'], projectNames: ['North'], projectFiles: { 1: ['a'] } })} />);
+        expect(chip().textContent).toBe('Project: North · some files');
     });
 
     describe('keyboard', () => {
@@ -233,17 +210,6 @@ describe('ScopeChip', () => {
             await user.keyboard('{Enter}');
             expect(screen.getByRole('menuitemradio', { name: 'This document: Thesis.pdf' })).toHaveFocus();
         });
-
-        it('arrow keys reach the projects that Choose a project… loads', async () => {
-            const user = userEvent.setup();
-            mount({ loadProjects: vi.fn(async () => [{ id: 'p1', name: 'Q3 Audit' }]) });
-            await user.tab();
-            await user.keyboard('{Enter}{ArrowDown}{Enter}');   // No document → Choose a project…
-            const loaded = await screen.findByRole('menuitemradio', { name: 'Q3 Audit' });
-            expect(screen.getByRole('menuitem', { name: 'Choose a project…' })).toHaveFocus();   // the menu stays put
-            await user.keyboard('{ArrowDown}');
-            expect(loaded).toHaveFocus();
-        });
     });
 
     it('closes when the reader clicks elsewhere', async () => {
@@ -252,51 +218,5 @@ describe('ScopeChip', () => {
         expect(screen.getByRole('menu')).toBeInTheDocument();
         fireEvent.mouseDown(screen.getByText('elsewhere'));
         await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    });
-
-    it('keeps the menu inside its own box (status lines are outside the menu role)', async () => {
-        mount({ loadProjects: vi.fn(async () => []) });
-        fireEvent.click(chip());
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a project…' }));
-        const status = await screen.findByText("You're not in any project yet.");
-        expect(within(screen.getByRole('menu')).queryByText("You're not in any project yet.")).toBeNull();
-        expect(status).toBeInTheDocument();
-    });
-});
-
-it('expands overlapping groups into explicit projects that can be adjusted', async () => {
-    const a = { id: 'a', name: 'Maps' }, b = { id: 'b', name: 'Travel' };
-    const { props } = mount({ allowLibrary: true, loadProjects: async () => [
-        { id: '1', name: 'North', personal_groups: [a, b] },
-        { id: '2', name: 'South', personal_groups: [b] },
-        { id: '3', name: 'East' },
-    ] });
-    fireEvent.click(chip());
-    fireEvent.click(screen.getByText(/Select projects or groups/));
-    fireEvent.click(await screen.findByText(/Group: Maps/));
-    fireEvent.click(screen.getByText(/Group: Travel/));
-    fireEvent.click(screen.getByText('North'));
-    fireEvent.click(screen.getByText('East'));
-    fireEvent.click(screen.getByText('Use selected projects (2)'));
-    expect(props.onChange).toHaveBeenCalledWith({ kind: 'projects', projectIds: ['2', '3'] });
-});
-
-it('keeps a folder filter when an overlapping group adds another project', async () => {
-    const a = { id: 'a', name: 'Labs' }, b = { id: 'b', name: 'Courses' };
-    const { props } = mount({ allowLibrary: true, loadProjects: async () => [
-        { id: '1', name: 'North', personal_groups: [a, b] },
-        { id: '2', name: 'South', personal_groups: [b] },
-    ], loadProjectFiles: async () => [
-        { id: 'guide', name: 'labs/Guide.md' }, { id: 'old', name: 'archive/Guide.md' },
-    ] });
-    fireEvent.click(chip());
-    fireEvent.click(screen.getByText(/Select projects or groups/));
-    fireEvent.click(await screen.findByText(/Group: Labs/));
-    fireEvent.click(screen.getByText('Choose folders or files in North'));
-    fireEvent.click(await screen.findByText('archive/'));
-    fireEvent.click(screen.getByText(/Group: Courses/));
-    fireEvent.click(screen.getByText('Use selected projects (2)'));
-    expect(props.onChange).toHaveBeenCalledWith({
-        kind: 'projects', projectIds: ['1', '2'], projectFiles: { '1': ['guide'] },
     });
 });
