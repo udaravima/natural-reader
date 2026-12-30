@@ -77,6 +77,25 @@ async def test_legacy_turn_settings_cannot_override_server_policy(db_conn, app, 
     assert fake.calls[0]["settings"] == CallSettings(think=expected, num_ctx=8192)
 
 
+@pytest.mark.parametrize("asked,context,expected", [
+    (None, {}, "off"), ("low", {}, "low"), ("medium", {}, "medium"), ("high", {}, "medium"),
+    ("medium", {"spoken": True}, "off"),
+])
+async def test_a_turn_thinks_as_picked_up_to_the_admins_highest_level(db_conn, app, asked, context, expected):
+    from server.services import user_defaults
+
+    _, fake, _ = app
+    alice = await member(db_conn, "alice", caps=("chat", "talk"))
+    await user_defaults.save(db_conn, {"thinkMax": "medium"}, updated_by=None)
+    body = {**BODY, "context": {"timezone": "UTC", **context}, **({"think": asked} if asked else {})}
+    assert (await _post(app, alice, body=body)).status_code == 200
+    assert fake.calls[0]["settings"].think == expected
+
+
+async def test_an_unknown_thinking_level_is_refused(db_conn, app):
+    assert (await _post(app, await member(db_conn, "alice"), body={**BODY, "think": "max"})).status_code == 422
+
+
 async def test_a_spoken_turn_asks_for_a_short_plain_reply(db_conn, app):
     _, fake, _ = app
     alice = await member(db_conn, "alice", caps=("chat", "talk"))

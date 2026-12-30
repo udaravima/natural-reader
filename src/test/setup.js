@@ -6,3 +6,9 @@ import { configure } from '@testing-library/react';
 // busy or small machine (CI's runner has 4 cores) while the code is fine. A wait still ends the moment its
 // condition holds, so a passing run is no slower; only a real failure takes the full 5 s to report.
 configure({ asyncUtilTimeout: 5000 });
+
+// jsdom has <dialog> but not its methods. (Some test files run without jsdom.)
+if (typeof HTMLDialogElement !== 'undefined') {
+    HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+}

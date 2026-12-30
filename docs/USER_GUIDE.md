@@ -345,7 +345,7 @@ jump to the first and last.
 | **Models** | The reader, context sizes, windows, which providers are local, which chat models are offered, the helper model, and the embedding model ([below](#models-the-reader-context-sizes-and-which-models-people-get)) |
 | **Documents** | Limits on Docling conversion ([below](#documents-what-a-conversion-may-use)) |
 | **Chat** | The assistant's profile, the web search mode and whether the microphone is on ([below](#speaking-a-message)) |
-| **Defaults for users** | Defaults for speech and reading preferences, plus the shared thinking setting for typed chats. **Apply to everyone** beside a default replaces the choice each person made for themselves; it asks first |
+| **Defaults for users** | Defaults for speech and reading preferences, plus thinking for typed chats: the level people start with and the highest one they can pick. **Apply to everyone** beside a default replaces the choice each person made for themselves; it asks first |
 | **Phone lines** | Numbers people can ring to talk to an assistant that knows one project: the line's extension, model and managers ([below](#phone-lines-calls-answered-from-a-project)) |
 | **Usage** | Token use by model, by person and by day ([below](#usage-who-spent-tokens-on-which-model)) |
 | **Activity log** | Recent account, project access and settings changes |
@@ -1079,12 +1079,12 @@ own arrangement. Losing membership removes that filing.
 In Reader, **From Library** shows groups once you file a project. Select a
 group, a project and then a document. Personal uploads stay available at
 the top level. In chat, open the document menu and choose
-**Select projects or groups…**. A group checks its current projects. Adjust
-the individual choices and select **Use selected projects**. Overlapping
+**Choose projects or groups…**. A group ticks its current projects. Adjust
+the individual choices and press **Use 3 projects** (it counts them). Overlapping
 groups include each project once. Only current files in those projects are
 searched. Earlier chat messages remain in context. Start a new chat for
-a separate discussion. Reapply the selection after reopening a chat or to
-include later additions to a group.
+a separate discussion. Choose the group again to include projects added to it
+later.
 
 ### Drafting descriptions
 
@@ -1152,10 +1152,10 @@ contents match. Paths are case-sensitive.
   and owners can choose **Move existing document and history**. This also
   works for earlier flat uploads. The default is **Keep both paths**.
   If the file changed as well as moving, use **Rename** before re-importing.
-- In Chat, open **Select projects or groups** and **Choose folders or files**
-  for a course. Select just the starter files for hints. Folder selections
-  capture the current file list. Reselect after adding files or reopening
-  a chat. Start a fresh chat if earlier messages already contain solutions.
+- In Chat, open **Choose projects or groups…** and press **Files** beside
+  a course. Select just the starter files for hints. Folder selections
+  capture the current file list. Reselect after adding files.
+  Start a fresh chat if earlier messages already contain solutions.
 
 **Uploading many files.** Contributors and above can use **Upload files**,
 **Upload folder**, or drop files or folders on **Documents**.
@@ -1597,16 +1597,20 @@ may look at. Click it for the menu:
 - One entry per project that holds the open document, shown as the project's name. Picking it makes the chip read **Project: *name***.
 - **All library documents**: the assistant can search every document you can
   open, whatever project it is in.
-- **Choose a project…**, which lists the projects you belong to (or says
-  *You're not in any project yet.*).
-- **Select projects or groups…**: tick several projects, or a whole group.
-  **Choose folders or files in** a project narrows it to part of that project.
-  **Use selected projects** applies the choice.
+- **Choose projects or groups…** opens a window with the projects you belong to
+  (or says *You're not in any project yet.*). Type to find one by its name or
+  its group, and tick one, several or a whole group. **Files** beside a project
+  narrows it to some of its folders or files. **Use 3 projects** at the bottom
+  applies the choice. **Cancel** and Escape leave the chat as it was, and
+  a press outside the window does nothing. Without permission to search
+  documents the entry is **Choose a project…**, and pressing a project picks it.
 
-**All library documents** and a choice of several projects aren't saved with
-the chat: they last while you stay in that chat, and a page reload clears them.
+**All library documents** isn't saved with the chat: it lasts while you stay in
+that chat, and a page reload clears it. Several projects, or some of a project's
+files, are remembered for that chat in this browser. On another device, choose
+them again.
 
-The single project you pick is saved with the chat, so it is the same on every device
+A single whole project you pick is saved with the chat, so it is the same on every device
 and the chat list shows its name under the chat. Choosing **No document** or
 **This document** takes the chat out of the project. Whether the open document
 is used is remembered per chat, in this browser. Pins you added still go with
@@ -1661,9 +1665,22 @@ by itself.
 configured it (for example `ollama` or `local`, plus any other server your
 deployment has) and shows what each model can do — whether it supports thinking,
 tools, images, and so on. You can choose among the models your admin offers.
-The server sets the context size. **Admin → Defaults → Thinking** applies
-to typed chats, while Talk requests thinking off. The provider controls
+The server sets the context size. The provider controls
 reply length and how long the model stays loaded.
+
+**How much the model thinks:** press **Thinking** in the message box, beside the
+paperclip, and pick a level (on a phone it shows a brain and the level). More
+thinking can help with hard questions and makes you wait longer. Your pick
+applies to all your chats in this browser, from the next message on. The level
+marked *(default)* follows whatever your admin sets. The list stops at the
+highest level your admin allows. The switch is hidden when only one level is
+allowed, or when the model you picked can't think. Some models only turn
+thinking on or off: they treat every level as on. Talk always keeps thinking off.
+
+**Pausing a reply that is being read aloud:** a floating button stays above the
+message box while a reply is read, wherever you have scrolled. It pauses,
+resumes from the same place, and stops. If you go to the Reader or the Library
+while the reply plays, the button goes with you.
 
 **When a reply fails at the provider:** the message says why. "This model is
 busy or rate-limited" (common with free models) means try again shortly or
@@ -2103,7 +2120,7 @@ this, step by step?", "Which document says what the default is?". The assistant
 searches the indexed current versions in that project. To ask about a
 previous version, open it from history and choose **This document** in Chat.
 To ask across every document you can open, choose **All library documents**. To
-ask a few projects at once, choose **Select projects or groups…**.
+ask a few projects at once, choose **Choose projects or groups…**.
 
 **Listen to a project briefing**
 
@@ -2112,8 +2129,8 @@ ask a few projects at once, choose **Select projects or groups…**.
 2. Select **Draft a project briefing**. This fills the message box with an
    editable request for a short summary with file and page citations.
    Add a topic if you want to narrow the briefing, then press **Send**.
-3. Choose **Read aloud** on the answer. Use **Pause**, **Resume** or
-   **Stop** to control playback. Open a cited page to check a finding.
+3. Choose **Read aloud** on the answer. The floating button pauses, resumes
+   and stops it. Open a cited page to check a finding.
 
 The request asks for up to 120 words and for gaps or disagreements to be
 mentioned. The model may miss details. Check the linked evidence before
@@ -2127,7 +2144,7 @@ using the summary.
    Type your question.
 
 You can also change an existing chat: click the chip, then the project (listed
-when the document you have open is in it) or **Choose a project…**.
+when the document you have open is in it) or **Choose projects or groups…**.
 
 You need the chat permission and to be a member of the project. The button
 shows only for members who have the chat permission. A site admin who is not a

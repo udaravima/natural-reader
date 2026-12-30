@@ -144,6 +144,9 @@ class TurnIn(BaseModel):
     retry_of: str | None = Field(default=None, min_length=1, max_length=100)
     model: str = Field(min_length=1, max_length=300)
     settings: SettingsIn = Field(default_factory=SettingsIn)
+    # The thinking level the person picked; left out, the admin's default. Never above what the admin allows
+    # (user_defaults.allowed_think). Not `settings.think`: older browsers send "off" there without anyone choosing it.
+    think: Literal["off", "on", "low", "medium", "high"] | None = None
     context: ContextIn = Field(default_factory=ContextIn)
     session: NewSessionIn | None = None
     heard: HeardIn | None = None
@@ -198,9 +201,10 @@ async def _budget_state_if_over(user_id: str, budget: int | None) -> dict | None
     return None
 
 
-async def _turn_settings(spoken: bool) -> tuple[model_settings.ModelsSettings, CallSettings]:
-    """The admin's model settings, read once per turn on a short connection of its own (this route streams, so it
-    holds none). Fail-open: if the row can't be read, the environment's values apply."""
+async def _turn_settings(spoken: bool, think: str | None) -> tuple[model_settings.ModelsSettings, CallSettings]:
+    """The admin's model settings and the turn's thinking level (`think`: the person's pick), read once per turn on a
+    short connection of its own (this route streams, so it holds none). Fail-open: if the row can't be read, the
+    environment's values apply, with thinking off."""
     try:
         async with get_pool().connection() as conn:
             models = await model_settings.load_models_settings(conn, os.environ)
@@ -208,7 +212,7 @@ async def _turn_settings(spoken: bool) -> tuple[model_settings.ModelsSettings, C
                 return models, CallSettings(think="off")
             try:
                 defaults = await user_defaults.effective(conn)
-                return models, CallSettings(think=defaults["values"]["think"])
+                return models, CallSettings(think=user_defaults.allowed_think(defaults["values"], think))
             except Exception:
                 logger.warning("Unable to read thinking policy, using off", exc_info=True)
                 return models, CallSettings()
@@ -485,7 +489,7 @@ async def post_turn(session_id: SessionId, request: Request,
         raise refusal(422, "empty_message", "Type a message or attach something first.")
     # The environment's list, the console's narrowing of it, then the provider's own list: the checks a phone call
     # and a line's save make too (model_settings.model_refusal, R10.10).
-    models, settings = await _turn_settings(body.context.spoken)
+    models, settings = await _turn_settings(body.context.spoken, body.think)
     why = await model_settings.model_refusal(models, body.model, llm)
     if why == "not_listed":
         raise refusal(422, "model_not_allowed", "This model isn't available.")

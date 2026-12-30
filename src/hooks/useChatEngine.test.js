@@ -465,6 +465,69 @@ describe('useChatEngine — chat scope (C2.1 Task 17)', () => {
         expect(lastContext()).not.toHaveProperty('project_files');
     });
 
+    it('keeps each chat\'s selected projects through other chats and a reload', async () => {
+        const several = { kind: 'projects', projectIds: ['a', 'b'], projectNames: ['North', 'South'], projectFiles: { a: ['guide'] } };
+        store.getSession.mockImplementation(async (id) => record(id, { scopeProject: null }));
+        const { result, unmount } = renderHook(() => useChatEngine(baseProps({ userId: 'u1' })));
+        await act(async () => { await result.current.switchToSession('s1'); });
+        act(() => result.current.setScope(several));
+        await act(async () => { await result.current.switchToSession('s2'); });
+        expect(result.current.scope).toEqual({ kind: 'document' });   // the other chat doesn't inherit it
+        await act(async () => { await result.current.switchToSession('s1'); });
+        expect(result.current.scope).toEqual(several);
+        await sendOk(result);
+        expect(lastContext()).toMatchObject({ project_ids: ['a', 'b'], project_files: { a: ['guide'] } });
+
+        unmount();
+        const again = renderHook(() => useChatEngine(baseProps({ userId: 'u1' }))).result;
+        await act(async () => { await again.current.switchToSession('s1'); });
+        expect(again.current.scope).toEqual(several);
+        const other = renderHook(() => useChatEngine(baseProps({ userId: 'u2' }))).result;
+        await act(async () => { await other.current.switchToSession('s1'); });
+        expect(other.current.scope).toEqual({ kind: 'document' });    // nor does the next person on this browser
+
+        act(() => again.current.setScope({ kind: 'none' }));
+        await act(async () => { await again.current.switchToSession('s2'); });
+        await act(async () => { await again.current.switchToSession('s1'); });
+        expect(again.current.scope).toEqual({ kind: 'none' });
+    });
+
+    it('a new chat keeps its selected projects once it is saved', async () => {
+        store.getSession.mockImplementation(async (id) => record(id, { scopeProject: null }));
+        const { result } = renderHook(() => useChatEngine(baseProps({ userId: 'u1' })));
+        act(() => result.current.setScope({ kind: 'projects', projectIds: ['a', 'b'] }));
+        await sendOk(result);
+        const id = result.current.activeSessionId;
+        act(() => result.current.newSession());
+        expect(result.current.scope).toEqual({ kind: 'document' });
+        await act(async () => { await result.current.switchToSession(id); });
+        expect(result.current.scope).toEqual({ kind: 'projects', projectIds: ['a', 'b'] });
+    });
+
+    it('deleting a chat forgets the projects saved for it, and only those', async () => {
+        store.getSession.mockImplementation(async (id) => record(id, { scopeProject: null }));
+        const { result } = renderHook(() => useChatEngine(baseProps({ userId: 'u1' })));
+        for (const id of ['s1', 's2']) {
+            await act(async () => { await result.current.switchToSession(id); });
+            act(() => result.current.setScope({ kind: 'projects', projectIds: ['a', id], projectNames: ['North', id] }));
+        }
+        store.deleteSession.mockResolvedValueOnce(false);   // refused: the chat is still there, and so is its choice
+        await act(async () => { await result.current.deleteSession('s1'); });
+        expect(Object.keys(JSON.parse(localStorage.getItem('neural-pdf-chatProjects@u1')))).toEqual(['s1', 's2']);
+        await act(async () => { await result.current.deleteSession('s1'); });
+        expect(Object.keys(JSON.parse(localStorage.getItem('neural-pdf-chatProjects@u1')))).toEqual(['s2']);
+    });
+
+    it('a project the server has for the chat wins over a selection saved here', async () => {
+        store.getSession.mockImplementation(async (id) => record(id, { scopeProject: null }));
+        const { result } = renderHook(() => useChatEngine(baseProps({ userId: 'u1' })));
+        await act(async () => { await result.current.switchToSession('s1'); });
+        act(() => result.current.setScope({ kind: 'projects', projectIds: ['a', 'b'] }));
+        store.getSession.mockImplementation(async (id) => record(id, { scopeProject: Q3 }));   // chosen on another device
+        await act(async () => { await result.current.switchToSession('s1'); });
+        expect(result.current.scope).toEqual({ kind: 'project', project: Q3 });
+    });
+
     it('requires an explicit library choice and clears it when leaving that scope', async () => {
         const { result } = renderHook(() => useChatEngine(baseProps({ userId: 'u1' })));
         act(() => result.current.setScope({ kind: 'library' }));
@@ -549,6 +612,33 @@ describe('useChatEngine — chat scope (C2.1 Task 17)', () => {
         expect(props.showToast).toHaveBeenCalledWith("This chat doesn't exist or you don't have access.", 5000);
         expect(props.showToast).not.toHaveBeenCalledWith("This project doesn't exist or you don't have access.", 5000);
         expect(result.current.scope).toEqual({ kind: 'project', project: Q3 });   // the pending project is kept
+    });
+
+    it('a refused first message keeps the selected projects for the new chat, and stores nothing for a chat that never was', async () => {
+        postTurn.mockResolvedValue(refusal(422, { error: 'model_not_allowed', message: "This model isn't available." }));
+        const { result } = renderHook(() => useChatEngine(baseProps({ userId: 'u1' })));
+        const several = { kind: 'projects', projectIds: ['a', 'b'], projectNames: ['North', 'South'] };
+        act(() => result.current.setScope(several));
+        await act(async () => { await result.current.sendMessage('Hi'); });
+        expect(result.current.activeSessionId).toBeNull();
+        expect(result.current.scope).toEqual(several);
+        expect(JSON.parse(localStorage.getItem('neural-pdf-chatProjects@u1') || '{}')).toEqual({});
+    });
+
+    it('a 404 for one of several projects gives the message back and keeps the choice, to be adjusted in the picker', async () => {
+        const message = 'A selected project is unavailable. Choose projects again.';
+        postTurn.mockResolvedValue(refusal(404, { error: 'not_found', message }));
+        store.getSession.mockImplementation(async (id) => record(id, { scopeProject: null }));
+        const showToast = vi.fn();
+        const { result } = renderHook(() => useChatEngine(baseProps({ userId: 'u1', showToast })));
+        await act(async () => { await result.current.switchToSession('s1'); });
+        const several = { kind: 'projects', projectIds: ['a', 'b'], projectNames: ['North', 'South'] };
+        act(() => result.current.setScope(several));
+        let sent;
+        await act(async () => { sent = await result.current.sendMessage('Hi'); });
+        expect(sent).toMatchObject({ sent: false });
+        expect(showToast).toHaveBeenCalledWith(expect.stringContaining(message), expect.anything());
+        expect(result.current.scope).toEqual(several);
     });
 
     it('a 404 with no readable body is not taken for a missing project', async () => {

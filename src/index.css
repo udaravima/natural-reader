@@ -286,6 +286,20 @@ button:enabled { cursor: pointer; }
   }
 }
 
+/* The floating pause button of a reply being read aloud (ReadAloudBubble.jsx). */
+.read-aloud-bars { display: flex; align-items: center; gap: 2px; height: 1.125rem; }
+.read-aloud-bars i { width: 3px; height: 100%; border-radius: 2px; background: currentColor; transform: scaleY(.3); }
+@media (prefers-reduced-motion: no-preference) {
+  .read-aloud-bubble { animation: read-aloud-in .25s cubic-bezier(.2, 1.4, .4, 1); }
+  .read-aloud-bars i { animation: read-aloud-bar .9s ease-in-out infinite alternate; }
+  .read-aloud-bars i:nth-child(2) { animation-delay: -.5s; animation-duration: .7s; }
+  .read-aloud-bars i:nth-child(3) { animation-delay: -.2s; animation-duration: 1.1s; }
+  .read-aloud-bars i:nth-child(4) { animation-delay: -.7s; animation-duration: .8s; }
+  .read-aloud-bubble[data-paused] i { animation: none; }
+  @keyframes read-aloud-in { from { opacity: 0; transform: scale(.7); } }
+  @keyframes read-aloud-bar { to { transform: scaleY(1); } }
+}
+
 /* The page fills the pane. The line length stays independent of PDF zoom. */
 .reading-page {
   padding: clamp(1rem, 4cqi, 3.5rem);

@@ -70,6 +70,23 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-30 · Project picker, thinking level and floating read-aloud button (branch `feat/chat-controls`)
+
+[CHANGELOG](CHANGELOG.md) has the three changes in the user's terms. Decisions behind them:
+
+- **Projects:** with 24 projects the old menu had 58 rows, nine in view, and its **Use** button far below them. The picker is
+  a native `<dialog>` with the buttons always in view. One whole project is still saved on the server. Several projects, or
+  some of a project's files, are kept per user and chat in `localStorage` (`chatProjectsKey` in `src/db.js`).
+- **Thinking:** this relaxes the earlier rule that a browser can't change inference settings. A typed turn may send `think`,
+  and `user_defaults.allowed_think` lowers it to the admin's highest level (`thinkMax`). The built-in limit is the default
+  level: after an upgrade people can go lower than the default, not higher, until an admin raises it. With the default at Off
+  there is nothing to choose, so the switch stays hidden until then. The old `settings.think` is still ignored. Talk and
+  phone calls stay off.
+- **Read aloud:** `ReadAloudBubble` floats above the message box, and in the corner of the other views while a reply plays.
+
+No migration. Walked in the app on a scratch database with a live `gemma4:e4b`: the request to Ollama carried
+`"think": "low"`. Not checked: a cloud model's levels in the running app.
+
 ## 2026-12-28 · v2.29.1 release
 
 The prompt audit fixes below, on top of v2.29.0. The

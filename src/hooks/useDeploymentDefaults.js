@@ -10,14 +10,19 @@ export const BUILT_IN_DEFAULTS = {
     selectedVoice: 'af_heart',
     playbackSpeed: 1.0,
     speechLanguage: 'auto',
+    think: 'off',
 };
 
 const EPOCHS_KEY = 'neural-pdf-defaultEpochs';
 
+// Where a person's own choice is stored, when not under the setting's name. `think` was a browser setting before the
+// server owned it, so an old value may still sit under that name: it isn't a choice made in the message box.
+const STORED_AS = { think: 'chatThink' };
+
 /**
  * "Apply to everyone": for each setting whose epoch on the server is higher
  * than this browser last applied, drop the user's own choice so the default
- * shows again. The server owns model settings, including thinking.
+ * shows again.
  */
 export function applyEpochs(serverEpochs) {
     let local;
@@ -25,8 +30,7 @@ export function applyEpochs(serverEpochs) {
     let changed = false;
     for (const [key, epoch] of Object.entries(serverEpochs || {})) {
         if (!Number.isInteger(epoch) || (local[key] || 0) >= epoch) continue;
-        if (key === 'think') continue;
-        resetPersisted(key);
+        resetPersisted(STORED_AS[key] ?? key);
         local[key] = epoch;
         changed = true;
     }
@@ -35,8 +39,11 @@ export function applyEpochs(serverEpochs) {
     }
 }
 
-/** The deployment's defaults for preferences the user hasn't chosen. */
-export function useDeploymentDefaults({ active, apiHost, apiPort }) {
+/**
+ * The deployment's defaults for preferences the user hasn't chosen, and `thinkOptions`, the thinking levels a person
+ * may pick (none from an older server, which would refuse the pick). Read again when `version` changes.
+ */
+export function useDeploymentDefaults({ active, apiHost, apiPort, version }) {
     const [values, setValues] = useState(BUILT_IN_DEFAULTS);
 
     useEffect(() => {
@@ -49,11 +56,11 @@ export function useDeploymentDefaults({ active, apiHost, apiPort }) {
                 const data = await res.json();
                 if (cancelled) return;
                 applyEpochs(data.epochs);
-                setValues({ ...BUILT_IN_DEFAULTS, ...(data.values || {}) });
+                setValues({ ...BUILT_IN_DEFAULTS, ...(data.values || {}), thinkOptions: data.thinkOptions });
             } catch { /* keep the built-in defaults */ }
         })();
         return () => { cancelled = true; };
-    }, [active, apiHost, apiPort]);
+    }, [active, apiHost, apiPort, version]);
 
     return values;
 }
