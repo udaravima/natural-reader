@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+**If your server is behind a Cloudflare tunnel or another proxy on the same machine, check your Keycloak site by hand.** Every visitor reaches nginx as `127.0.0.1` there, so the block added in v2.29.0 may leave Keycloak's admin console open to the internet. The [sample](docs/sample_configs/auth.example.com.sample) now has the two lines that fix it and a command to check it.
+
 - Choose projects for a chat in a window with a search box, your groups, one row per project and a **Use** button that is always in view. Before, that button sat at the bottom of a long menu, and a press outside dropped every tick.
 - A chat keeps its choice of several projects, or some of a project's files, when you open another chat or reload the page. Before, it went back to **No document**. The choice stays in this browser.
 - When you no longer have access to one of the projects chosen for a chat, the message says so and asks you to choose again. Before, it said the chat didn't exist.
@@ -13,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - Black Forest and Polar Bear now colour the buttons, tabs, links, sliders and the page around a document too. Before, those stayed teal and navy.
 - With those themes the forest runs across the full width of the welcome screen, and also appears in an empty chat and behind the sign-in card. **Forest on start screens** in Settings hides it.
 - A few warnings and slider tracks followed the computer's dark setting instead of the app's own **Dark mode** switch. They follow the switch now.
+- The sample Keycloak site refuses any path with a `;`. A path like `/admin;x/` got past the rule that closes the admin console.
 
 ## [2.29.1] — 2026-12-28
 

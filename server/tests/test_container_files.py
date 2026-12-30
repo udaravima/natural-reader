@@ -253,6 +253,8 @@ def test_the_sample_proxy_keeps_keycloaks_own_console_off_the_internet():
     start = lines.index("location ~ ^/(admin|realms/master)(/|$) {")
     block = lines[start:lines.index("}", start)]
     assert "deny  all;" in block and "proxy_pass http://127.0.0.1:18080;" in block
+    # "/admin;x/" isn't matched by that pattern. nginx takes the first regex that matches, so this one goes above.
+    assert lines.index('location ~ ";" { return 404; }') < start
 
 
 def _entrypoint(tmp_path, env):

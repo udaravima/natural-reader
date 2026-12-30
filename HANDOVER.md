@@ -103,6 +103,14 @@ No migration and no server change.
 No migration. Walked in the app on a scratch database with a live `gemma4:e4b`: the request to Ollama carried
 `"think": "low"`. Not checked: a cloud model's levels in the running app.
 
+## 2026-12-30 · Keycloak admin paths in the sample nginx site (branch `fix/proxy-admin-paths`)
+
+The sample's admin block trusts `127.0.0.1`, and behind a tunnel on the same machine every visitor has that address. The
+sample already said so in a sentence; now it has the two `real_ip` lines and a command that shows whether the block works.
+It also refuses any path with a `;`, because `/admin;x/` isn't matched by the block's pattern. Whether Keycloak would have
+served such a path wasn't tested. The sample was run on a throwaway nginx, with the `real_ip` lines on, in front of a dummy
+backend.
+
 ## 2026-12-28 · v2.29.1 release
 
 The prompt audit fixes below, on top of v2.29.0. The
