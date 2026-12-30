@@ -134,3 +134,65 @@ temporary copies and the browser sandbox. Never send code to chat automatically.
 - [x] **P6.8 Visual debugging.** Replay recorded lines, compare local
   variables across steps, jump between visits to a loop line and inspect
   selected binary inputs by offset. Recording is optional and bounded.
+
+## P7 · Course repositories and updates
+
+A new operator should be able to install Natural Reader, create a course in
+their own Git repository and see the next revision in their library.
+
+- [ ] **P7.1 Starter repository.** Offer a template and setup guide with
+  Foundations, a catalog, course metadata, a lesson, a laptop lab with
+  separate starter and solution folders, a case study and validation.
+  Document how to use an existing repository or a fork and review upstream updates.
+- [ ] **P7.2 Download the authoring skill.** Package the university coursework
+  authoring skill with its references, templates and required scripts after
+  checking redistribution rights. Include a license, version, checksum,
+  installation and update instructions. Replace machine-specific paths and
+  publishing permissions with configurable defaults. Test on a clean account
+  by generating a course, validating the catalog and running the sample lab.
+- [ ] **P7.3 Connect a repository.** Let an owner choose a Git source, branch,
+  course root and personal group. Use read-only access. Preview course titles,
+  paths, project limits and sharing before creating or mapping projects.
+  Keep one project per course plus a guide. Flag a mismatched course directory.
+- [ ] **P7.4 Sync and verify.** Offer manual and opt-in scheduled updates.
+  Compare commit IDs, relative paths and file hashes. Preserve document history
+  and learner drafts. Review conflicts, moves and removals. Report skipped files,
+  indexing failures and the last successful revision. Never run repository code.
+  Test a new lesson, a repeated sync with no changes and a failed sync retry.
+
+## P8 · Guided study
+
+Build on [the existing playground](#p6--engineering-coursework-in-the-python-playground).
+
+- [ ] **P8.1 Course navigation.** Show prerequisites, ordered lessons, labs,
+  completion and a resume point per learner across devices.
+- [ ] **P8.2 Lab launcher and compatibility.** Preview the starter files,
+  tests and fixtures together. Check browser capabilities, packages and file
+  limits before running. Explain how to run unsupported labs locally with
+  original names and permissions. Keep execution explicit.
+- [ ] **P8.3 Tutor mode.** Ask for a prediction, then give progressive hints
+  grounded in the lesson and starter files. Exclude solutions from retrieval
+  until requested. Explain that hiding a solution does not restrict file access.
+- [ ] **P8.4 Cross-course map.** Connect concepts to prerequisite lessons and
+  related exercises, with links that open the right project. Respect membership
+  changes and show only material the learner can access.
+
+## P9 · Downloads and installation
+
+- [ ] **P9.1 In-app downloads.** Link setup and Settings to a Downloads page
+  with the course template, authoring skill, Natural Reader for VS Code
+  (VSIX) and [Chrome read-aloud extension](../extension/README.md) (ZIP).
+  Show compatible server versions, checksums and installation instructions.
+- [ ] **P9.2 Release packaging.** Include compatible artifacts with each
+  self-hosted release so a user can install them without cloning separate
+  repositories. Track independent extension versions. Document VS Code's
+  Install from VSIX and Chrome's extract and Load unpacked steps. Test install,
+  connection, playback and upgrade on a fresh deployment. Ship no credentials.
+
+## P10 · Private engineering projects
+
+- [ ] **P10.1 Project encryption.** Define who can read device configurations
+  and what encryption protects. Cover originals, extracted text, search indexes,
+  backups, key rotation and recovery. Explain when search, speech or model
+  providers receive plaintext. Test access revocation and backup restoration
+  with synthetic data before accepting sensitive material.
