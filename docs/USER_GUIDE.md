@@ -2351,3 +2351,23 @@ pick the wrong one. Open the page to check.
 ---
 
 *UI references: `src/components/settings/SettingsDialog.jsx`, `src/components/ProfileMenu.jsx`, `src/components/account/ProfilePanel.jsx`, `src/components/account/AccountPanel.jsx`, `src/components/chat/ChatSidePanel.jsx`, `src/components/chat/ScopeChip.jsx`, `src/components/chat/WebOfferCard.jsx`, `src/components/projects/ProjectPage.jsx`, `src/components/admin/ChatOptionsSection.jsx`, `src/components/NarrationMiniPlayer.jsx`, `src/components/admin/AdminConsole.jsx`, `src/components/admin/ConsoleShell.jsx`, `src/components/admin/OverviewSection.jsx`, `src/components/admin/DocumentsSection.jsx`, `src/components/admin/DeploymentSection.jsx`, `src/components/DoclingConvertDialog.jsx`, `src/components/Header.jsx`, `src/components/ViewSwitcher.jsx`, `src/components/chat/InferenceRow.jsx`, `src/components/ChatSidebar.jsx`.*
+
+## Extension downloads
+
+Open **Settings → Downloads**. The app serves the packages from your own
+deployment. Expand **SHA-256 checksum** to compare a downloaded file with the
+build. Extensions send the text you choose to read to your speech server.
+
+- **Chrome** — Extract the ZIP into a permanent folder. Open
+  `chrome://extensions`, enable Developer mode, click **Load unpacked** and
+  select the folder containing `manifest.json`. Set the server URL in Options.
+  For updates, replace the files there and click **Reload**.
+- **VS Code** — When the operator includes a VSIX, download it and use
+  **Extensions → … → Install from VSIX** in VS Code 1.90 or later. Set
+  `naturalReader.serverUrl` in user settings. Open a Markdown file, run
+  **Natural Reader: Read File** and click Play in the sidebar. Install newer
+  packages the same way.
+
+If sign-in is enabled, use a separate **Read aloud** token per extension.
+Save it in Chrome's extension options or run **Natural Reader: Set Access Token**
+in VS Code. Use HTTPS for remote servers.

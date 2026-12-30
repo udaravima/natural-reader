@@ -54,3 +54,6 @@ phone-call-*.wav
 
 tmp/*
 /test-results/
+
+# Optional locally built VS Code package
+/local-packages/

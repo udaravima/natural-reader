@@ -53,7 +53,7 @@ describe('SettingsDialog — a dialog over the current view', () => {
     render(<SettingsDialog {...bags()} />);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveAttribute('aria-modal', 'true');
     expect(screen.getAllByRole('tab').map((t) => t.textContent))
-      .toEqual(['Voice & reading', 'Chat', 'Phone', 'Appearance', 'Connection', 'Access tokens']);
+      .toEqual(['Voice & reading', 'Chat', 'Phone', 'Appearance', 'Connection', 'Downloads', 'Access tokens']);
     expect(screen.getByRole('tab', { name: 'Voice & reading' })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -62,7 +62,7 @@ describe('SettingsDialog — a dialog over the current view', () => {
     const talkSettings = { defaults: { silence_ms: 700 }, choices: {}, setChoices: vi.fn() };
     render(<SettingsDialog {...bags({ tab: 'talk', talkSettings })} />);
     expect(screen.getAllByRole('tab').map((t) => t.textContent))
-      .toEqual(['Voice & reading', 'Chat', 'Talk', 'Phone', 'Appearance', 'Connection', 'Access tokens']);
+      .toEqual(['Voice & reading', 'Chat', 'Talk', 'Phone', 'Appearance', 'Connection', 'Downloads', 'Access tokens']);
     expect(screen.getByRole('slider', { name: 'Pause that ends your turn' })).toBeInTheDocument();
   });
 
@@ -393,4 +393,15 @@ describe('SettingsDialog — chat preferences', () => {
       expect(screen.getByText("Read-aloud mode")).toBeInTheDocument();
     });
   });
+});
+
+it('offers local extension downloads with installation help and checksums', () => {
+  render(<SettingsDialog {...bags({ tab: 'downloads' })} />);
+  const zip = screen.getByRole('link', { name: /Download ZIP/ });
+  expect(zip.getAttribute('href')).toMatch(/^\/downloads\/[a-f0-9]{16}\/natural-reader-extension-.*\.zip$/);
+  expect(screen.getByText('Load unpacked')).toBeTruthy();
+  for (const link of screen.getAllByRole('link')) {
+    expect(link.getAttribute('href')).toBe('/downloads/' +
+      link.closest('section').querySelector('details code').textContent.slice(0, 16) + '/' + link.download);
+  }
 });

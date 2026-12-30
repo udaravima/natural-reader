@@ -2326,3 +2326,25 @@ Accepted file signatures include PNG, JPEG, WebP, WAV, MP3, Ogg, MP4 and WebM. P
 | Start returns 409 | Refresh the job. If the provider configuration changed, request a fresh proposal. |
 | Start returns 429 | Check the person's daily media allowance. Retrying consumes another request. |
 | Job remains queued | Check running jobs, worker logs and the concurrency setting. See [maintenance](MAINTENANCE.md#monitoring-media-jobs). |
+
+## Include extension downloads
+
+The frontend build packages Chrome directly from the runtime files listed
+in `vite.extensions.js`. Update the list when adding extension files.
+
+To include the optional VS Code extension, build the reviewed extension source
+with `npm ci`, `npm test` and `npm run package` in its own checkout. Copy the
+resulting VSIX into the Natural Reader checkout before building the frontend.
+
+```sh
+mkdir -p local-packages
+cp /path/to/natural-reader-vscode-0.1.0.vsix local-packages/reader.vsix
+npm run build
+```
+
+Only stage trusted packages. The build checks the extension identity and
+required files, then embeds versions and checksums. This does not verify a
+publisher signature. The staging folder is ignored by Git. Supply it on
+each clean build that should offer VS Code. Restart the dev server after
+replacing either extension. Serve the whole build including `dist/downloads/`.
+These static files are public and must contain no user settings or tokens.

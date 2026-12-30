@@ -1,3 +1,4 @@
+import ExtensionDownloads from './ExtensionDownloads';
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_IDENTITY, footLine } from '../../lib/appIdentity';
 import { KOKORO_VOICES } from '../../constants';
@@ -30,6 +31,7 @@ const SETTINGS_TABS = [
     { id: 'phone', label: 'Phone' },
     { id: 'appearance', label: 'Appearance' },
     { id: 'connection', label: 'Connection' },
+    { id: 'downloads', label: 'Downloads' },
     { id: 'tokens', label: 'Access tokens' },
 ];
 
@@ -147,6 +149,7 @@ export default function SettingsDialog({ theme, tab, onTab, onClose, profile = n
                             )}
                             {active === 'appearance' && <AppearancePanel theme={theme} a={appearanceSettings} />}
                             {active === 'connection' && <ConnectionPanel theme={theme} c={connectionSettings} />}
+                            {active === 'downloads' && <ExtensionDownloads theme={theme} />}
                             {active === 'tokens' && (
                                 <AccountPanel theme={theme} apiHost={accountProps.apiHost} apiPort={accountProps.apiPort} user={accountProps.user} />
                             )}
