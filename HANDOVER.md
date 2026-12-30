@@ -17,6 +17,8 @@ Contributors with their own fork follow [CONTRIBUTING.md](CONTRIBUTING.md).
 - Every commit, push, merge, tag, release, deploy and post on GitHub needs the owner's word, each time. A yes covers the
   one action it answered. Approving a plan approves the work in it, not its commits.
 - Do the work, show the result, then ask. Stage files by name.
+- Commit and tag with the git identity already configured here. Don't pass another name or address with `-c user.name`,
+  `-c user.email` or `GIT_AUTHOR_*`: GitHub credits commits from a made-up address to nobody.
 
 **Where to work**
 
