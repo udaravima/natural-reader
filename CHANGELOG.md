@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+**If your server is behind a Cloudflare tunnel or another proxy on the same machine, check your Keycloak site by hand.** Every visitor reaches nginx as `127.0.0.1` there, so the block added in v2.29.0 may leave Keycloak's admin console open to the internet. The [sample](docs/sample_configs/auth.example.com.sample) now has the two lines that fix it and a command to check it.
+
+- The sample Keycloak site refuses any path with a `;`. A path like `/admin;x/` got past the rule that closes the admin console.
+
 ## [2.29.1] — 2026-12-28
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.29.1.md)
