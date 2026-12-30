@@ -70,6 +70,14 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · v2.30.0 release
+
+The three entries below plus the extension downloads, on top of v2.29.1. The
+[upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.30.0.md) have two manual
+steps: the Keycloak site and the thinking limit. Schema 047 and extension 0.3.1
+are unchanged. Deployment remains separate. Next: small orange and green print
+in the Classic theme by day is too pale to read comfortably.
+
 ## 2026-12-30 · Read-aloud button looks and complete themes (branch `feat/voice-button-looks`)
 
 [CHANGELOG](CHANGELOG.md) has the changes in the user's terms. Decisions behind them:
