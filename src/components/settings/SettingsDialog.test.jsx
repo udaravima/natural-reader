@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { apiFetch } from '../../utils/apiFetch';
 
 vi.mock('../../utils/apiFetch', () => ({
@@ -163,6 +163,21 @@ describe('SettingsDialog — a dialog over the current view', () => {
     render(<SettingsDialog {...b} />);
     fireEvent.click(screen.getByLabelText(/dark mode/i));
     expect(setDarkMode).toHaveBeenCalled();
+  });
+
+  it('picks the read-aloud button and how much it moves', () => {
+    const b = bags({ tab: 'appearance' });
+    Object.assign(b.appearanceSettings, { readAloudButton: 'globe', setReadAloudButton: vi.fn(), readAloudMovement: 1, setReadAloudMovement: vi.fn() });
+    render(<SettingsDialog {...b} />);
+    const looks = within(screen.getByRole('radiogroup', { name: 'Read-aloud button' }));
+    expect(looks.getAllByRole('radio')).toHaveLength(8);
+    expect(looks.getByRole('radio', { name: 'Globe of dots' })).toBeChecked();
+    fireEvent.click(looks.getByRole('radio', { name: 'Silk wave' }));
+    expect(b.appearanceSettings.setReadAloudButton).toHaveBeenCalledWith('silk');
+    const movement = screen.getByRole('slider', { name: 'Movement of the read-aloud button' });
+    expect(movement).toHaveAttribute('aria-valuetext', '100%');
+    fireEvent.keyDown(movement, { key: 'Home' });
+    expect(b.appearanceSettings.setReadAloudMovement).toHaveBeenCalledWith(0);
   });
 
   it('renders the Phone panel (id and PIN) for everyone, even without account props', async () => {

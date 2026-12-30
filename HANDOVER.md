@@ -70,6 +70,22 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-30 · Read-aloud button looks and complete themes (branch `feat/voice-button-looks`)
+
+[CHANGELOG](CHANGELOG.md) has the changes in the user's terms. Decisions behind them:
+
+- **The voice is read, never rerouted.** `src/lib/voiceSignal.js` decodes a second copy of the clip that is playing and
+  looks its loudness up by the player's clock, so a design that breaks can't silence the voice. The browser's own speech
+  gives a page no sound data: there the button moves to a made-up voice. So does a clip the page may not fetch, for
+  example under a Content-Security-Policy whose `connect-src` leaves out `blob:`.
+- **A new look** is one entry in `src/lib/voiceButtons.js`; Settings and the button list it from there.
+- **Themes:** the app's utilities call the action colour "blue". `src/index.css` gives that scale, and slate, each look's own
+  values under `:root[data-palette]`. By night an action is light under dark text: a new class with a "blue" background
+  must join the list there. Classic has no `data-palette` and keeps its colours.
+- `dark:` in a class now follows the app's switch, not the computer's.
+
+No migration and no server change.
+
 ## 2026-12-30 · Project picker, thinking level and floating read-aloud button (branch `feat/chat-controls`)
 
 [CHANGELOG](CHANGELOG.md) has the three changes in the user's terms. Decisions behind them:

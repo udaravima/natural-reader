@@ -91,7 +91,7 @@ export default function Sidebar({
                                     }`}
                             >
                                 <span className={`inline-block w-5 h-5 rounded-full text-center text-[10px] font-bold mr-2 leading-5 ${currentSentenceIndex === i
-                                    ? 'bg-white/20 text-white'
+                                    ? 'bg-white/20'
                                     : `${theme.bgTertiary} ${theme.textMuted}`
                                     }`}>
                                     {i + 1}

@@ -1146,6 +1146,7 @@ export function useTtsEngine({
         playChatUrl,         // play a pre-fetched blob URL on the chat audio channel
         playChatSpeech,      // Web Speech API fallback for !isLocalhost
         stopChatPlayback, chatPaused, toggleChatPause,
+        chatAudioRef,        // plays the reply; the read-aloud button's drawing moves to it
         isLocalhost,
         selectedVoice,
         playbackSpeed,

@@ -15,10 +15,10 @@ import { apiFetch } from '../../utils/apiFetch';
  */
 
 const STATE = {
-  ok: { word: 'OK', Icon: CircleCheck, cls: 'text-teal-800 bg-teal-50' },
-  warn: { word: 'Warning', Icon: TriangleAlert, cls: 'text-amber-900 bg-amber-100' },
-  error: { word: 'Problem', Icon: CircleAlert, cls: 'text-red-800 bg-red-100' },
-  off: { word: 'Off', Icon: CircleMinus, cls: 'text-slate-700 bg-slate-100' },
+  ok: { word: 'OK', Icon: CircleCheck, cls: 'text-teal-800 bg-teal-50 dark:text-teal-200 dark:bg-teal-950' },
+  warn: { word: 'Warning', Icon: TriangleAlert, cls: 'text-amber-900 bg-amber-100 dark:text-amber-200 dark:bg-amber-950' },
+  error: { word: 'Problem', Icon: CircleAlert, cls: 'text-red-800 bg-red-100 dark:text-red-200 dark:bg-red-950' },
+  off: { word: 'Off', Icon: CircleMinus, cls: 'text-slate-700 bg-slate-100 dark:text-slate-200 dark:bg-slate-700' },
 };
 
 const fmtWindow = (n) => (n === null || n === undefined ? 'Unknown' : `${n.toLocaleString('en-US')} tokens`);
