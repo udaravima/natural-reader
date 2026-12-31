@@ -72,6 +72,12 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · v2.31.2 release
+
+The entry below on top of v2.31.1. Only the web app and two sample nginx sites change: no server code, migration or
+environment variable, and the backend needs no restart. [Upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.31.2.md).
+Deployment remains separate. Next: press **Mute** and **Unmute** quickly with a real microphone, on a computer and a phone.
+
 ## 2026-12-31 · Fixes from an independent review (branch `fix/talk-mute-and-review`)
 
 A reviewer who had not seen the work read everything of 30 and 31 December (v2.30.0 to v2.31.1) and found 12 faults. All

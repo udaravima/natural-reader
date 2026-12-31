@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.31.2] — 2026-12-31
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.31.2.md)
+
 **If your Keycloak site is behind a Cloudflare tunnel, check it again,** even if it passed before. The command in the sample since v2.30.0 can print `403` while the admin console is open to everyone, because Cloudflare itself answers `403` to that request. The [sample](docs/sample_configs/auth.example.com.sample) now has two checks that can't be fooled that way.
 
 - Talk's **Mute** and **Unmute** do what you pressed last, also while the microphone is still opening. Before, a second press after **Unmute** was ignored and the microphone went live, and so was **Mute** while Talk said **Starting**.
@@ -33,7 +37,7 @@ All notable changes to this project will be documented in this file.
 
 - Talk goes on when you open the Reader or the Library. It comes along as a small floating control with the same animation, a word for what it is doing, **Mute** and **End**. Before, leaving the chat ended the conversation.
 - Press **Read** while you talk and Talk is muted, so it doesn't answer the page's voice. **Unmute** stops the reading and goes on with the conversation. The same happens when you play a selection, another reply or a voice under **Voice & reading**.
-- The microphone could stay on if you ended Talk, or muted it again, in the moment after pressing **Unmute**. It is closed as soon as it opens now. (This release fixed it for **End** and **Read** only. For a second press of the same button, see the next version after v2.31.1.)
+- The microphone could stay on if you ended Talk, or muted it again, in the moment after pressing **Unmute**. It is closed as soon as it opens now. (This release fixed it for **End** and **Read** only. For a second press of the same button, see v2.31.2.)
 - Muting in the middle of a word no longer leaves a paused reply silent for good. It carries on.
 - On a phone, the floating read-aloud button sits lower, just above the page controls. It moves up while text is selected.
 - Talk shows both voices. Your voice flows in, in one colour, and the reply flows out, in another. While it prepares a reply a light goes round. Tap the animation to send what you said or to cut in. Muted, it turns grey and still.
