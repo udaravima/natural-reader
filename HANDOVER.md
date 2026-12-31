@@ -72,6 +72,33 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · The picture of the sign-in account (branch `feat/provider-picture`)
+
+Asked: does the identity provider's picture reach the app? It didn't, in two places: Keycloak doesn't pass it on by
+default, and the sign-in callback never read the `picture` claim. Built here: the server copies it after each sign-in.
+[Operator's guide](docs/PROFILE_PICTURES.md). **Migration 048, and a backend rebuild.** No environment variable.
+
+- **After the response, never before it.** The callback stores the address and answers. A background task fetches the
+  picture with no database connection held. `users.provider_picture_due` marks it as on its way for 30 s, `/v1/auth/me`
+  says `avatar_pending`, and the page asks again until it is there. A server that stops in between leaves nothing stuck.
+- **The person's choice wins,** also when it is made during the fetch: `picture_source` is read again under a row lock when
+  the copy is saved. Uploads from before the migration become `own`. Someone who had *removed* a picture before it can't
+  be told from someone who never had one, so the account's picture shows for them until they remove it once more.
+- **One guard for everything fetched from outside.** `web_search.fetch_file` goes through the same address checks as web
+  pages, over https only. Too big is refused, not cut: half a JPEG still looks like a JPEG to `sniff`.
+- **Keycloak trap:** a mapper left on **Inherit**, with the provider on **Import**, runs only at a person's first sign-in,
+  so nobody who already has an account gets a picture. It must be **Force** (measured on 26.8.4).
+- **A long address locked people out.** The ID token carries it, the callback kept the token in the session cookie, and
+  above 4 KB of headers nginx answers 502 ("upstream sent too big header"). A token over `ID_TOKEN_KEPT_MAX` characters is
+  left out now; the logout names the client instead, and Keycloak asks for a confirmation.
+- **Checked:** a real sign-in in Chromium through a throwaway Keycloak (the shipped realm file, a second realm as the outside
+  provider), nginx, the real server with its own pool, and two public pictures fetched from the internet: about 1 s after
+  the sign-in, no reload. Upload, removal, the way back, a changed picture, a dead address, an address inside the machine,
+  a plain `http` one and addresses up to 2,000 characters were walked too.
+- **Left for later:** the list of `/v1/auth/me` fields in `docs/IDENTITY_AND_ROLES.md` lacks `avatar_source`,
+  `provider_picture` and `avatar_pending`. Someone else had unfinished edits in that file.
+- **Not checked:** a real Google or Microsoft account.
+
 ## 2026-12-31 · v2.31.2 release
 
 The entry below on top of v2.31.1. Only the web app and two sample nginx sites change: no server code, migration or

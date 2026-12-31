@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+**This version changes the database (migration 048) and the server,** so it needs a backup and a backend rebuild.
+
+- The picture of the account you sign in with shows in the app. The server copies it just after you sign in, and it appears by itself. Before, the app ignored it. Keycloak passes it on only after one change: [how to turn it on](docs/PROFILE_PICTURES.md).
+- A picture you upload or remove under **Settings → Profile** stays that way at the next sign-in. **Use my sign-in picture** there goes back to the account's own.
+- A very long sign-in token no longer makes the sign-in fail behind nginx. The app leaves it out of its cookie, and Keycloak asks for a confirmation when that person logs out.
+
 ## [2.31.2] — 2026-12-31
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.31.2.md)

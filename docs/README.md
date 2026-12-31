@@ -38,6 +38,7 @@ See the [v2.23.0 release notes](Release_notes/RELEASE_NOTES_v2.23.0.md) for mult
 | Set up a profile or a verified line | [Profile checklist](USER_GUIDE.md#profile-setup-checklist) · [Phone lines](PHONE_LINES.md) |
 | Configure a server | [Local sign-in](../deploy/README.md) · [Production](DEPLOYMENT.md) · [Media providers](DEPLOYMENT.md#background-media-in-chat) |
 | Upgrade, back up or restore | [Maintenance](MAINTENANCE.md) · [Release notes](Release_notes/) |
+| Show the pictures of sign-in accounts | [Pictures from the sign-in account](PROFILE_PICTURES.md) |
 | Understand access and storage | [Identity and roles](IDENTITY_AND_ROLES.md) · [Library](LIBRARY.md) · [Report a vulnerability](../SECURITY.md) |
 | Develop or test | [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) · [Contributing](../CONTRIBUTING.md) |
 | Use the browser extension | [Chrome Read Aloud](../extension/README.md) |

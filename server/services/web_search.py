@@ -190,31 +190,48 @@ def _looks_like_text(content_type: str) -> bool:
     return media_type.startswith("text/") or media_type == "application/xhtml+xml"
 
 
-async def _fetch_capped(url: str) -> tuple[bytes, str] | None:
+def _for_log(url: str, file_cap: int | None) -> str:
+    """A page's URL, or only the host of a file's: a picture's address can name a person or carry a signature."""
+    if file_cap is None:
+        return url
+    try:
+        return urlparse(url).hostname or "?"
+    except ValueError:
+        return "?"
+
+
+async def _fetch_capped(url: str, file_cap: int | None = None) -> tuple[bytes, str] | None:
     """Walk redirects (SSRF-checked at every hop, and called at the address that was checked) and stream
     the final hop, stopping as soon as MAX_RESPONSE_BYTES is reached instead
     of buffering the whole body first. A non-text Content-Type on the final
-    hop returns None before any of the body is read."""
+    hop returns None before any of the body is read.
+
+    With `file_cap` it fetches a file, not a page (`fetch_file`): https at every hop, any Content-Type, and None
+    when the body is over `file_cap` bytes."""
     current = url
     for _ in range(4):  # cap redirect hops
+        if file_cap is not None and not current.lower().startswith("https://"):
+            logger.warning("Refused a file that isn't over https, from %s", _for_log(current, file_cap))
+            return None
         # One lookup per hop, in a thread (it blocks), and the connection goes to its answer: looked up
         # again for the connect, a name could answer "public" for the check and "this machine" after it.
         addresses = await asyncio.to_thread(public_addresses, current)
         if not addresses:
-            logger.warning("Blocked non-public URL: %s", current)
+            logger.warning("Blocked non-public URL: %s", _for_log(current, file_cap))
             return None
-        outcome = await _hop(current, addresses)
+        outcome = await _hop(current, addresses, file_cap)
         if not isinstance(outcome, str):
             return outcome
         current = outcome   # a redirect: the next hop is checked again
     return None
 
 
-async def _hop(current: str, addresses: list[str]) -> tuple[bytes, str] | str | None:
+async def _hop(current: str, addresses: list[str], file_cap: int | None = None) -> tuple[bytes, str] | str | None:
     """One request for `current`: the page (bytes, encoding), the URL a redirect points to, or None. Each
     checked address in turn until one connects, as the HTTP library itself does with a name (an IPv6 address
     on a machine with no IPv6 route, then the IPv4 one)."""
     client = _get_client()
+    shown = _for_log(current, file_cap)
     for n, ip in enumerate(addresses, start=1):
         target, headers, extensions = _pinned(current, ip)
         try:
@@ -226,23 +243,27 @@ async def _hop(current: str, addresses: list[str]) -> tuple[bytes, str] | str | 
                     loc = resp.headers.get("location")
                     return str(httpx.URL(current).join(loc)) if loc else None
                 if not resp.is_success:
-                    logger.warning("Non-2xx for %s: %s", current, resp.status_code)
+                    logger.warning("Non-2xx for %s: %s", shown, resp.status_code)
                     return None
-                if not _looks_like_text(resp.headers.get("content-type", "")):
+                if file_cap is None and not _looks_like_text(resp.headers.get("content-type", "")):
                     return None
                 content = bytearray()
                 async for chunk in resp.aiter_bytes():
                     content.extend(chunk)
-                    if len(content) >= MAX_RESPONSE_BYTES:
+                    if file_cap is not None:
+                        if len(content) > file_cap:   # refused, not cut: half a picture is a broken one
+                            logger.warning("Refused a file over %d bytes from %s", file_cap, shown)
+                            return None
+                    elif len(content) >= MAX_RESPONSE_BYTES:
                         break
-                return bytes(content[:MAX_RESPONSE_BYTES]), resp.encoding
+                return bytes(content if file_cap is not None else content[:MAX_RESPONSE_BYTES]), resp.encoding
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             if n < len(addresses):
                 continue
-            logger.warning("Fetch failed for %s: %s", current, e)
+            logger.warning("Fetch failed for %s: %s", shown, e)
             return None
         except httpx.HTTPError as e:
-            logger.warning("Fetch failed for %s: %s", current, e)
+            logger.warning("Fetch failed for %s: %s", shown, e)
             return None
     return None
 
@@ -257,6 +278,18 @@ async def _safe_get(url: str) -> tuple[bytes, str] | None:
     except TimeoutError:
         logger.warning("Fetch exceeded %.0fs deadline for %s", FETCH_TOTAL_S, url)
         return None
+
+
+async def fetch_file(url: str, *, cap: int, total_s: float = 10.0) -> bytes | None:
+    """A small file at a public https address, whole, or None: refused, unreachable, over `cap` bytes, or not here
+    within `total_s` seconds. The caller checks what the bytes are. Outside the page fetches' limit, so a chat
+    reading pages never holds it up."""
+    try:
+        fetched = await asyncio.wait_for(_fetch_capped(url, cap), timeout=total_s)
+    except TimeoutError:
+        logger.warning("Fetch exceeded %.0fs deadline for %s", total_s, _for_log(url, cap))
+        return None
+    return fetched[0] if fetched else None
 
 
 async def fetch_page_text(url: str) -> str | None:

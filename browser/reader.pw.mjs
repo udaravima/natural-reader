@@ -1861,3 +1861,50 @@ test('Python execution replay steps through a loop, records errors and bounds la
     await expect(panel).toHaveCount(0);
     await expect(page.getByLabel('Python output')).toHaveText('499');
 });
+
+test('The picture of the sign-in account appears by itself, and comes back after a removal', async ({ page }) => {
+    const me = { id: 'test', role: 'member', email: 'reader@example.org', name: 'Ada Example', capabilities: ['reader', 'chat'],
+        avatar_url: null, avatar_source: 'provider', provider_picture: true, avatar_pending: true };
+    const theirs = '/v1/users/test/avatar?v=1';
+    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg==', 'base64');
+    let refused = true;
+    await start(page);
+    await page.route('**/v1/auth/me', route => route.fulfill({ json: me }));
+    await page.route('**/v1/users/test/avatar*', route => route.fulfill({ contentType: 'image/png', body: pixel }));
+    await page.route('**/v1/auth/me/avatar', route => {
+        Object.assign(me, { avatar_url: null, avatar_source: 'none' });
+        return route.fulfill({ status: 204 });
+    });
+    await page.route('**/v1/auth/me/avatar/provider', route => {
+        if (refused) return route.fulfill({ status: 502, json: { detail: { error: 'picture_unavailable', message: "Couldn't get the picture from your sign-in account. Nothing was changed." } } });
+        Object.assign(me, { avatar_url: theirs, avatar_source: 'provider' });
+        return route.fulfill({ json: { avatar_url: theirs } });
+    });
+    await page.reload();
+    const account = page.getByTitle('Account', { exact: true });
+    await expect(account).toBeVisible();
+    await expect(account.locator('img')).toHaveCount(0);
+    let loads = 0;
+    page.on('load', () => { loads += 1; });
+    Object.assign(me, { avatar_url: theirs, avatar_pending: false });      // the server has it now
+    await expect(account.locator('img')).toBeVisible();
+    expect(loads).toBe(0);
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await account.click();
+    await page.getByRole('menuitem', { name: 'Profile' }).click();
+    const picture = page.getByRole('region', { name: 'Picture' });
+    const back = picture.getByRole('button', { name: 'Use my sign-in picture' });
+    await expect(picture.locator('img')).toBeVisible();
+    await expect(back).toHaveCount(0);
+    await picture.getByRole('button', { name: 'Remove' }).click();
+    await expect(picture.locator('img')).toHaveCount(0);
+    await back.click();
+    await expect(picture.getByRole('alert')).toContainText("Couldn't get the picture from your sign-in account");
+    await expect(picture.locator('img')).toHaveCount(0);
+    refused = false;
+    await back.click();
+    await expect(picture.locator('img')).toBeVisible();
+    await expect(back).toHaveCount(0);
+    await expect(picture.getByRole('alert')).toHaveCount(0);
+});

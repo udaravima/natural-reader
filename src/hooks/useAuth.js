@@ -42,6 +42,11 @@ async function readMe(apiHost, apiPort, isCurrent = () => true) {
   }
 }
 
+// When, how often and how many times to ask for a picture that is on its way. The server gives up on it after 30 s.
+const PICTURE_FIRST_MS = 1000;
+const PICTURE_EVERY_MS = 2000;
+const PICTURE_TRIES = 15;
+
 /**
  * Auth state machine driven by the backend `/v1/auth/me` probe.
  *
@@ -116,6 +121,35 @@ export function useAuth(apiHost, apiPort) {
   const patchUser = useCallback((fields) => {
     setUser((u) => (u ? { ...u, ...fields } : u));
   }, []);
+
+  // Just after a sign-in the server may still be copying the account's picture (`avatar_pending`). Ask again until
+  // it is there, so it appears without a reload. Only the picture changes: the rest of `user`, and the object
+  // itself while nothing is new, stay as they are. An upload or a removal clears `avatar_pending`, and wins.
+  const waitsForPicture = user?.avatar_pending === true;
+  useEffect(() => {
+    if (!waitsForPicture) return undefined;
+    let timer = null;
+    let over = false;
+    const ask = async (triesLeft) => {
+      let me = null;
+      try {
+        const res = await apiFetch(apiHost, apiPort, '/v1/auth/me');
+        if (res.ok) me = await res.json();
+      } catch { /* offline for a moment: the next try */ }
+      if (over) return;
+      if (me && !me.avatar_pending) {
+        const { avatar_url, avatar_source, provider_picture } = me;
+        setUser((u) => (u?.avatar_pending && u.id === me.id
+          ? { ...u, avatar_url, avatar_source, provider_picture, avatar_pending: false } : u));
+      } else if (triesLeft > 1) {
+        timer = setTimeout(() => ask(triesLeft - 1), PICTURE_EVERY_MS);
+      } else {
+        setUser((u) => (u?.avatar_pending ? { ...u, avatar_pending: false } : u));
+      }
+    };
+    timer = setTimeout(() => ask(PICTURE_TRIES), PICTURE_FIRST_MS);
+    return () => { over = true; clearTimeout(timer); };
+  }, [waitsForPicture, apiHost, apiPort]);
 
   return { state, user, login, logout, refresh, patchUser };
 }

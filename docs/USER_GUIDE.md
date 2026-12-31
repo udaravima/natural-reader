@@ -250,6 +250,10 @@ Open **Profile** from the profile menu (or the Profile tab in Settings).
 - **Picture:** **Add a picture** takes any image; it is cropped to a square
   and shrunk to 256 px in your browser before upload. It shows in the header.
   **Remove** takes it away.
+- **The picture of your sign-in account** (your Google picture, for example)
+  shows by itself about a second after you sign in, if your admin has
+  [turned that on](PROFILE_PICTURES.md). It follows that account until you add
+  or remove a picture here. **Use my sign-in picture** goes back to it.
 - **Name, email, password and two-step sign-in** belong to the account you
   sign in with (Keycloak), and your name and email here follow it each time
   you sign in. **Manage your account** opens that account's own page, where
