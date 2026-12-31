@@ -110,9 +110,12 @@ describe('useSpeechWindow', () => {
   it('End releases the microphone and stops the reply', async () => {
     const opened = mic();
     listen.mockResolvedValue(opened);
-    const props = baseProps();
+    apiFetch.mockResolvedValue(transcribed({ text: 'Hello there', no_speech: 0.02, avg_logprob: -0.2 }));
+    const props = baseProps({ sendMessage: vi.fn(() => new Promise(() => {})) });
     const { result } = renderHook(() => useSpeechWindow(props));
     await act(async () => { await result.current.start(); });
+    await act(async () => { listen.mock.calls[0][0].onSpeechEnded(new Float32Array(1600)); });
+    await waitFor(() => expect(result.current.phase).toBe('thinking'));
     act(() => { result.current.end(); });
     expect(opened.destroy).toHaveBeenCalled();
     expect(props.stopStream).toHaveBeenCalled();
@@ -165,10 +168,11 @@ describe('useSpeechWindow', () => {
   it('gives way to another voice: the microphone closes, and unmuting asks that voice to stop first', async () => {
     const opened = mic();
     listen.mockResolvedValue(opened);
-    const onListening = vi.fn(() => expect(opened.start).not.toHaveBeenCalled());
+    const onListening = vi.fn();
     const { result } = renderHook(() => useSpeechWindow(baseProps({ onListening })));
     await act(async () => { await result.current.start(); });
-    onListening.mockClear();
+    onListening.mockReset().mockImplementation(() => expect(opened.start).not.toHaveBeenCalled());
+    opened.start.mockClear();
     await act(async () => { await result.current.giveWay(); });
     expect(opened.pause).toHaveBeenCalled();
     expect(result.current.muted).toBe(true);
@@ -179,30 +183,167 @@ describe('useSpeechWindow', () => {
     expect(result.current.muted).toBe(false);
   });
 
-  // Unmute waits for the browser. Whatever the person, or another voice, does meanwhile is what counts.
-  it.each([['giveWay', true], ['end', false]])('an unmute overtaken by %s doesn\'t say it is listening', async (what, muted) => {
-    let arrive;
-    const opened = { ...mic(), start: vi.fn(() => new Promise((done) => { arrive = done; })) };
-    listen.mockResolvedValue(opened);
-    const { result } = renderHook(() => useSpeechWindow(baseProps()));
-    await act(async () => { await result.current.start(); });
-    await act(async () => { await result.current.toggleMute(); });
-    act(() => { result.current.toggleMute(); });
-    await act(async () => { await result.current[what](); });
-    await act(async () => { arrive(); });
-    expect(result.current.muted).toBe(muted);
+  // The browser can take a while over the microphone. The buttons go by what the person asked for last, and nothing
+  // says "Listening" before it is there.
+  describe('while the microphone is opening', () => {
+    /** A microphone whose openings, after the first `soon`, wait for arrive() or refuse(). */
+    const slow = (soon = 1) => {
+      const opened = mic(), answers = [];
+      opened.start.mockImplementation(() => (opened.start.mock.calls.length <= soon ? Promise.resolve()
+        : new Promise((arrive, refuse) => { answers.push({ arrive, refuse: () => refuse(Object.assign(new Error('no'), { name: 'NotAllowedError' })) }); })));
+      listen.mockResolvedValue(opened);
+      return { opened, arrive: () => act(async () => { answers.forEach((a) => a.arrive()); }), refuse: () => act(async () => { answers.forEach((a) => a.refuse()); }) };
+    };
+    const talking = async (props) => {
+      const { result, unmount } = renderHook(() => useSpeechWindow(baseProps(props)));
+      await act(async () => { result.current.start(); });
+      return { now: () => result.current, unmount, press: (what) => act(async () => { result.current[what](); }) };
+    };
+    const seen = ({ phase, muted }) => ({ phase, muted });
+
+    it('Unmute says it is starting, and listening only once it does', async () => {
+      const { arrive } = slow();
+      const { now, press } = await talking();
+      await press('toggleMute');
+      await press('toggleMute');
+      expect(seen(now())).toEqual({ phase: 'starting', muted: false });
+      await arrive();
+      expect(seen(now())).toEqual({ phase: 'listening', muted: false });
+    });
+
+    it('a second press mutes again', async () => {
+      const { opened, arrive } = slow();
+      const { now, press } = await talking();
+      await press('toggleMute');
+      await press('toggleMute');
+      opened.pause.mockClear();
+      await press('toggleMute');
+      expect(now().muted).toBe(true);
+      expect(opened.pause).toHaveBeenCalled();
+      await arrive();
+      expect(seen(now())).toEqual({ phase: 'listening', muted: true });
+    });
+
+    it.each([['giveWay', true, 'listening'], ['end', false, 'off']])('an unmute overtaken by %s doesn\'t say it is listening', async (what, muted, phase) => {
+      const { arrive } = slow();
+      const { now, press } = await talking();
+      await press('toggleMute');
+      await press('toggleMute');
+      await press(what);
+      await arrive();
+      expect(seen(now())).toEqual({ phase, muted });
+    });
+
+    it('an unmute the browser refuses is muted again and says why', async () => {
+      const { refuse } = slow();
+      const showToast = vi.fn();
+      const { now, press } = await talking({ showToast });
+      await press('toggleMute');
+      await press('toggleMute');
+      await refuse();
+      expect(seen(now())).toEqual({ phase: 'listening', muted: true });
+      expect(showToast).toHaveBeenCalledWith(MIC_BLOCKED, 5000);
+      await press('toggleMute');                              // and can be asked for again
+      expect(now().muted).toBe(false);
+    });
+
+    it('Mute before the library has loaded leaves the microphone closed until Unmute', async () => {
+      let load;
+      const opened = mic();
+      listen.mockReturnValue(new Promise((done) => { load = () => done(opened); }));
+      const onListening = vi.fn();
+      const { now, press } = await talking({ onListening });
+      await press('toggleMute');
+      expect(now().muted).toBe(true);
+      await act(async () => { load(); });
+      expect(opened.start).not.toHaveBeenCalled();
+      expect(onListening).not.toHaveBeenCalled();             // so what is read aloud goes on
+      expect(seen(now())).toEqual({ phase: 'listening', muted: true });
+      await press('toggleMute');
+      expect(opened.start).toHaveBeenCalledTimes(1);
+      expect(seen(now())).toEqual({ phase: 'listening', muted: false });
+    });
+
+    it('giving way and unmuted again before the library has loaded, it is starting, and that voice stops', async () => {
+      let load;
+      const opened = mic();
+      listen.mockReturnValue(new Promise((done) => { load = () => done(opened); }));
+      const onListening = vi.fn();
+      const { now, press } = await talking({ onListening });
+      await press('giveWay');
+      expect(now().muted).toBe(true);
+      await press('toggleMute');
+      expect(seen(now())).toEqual({ phase: 'starting', muted: false });
+      expect(onListening).toHaveBeenCalled();
+      await act(async () => { load(); });
+      expect(opened.start).toHaveBeenCalledTimes(1);
+      expect(seen(now())).toEqual({ phase: 'listening', muted: false });
+    });
+
+    it('Mute while the browser asks for the first time closes it as it arrives', async () => {
+      const { opened, arrive } = slow(0);
+      const { now, press } = await talking();
+      expect(now().phase).toBe('starting');
+      await press('toggleMute');
+      expect(opened.pause).toHaveBeenCalled();
+      await arrive();
+      expect(seen(now())).toEqual({ phase: 'listening', muted: true });
+    });
+
+    it('giving way to another voice then leaves that voice alone', async () => {
+      const { opened, arrive } = slow(0);
+      const onListening = vi.fn();
+      const { now, press } = await talking({ onListening });
+      await press('giveWay');
+      expect(opened.pause).toHaveBeenCalled();
+      await arrive();
+      expect(onListening).not.toHaveBeenCalled();
+      expect(now().muted).toBe(true);
+    });
+
+    it('stops what is read aloud by the time it arrives, not what was when Talk was pressed', async () => {
+      const { arrive } = slow(0);
+      const before = vi.fn(), after = vi.fn();
+      const { result, rerender } = renderHook((onListening) => useSpeechWindow(baseProps({ onListening })), { initialProps: before });
+      await act(async () => { result.current.start(); });
+      rerender(after);
+      await arrive();
+      expect(before).not.toHaveBeenCalled();
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+
+    it('refused the first time, Talk is off, and what it had loaded is let go', async () => {
+      const { opened, refuse } = slow(0);
+      const showToast = vi.fn();
+      const { now } = await talking({ showToast });
+      await refuse();
+      expect(seen(now())).toEqual({ phase: 'off', muted: false });
+      expect(opened.destroy).toHaveBeenCalled();
+      expect(showToast.mock.calls).toEqual([[MIC_BLOCKED, 5000]]);
+    });
+
+    it('a reply that is speaking still says so', async () => {
+      const { opened, arrive } = slow();
+      apiFetch.mockResolvedValue(transcribed({ text: 'Hello there', no_speech: 0.02, avg_logprob: -0.2 }));
+      const { now, press } = await talking({ sendMessage: vi.fn(() => new Promise(() => {})) });
+      await act(async () => { listen.mock.calls[0][0].onSpeechEnded(new Float32Array(1600)); });
+      await waitFor(() => expect(now().phase).toBe('thinking'));
+      await press('toggleMute');
+      await press('toggleMute');
+      expect(opened.start).toHaveBeenCalledTimes(2);
+      expect(seen(now())).toEqual({ phase: 'thinking', muted: false });
+      await arrive();
+      expect(now().phase).toBe('thinking');
+    });
   });
 
-  it('an unmute the browser refuses stays muted and says why', async () => {
-    const opened = { ...mic(), start: vi.fn(async () => { throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); }) };
-    listen.mockResolvedValue(opened);
-    const showToast = vi.fn();
-    const { result } = renderHook(() => useSpeechWindow(baseProps({ showToast })));
+  it('Mute does nothing when Talk is off, and the next Talk starts unmuted', async () => {
+    listen.mockResolvedValue(mic());
+    const { result } = renderHook(() => useSpeechWindow(baseProps()));
+    await act(async () => { await result.current.toggleMute(); });
+    expect(result.current.muted).toBe(false);
     await act(async () => { await result.current.start(); });
-    await act(async () => { await result.current.toggleMute(); });
-    await act(async () => { await result.current.toggleMute(); });
-    expect(result.current.muted).toBe(true);
-    expect(showToast).toHaveBeenCalledWith(MIC_BLOCKED, 5000);
+    expect(result.current.muted).toBe(false);
   });
 
   it('Send ends the turn now, and leaves the microphone open', async () => {

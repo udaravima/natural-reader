@@ -20,6 +20,7 @@ const microphoneFor = (settings) => ({
   autoGainControl: settings.auto_gain ?? true,
 });
 
+/** Loads the library. `start()` then opens the microphone, and `pause()` closes it. */
 export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpeechEnded, onSound }) {
   const { MicVAD } = await import('@ricky0123/vad-web');
   // Silero's memory runs on from whatever it last heard, and that dulls it to the next short word. In a continuous
@@ -31,20 +32,12 @@ export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpee
   let applied = null;    // what the browser did with the microphone asked for: a phone may keep its own gain
   let started = false;   // the turn has really started: the gate learns this turn's level
   let sending = false;   // Send was pressed: silence until the turn has ended
-  // The microphone is closed here and not only by the library, which loses one that is still opening: muted or ended
-  // meanwhile, it stops the stream it had, and the new one arrives with nobody to close it.
+  // The microphone is opened and closed here, and the library is only handed it: left to itself, it loses one that is
+  // still opening, refused, or open when the rest of its start fails. `wanted` is what the person asked for last.
   let microphone = null;
-  let closings = 0;      // every mute and end: a microphone asked for before the latest of them is not wanted any more
+  let wanted = false;
   const stop = (stream) => stream?.getTracks?.().forEach((track) => track.stop());
-  const shut = () => { closings += 1; stop(microphone); microphone = null; };
-  const open = async () => {
-    const asked = closings;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneFor(settings) });
-    if (asked !== closings) { stop(stream); return stream; }   // the library needs one to go on with: this one is silent
-    microphone = stream;
-    applied = stream.getAudioTracks?.()[0]?.getSettings?.() ?? null;
-    return stream;
-  };
+  const shut = () => { wanted = false; stop(microphone); microphone = null; };
   const settle = () => {
     started = false;
     if (!sending) return;
@@ -60,8 +53,9 @@ export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpee
     minSpeechMs: settings.min_speech_ms,
     preSpeechPadMs: settings.pre_roll_ms,
     redemptionMs: settings.silence_ms,
-    getStream: open,
-    resumeStream: open,
+    startOnLoad: false,   // loading takes a while, and muted meanwhile, the microphone needn't open at all
+    getStream: async () => microphone,
+    resumeStream: async () => microphone,
     ortConfig: (ort) => {
       ort.env.logLevel = 'error';
       ort.env.wasm.numThreads = 1;   // it takes a tiny share of one core, and more needs cross-origin isolation
@@ -108,20 +102,45 @@ export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpee
     sending = true;
     vad.setOptions({ redemptionMs: FRAME_MS });
   };
-  /** Mute. The library drops a half-heard turn without a word, and a reply paused for it would never go on. */
   const { pause: libraryPause, start: libraryStart, destroy: libraryDestroy } = vad;
+  let begun = false;       // the library has started once: before that, it can't be destroyed
+  let following = null;
+  /** Makes the microphone what was asked for last, one step at a time, however long the browser takes over a step. */
+  const steps = async () => {
+    try {
+      while (wanted ? !microphone : vad.listening) {
+        if (vad.listening) { await libraryPause(); continue; }
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneFor(settings) });
+        if (!wanted) { stop(stream); continue; }   // muted or ended while the browser asked
+        microphone = stream;
+        applied = stream.getAudioTracks?.()[0]?.getSettings?.() ?? null;
+        await libraryStart();
+        if (!vad.listening) throw new Error("The VAD library didn't start");
+        begun = true;
+      }
+    } catch (e) {
+      shut();
+      if (vad.listening) await libraryPause();
+      wanted = false;   // asked for again meanwhile, it shares this failure
+      throw e;
+    }
+  };
+  const follow = () => { following ??= steps().finally(() => { following = null; }); return following; };
+  /** Unmute, and the first opening. Rejects when the browser or the library refuses; the next one asks again. */
+  const start = () => { wanted = true; return follow(); };
+  /** Mute. The library drops a half-heard turn without a word, and a reply paused for it would never go on. */
   const pause = async () => {
     shut();
-    await libraryPause();
+    if (!following) await follow();   // else the steps under way see to it, and may be waiting for the person
     if (!started) return;
     gate.endTurn();
     settle();
     onSpeechFailed?.();
   };
-  /** Unmute. Refused the microphone, the library would think it is listening: it is muted again, to be asked once more. */
-  const start = async () => {
-    try { await libraryStart(); } catch (e) { await pause(); throw e; }
+  const destroy = async () => {
+    shut();
+    await following?.catch(() => {});
+    await (begun ? libraryDestroy() : vad.model.release());
   };
-  const destroy = () => { shut(); return libraryDestroy(); };
   return Object.assign(vad, { pause, start, destroy, endTurn, applied: () => applied });
 }

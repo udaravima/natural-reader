@@ -72,6 +72,38 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · v2.31.2 release
+
+The entry below on top of v2.31.1. Only the web app and two sample nginx sites change: no server code, migration or
+environment variable, and the backend needs no restart. [Upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.31.2.md).
+Deployment remains separate. Next: press **Mute** and **Unmute** quickly with a real microphone, on a computer and a phone.
+
+## 2026-12-31 · Fixes from an independent review (branch `fix/talk-mute-and-review`)
+
+A reviewer who had not seen the work read everything of 30 and 31 December (v2.30.0 to v2.31.1) and found 12 faults. All
+were reproduced first, and all are fixed here with tests that failed before. No server code, migration or environment
+variable; two sample nginx sites changed.
+
+- **Talk's microphone had two owners.** The hook asked, the VAD library opened, and what happened in between was lost: a
+  second press, a press while starting, a start that failed after the permission. Now `muted` in `useSpeechWindow` is the
+  person's last wish from the moment Talk is pressed, and one loop in `listen.js` (`steps`) makes the microphone follow it.
+  The library is loaded with `startOnLoad: false` and only handed the stream. It can't be destroyed before its first
+  start, which `destroy` allows for. `listen.contract.test.js` checks what this relies on inside the library.
+- **A new chat has no id until its first message,** so "the id changed" can't tell that message from another chat being
+  opened. `useTalk` marks the time its own message is on its way (`naming`).
+- **`abort()` in the conversation silences the whole chat,** and the browser's own voice with it. `end()` calls it only for
+  a reply of Talk's own.
+- **A choice of several projects** is saved with the server's project it replaced (`over`), and wins while the server still
+  has that one or none.
+- **The Keycloak check gave false comfort:** Cloudflare answers 403 to any request that carries `CF-Connecting-IP`.
+- **Why the tests had missed these:** the stand-in for the VAD library could not fail, and the one for `<dialog>` never
+  moved the focus. Both behave like the real thing now (`listen.test.js`, `src/test/setup.js`).
+- **Checked:** 3,054 app tests, the build and 76 browser journeys against a mocked server. Of the first 13 journeys written
+  or extended for this, 12 fail on v2.31.1; the refused **Unmute** already worked. The download rule ran in a real nginx.
+- **Known limit:** `over` stays saved after the choice is sent. If another device then sets that chat to the same single
+  project again, this browser still shows the several. The chip says so.
+- **Not checked:** a real microphone, a real phone, Safari.
+
 ## 2026-12-31 · v2.31.1 release
 
 The entry below on top of v2.31.0. Only the web app changes: no server code, migration or environment variable, and the

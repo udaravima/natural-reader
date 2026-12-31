@@ -244,13 +244,15 @@ export function createConversation({
     },
     /** Talk may speak again, from the next reply on. */
     wake() { resting = false; },
+    /** abort() silences the whole chat, so only for a reply of its own: something else may be being read aloud. */
     end() {
+      const writing = reply ? !reply.written : cut?.written?.() === false;
       ended = true;
       waiting.length = 0;
       accepted.length = 0;
       reply?.spoken.stop();
       reply = null;
-      abort();
+      if (writing && !resting) abort();
       emit();
     },
   };

@@ -863,40 +863,278 @@ for (const [width, height] of [[1280, 800], [360, 640]]) {
     });
 }
 
-// Unmute asks the browser for a new microphone, and the answer can take a while: whatever happens meanwhile wins.
-for (const [what, act] of [
-    ['End', page => page.getByRole('button', { name: 'End', exact: true }).click()],
-    ['reading the page', page => page.getByRole('button', { name: 'Read', exact: true }).click()],
+// The browser can take a while over a microphone: it asks the person first. `held`: which openings wait for
+// window.arrive() or window.refuse(). Whatever the person does meanwhile is what counts.
+async function holdMicrophone(page, ...held) {
+    await page.addInitScript(held => {
+        const open = navigator.mediaDevices.getUserMedia;
+        let calls = 0;
+        navigator.mediaDevices.getUserMedia = async () => {
+            calls += 1;
+            if (held.includes(calls)) await new Promise((arrive, refuse) => {
+                Object.assign(window, { asked: calls, arrive, refuse: () => refuse(new DOMException('no', 'NotAllowedError')) });
+            });
+            return open();
+        };
+    }, held);
+}
+const mics = page => page.evaluate(() => (window.mics ?? []).map(track => track.readyState));
+const talkOn = page => page.getByRole('group', { name: 'Talk', exact: true });
+const press = (page, name) => page.getByRole('button', { name, exact: true }).first().click();
+
+// Two chats from before: one about Hill, one about nothing.
+async function olderChats(page) {
+    const chat = (id, title, scopeProject = null) => ({ id, title, scopeProject, message_count: 2, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', pins: [], events: [],
+        messages: [{ id: 'u1', role: 'user', content: 'Asked in ' + title, timestamp: 1 }, { id: 'a1', role: 'assistant', content: 'An answer long enough to be read aloud.', timestamp: 2, status: 'complete' }] });
+    const all = [chat('s-hill', 'Hill chat', { id: 'hill', name: 'Hill' }), chat('s-plain', 'Plain chat')];
+    await page.route('**/v1/chat/sessions', route => (route.request().method() === 'GET' ? route.fulfill({ json: all }) : route.fallback()));
+    for (const one of all) await page.route('**/v1/chat/sessions/' + one.id, route => route.fulfill({ json: one }));
+}
+const openChat = async (page, title) => {
+    await page.getByText(title, { exact: true }).first().click();
+    await expect(page.getByText('Asked in ' + title)).toBeVisible();
+};
+
+/** Someone who may talk, with a page of text open in the Reader and Talk just pressed in a new chat. */
+async function readyToTalk(page, ...held) {
+    await trackPlayback(page);
+    await start(page);
+    await olderChats(page);
+    await mayTalk(page);
+    await holdMicrophone(page, ...held);
+    await page.reload();
+    await page.locator('input[type=file]').first().setInputFiles({
+        name: 'log.md', mimeType: 'text/markdown', buffer: Buffer.from('The keeper writes the log.\n\n'.repeat(30)),
+    });
+    await expect(page.getByLabel('Page number', { exact: true })).toBeVisible();
+    await press(page, 'Chat');
+    await press(page, 'Talk');
+    return talkOn(page).getByRole('status');
+}
+
+for (const [what, act, says] of [
+    ['End', page => press(page, 'End'), []],
+    ['reading the page', page => press(page, 'Read'), ['Muted']],
+    ['a second press', page => press(page, 'Mute'), ['Muted']],
 ]) {
     test(`a microphone that arrives after ${what} is closed at once`, async ({ page }) => {
-        await start(page);
-        await mayTalk(page);
-        await page.addInitScript(() => {
-            const open = navigator.mediaDevices.getUserMedia;
-            navigator.mediaDevices.getUserMedia = async () => {
-                if (window.mics) { window.asked = true; await new Promise(done => { window.arrive = done; }); }
-                return open();
-            };
-        });
-        await page.reload();
-        await page.locator('input[type=file]').first().setInputFiles({
-            name: 'log.md', mimeType: 'text/markdown', buffer: Buffer.from('The keeper writes the log.\n\n'.repeat(30)),
-        });
-        await expect(page.getByLabel('Page number', { exact: true })).toBeVisible();
-        await page.getByRole('button', { name: 'Chat', exact: true }).click();
-        await page.getByRole('button', { name: 'Talk', exact: true }).click();
-        const says = page.getByRole('group', { name: 'Talk', exact: true }).getByRole('status');
-        await expect(says).toHaveText('Listening', { timeout: 20_000 });
-        await page.getByRole('button', { name: 'Reader', exact: true }).click();
-        await page.getByRole('button', { name: 'Mute', exact: true }).click();
-        await page.getByRole('button', { name: 'Unmute' }).click();
-        await page.waitForFunction(() => window.asked);
+        const status = await readyToTalk(page, 2);
+        await expect(status).toHaveText('Listening', { timeout: 20_000 });
+        await press(page, 'Reader');
+        await press(page, 'Mute');
+        await press(page, 'Unmute');
+        await page.waitForFunction(() => window.asked === 2);
+        await expect(status).toHaveText('Starting');                               // not "Listening" before it is there
         await act(page);
         await page.evaluate(() => window.arrive());
-        await expect.poll(() => page.evaluate(() => window.mics.map(track => track.readyState))).toEqual(['ended', 'ended']);
-        await expect(says).toHaveText(what === 'End' ? [] : ['Muted']);
+        await expect.poll(() => mics(page)).toEqual(['ended', 'ended']);
+        await expect(status).toHaveText(says);
     });
 }
+
+test('Unmute the browser refuses says so, and the next one works', async ({ page }) => {
+    const status = await readyToTalk(page, 2);
+    await expect(status).toHaveText('Listening', { timeout: 20_000 });
+    await press(page, 'Mute');
+    await press(page, 'Unmute');
+    await page.waitForFunction(() => window.asked === 2);
+    await page.evaluate(() => window.refuse());
+    await expect(status).toHaveText('Muted');
+    await expect(page.getByText(/^Microphone blocked/)).toBeVisible();
+    await press(page, 'Unmute');
+    await expect(status).toHaveText('Listening');
+    expect(await mics(page)).toEqual(['ended', 'live']);
+    await page.evaluate(() => window.say());                                       // and it does hear
+    await expect(status).toHaveText('Hearing you', { timeout: 8000 });
+});
+
+for (const [what, act] of [['Mute', page => press(page, 'Mute')], ['reading the page', page => press(page, 'Read')]]) {
+    test(`Talk still starting takes ${what} at its word`, async ({ page }) => {
+        const status = await readyToTalk(page, 1);
+        await page.waitForFunction(() => window.asked === 1, null, { timeout: 20_000 });
+        await press(page, 'Reader');
+        await expect(status).toHaveText('Starting');
+        await act(page);
+        await expect(status).toHaveText('Muted');
+        const reading = what !== 'Mute';
+        if (reading) await page.waitForFunction(() => window.clip?.currentTime > .1);
+        await page.evaluate(() => window.arrive());
+        await expect.poll(() => mics(page)).toEqual(['ended']);
+        await page.waitForTimeout(500);
+        await expect(status).toHaveText('Muted');
+        if (reading) expect(await page.evaluate(() => window.clip.paused)).toBe(false);
+        await press(page, 'Unmute');
+        await expect(status).toHaveText('Listening');
+        expect(await mics(page)).toEqual(['ended', 'live']);
+        if (reading) await page.waitForFunction(() => window.clip.paused);
+        await page.evaluate(() => window.say());
+        await expect(status).toHaveText('Hearing you', { timeout: 8000 });
+    });
+}
+
+// The first Talk loads about 15 MB before it needs a microphone.
+test('Talk still loading asks for no microphone while muted, and opens it when unmuted', async ({ page }) => {
+    let load;
+    const loading = new Promise(done => { load = done; });
+    await page.route('**/vad/*.onnx', async route => { await loading; await route.continue(); });
+    const wanted = page.waitForRequest('**/vad/*.onnx');
+    const status = await readyToTalk(page);
+    await wanted;
+    await press(page, 'Reader');
+    await press(page, 'Read');
+    await expect(status).toHaveText('Muted');
+    await page.waitForFunction(() => window.clip?.currentTime > .1);
+    await press(page, 'Unmute');
+    await expect(status).toHaveText('Starting');
+    await page.waitForFunction(() => window.clip.paused);
+    await press(page, 'Mute');
+    await expect(status).toHaveText('Muted');
+    load();
+    await page.waitForTimeout(2000);
+    expect(await mics(page)).toEqual([]);
+    await press(page, 'Unmute');
+    await expect(status).toHaveText('Listening', { timeout: 20_000 });
+    expect(await mics(page)).toEqual(['live']);
+});
+
+test('Talk that fails to start leaves no microphone on', async ({ page }) => {
+    await page.addInitScript(() => {
+        const load = AudioWorklet.prototype.addModule;
+        AudioWorklet.prototype.addModule = function (...args) { return window.mended ? load.apply(this, args) : Promise.reject(new DOMException('no', 'AbortError')); };
+    });
+    const status = await readyToTalk(page);
+    await expect(page.getByText("The microphone couldn't start.")).toBeVisible({ timeout: 20_000 });
+    await expect(status).toHaveCount(0);
+    await expect.poll(() => mics(page)).toEqual(['ended']);
+    await page.evaluate(() => { window.mended = true; });
+    await press(page, 'Talk');
+    await expect(status).toHaveText('Listening', { timeout: 20_000 });
+    expect(await mics(page)).toEqual(['ended', 'live']);
+});
+
+test('Talk begun in a new chat goes on in the chat it makes, and in no other', async ({ page }) => {
+    const status = await readyToTalk(page);
+    const asked = [];
+    page.on('request', r => { if (r.url().endsWith('/turns')) asked.push(new URL(r.url()).pathname.split('/').at(-2)); });
+    await expect(status).toHaveText('Listening', { timeout: 20_000 });
+    await openChat(page, 'Plain chat');                                            // nothing said yet
+    await expect(status).toHaveCount(0);
+    await expect.poll(() => mics(page)).toEqual(['ended']);
+
+    await press(page, 'New chat');
+    await press(page, 'Talk');
+    await expect(status).toHaveText('Listening', { timeout: 20_000 });
+    await page.evaluate(() => window.say());
+    await expect(status).toHaveText('Speaking', { timeout: 20_000 });              // the new chat has its id by now
+    expect(asked).toHaveLength(1);
+    expect(['s-hill', 's-plain']).not.toContain(asked[0]);
+    await openChat(page, 'Plain chat');
+    await expect(status).toHaveCount(0);
+    await expect.poll(() => mics(page)).toEqual(['ended', 'ended']);
+});
+
+test('End on a muted Talk leaves a reply being read aloud alone', async ({ page }) => {
+    const status = await readyToTalk(page);
+    await expect(status).toHaveText('Listening', { timeout: 20_000 });
+    await press(page, 'End');
+    await openChat(page, 'Plain chat');
+    await press(page, 'Talk');
+    await expect(status).toHaveText('Listening', { timeout: 20_000 });
+    await page.getByTitle('Read aloud', { exact: true }).click();
+    await page.waitForFunction(() => window.clip?.currentTime > .1);
+    await expect(status).toHaveText('Muted');
+    await press(page, 'End');
+    await expect(status).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.clip.paused)).toBe(false);
+});
+
+// The browser's own voice has no clip: one cancel() silences whoever is using it.
+test("End on a muted Talk leaves the page to the browser's own voice", async ({ page }) => {
+    await page.addInitScript(() => {
+        localStorage.setItem('neural-pdf-isLocalhost', 'false');
+        const synth = { speaking: false, getVoices: () => [], addEventListener() {}, removeEventListener() {}, pause() {}, resume() {},
+            speak() { this.speaking = true; }, cancel() { this.speaking = false; } };
+        Object.defineProperty(window, 'speechSynthesis', { value: synth });
+    });
+    const status = await readyToTalk(page);
+    await expect(status).toHaveText('Listening', { timeout: 20_000 });
+    await press(page, 'Reader');
+    await press(page, 'Read');
+    await expect(status).toHaveText('Muted');
+    await page.waitForFunction(() => window.speechSynthesis.speaking);
+    await press(page, 'End');
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.speechSynthesis.speaking)).toBe(true);
+});
+
+test('a choice of projects waits for its first message, through another chat and a reload', async ({ page }) => {
+    await start(page);
+    await olderChats(page);
+    await page.evaluate(() => localStorage.setItem('neural-pdf-selectedModel', '"ollama:test"'));
+    await page.reload();
+    await press(page, 'Chat');
+    await openChat(page, 'Hill chat');
+    await press(page, 'Project: Hill');
+    await page.getByRole('menuitem', { name: /^Choose projects/ }).click();
+    await page.getByRole('checkbox', { name: 'Harbor', exact: true }).check();
+    await press(page, 'Use 2 projects');
+    const chosen = page.getByRole('button', { name: 'Projects: Hill, Harbor' });
+    await expect(chosen).toBeVisible();
+    await openChat(page, 'Plain chat');
+    await expect(chosen).toHaveCount(0);
+    await openChat(page, 'Hill chat');
+    await expect(chosen).toBeVisible();
+    await page.reload();
+    await press(page, 'Chat');
+    await openChat(page, 'Hill chat');
+    await expect(chosen).toBeVisible();
+    const sent = page.waitForRequest(r => r.url().endsWith('/s-hill/turns'));
+    await page.getByRole('textbox', { name: 'Message' }).fill('What do both say?');
+    await page.keyboard.press('Enter');
+    expect((await sent).postDataJSON().context).toMatchObject({ project_ids: ['hill', 'harbor'], project_id: null });
+});
+
+test.describe('with a finger', () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    test('the window for choosing projects opens without the cursor in its search box', async ({ page }) => {
+        await start(page);
+        await page.getByRole('button', { name: /^View:/ }).click();
+        await page.getByRole('menu').getByText('Chat', { exact: true }).click();
+        const chip = page.getByRole('button', { name: 'No document' });
+        await chip.click();
+        await page.getByRole('menuitem', { name: /^Choose projects/ }).click();
+        const picker = page.getByRole('dialog', { name: 'Projects for this chat' });
+        await expect(picker).toBeFocused();                                        // the keyboard would cover the list
+        await audit(page);
+        await page.keyboard.press('Tab');
+        await expect(picker.getByRole('searchbox')).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(chip).toBeFocused();
+    });
+});
+
+test("Talk on a phone held sideways keeps clear of the Library's own buttons", async ({ page }) => {
+    await page.setViewportSize({ width: 568, height: 320 });
+    await start(page);
+    await mayTalk(page);
+    await page.reload();
+    const go = async name => {
+        await page.getByRole('button', { name: /^View:/ }).click();
+        await page.getByRole('menu').getByText(name, { exact: true }).click();
+    };
+    await go('Chat');
+    await press(page, 'Talk');
+    await expect(talkOn(page).getByRole('status').first()).toHaveText('Listening', { timeout: 20_000 });
+    await go('Library');
+    await page.waitForTimeout(400);                                                // it arrives with a little bounce
+    await inReach(page, talkOn(page));
+    const talk = await talkOn(page).boundingBox();
+    for (const name of ['New project', 'New group']) {
+        const button = await page.getByRole('button', { name }).boundingBox();
+        expect(button.y + button.height, name).toBeLessThanOrEqual(talk.y);
+    }
+});
 
 // The window for choosing projects opens from Talk's controls, which fold away by themselves: never with it open.
 test('choosing projects during Talk on a phone outlasts talking, the clock and Escape', async ({ page }) => {
