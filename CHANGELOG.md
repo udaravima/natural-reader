@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Reading a chat reply aloud no longer leaves text out. A long list counted as one sentence, took longer to voice than the browser waits, and was passed over without a word, often with the sentence after it. Lists and tables are now read item by item, and a very long sentence is cut at a comma, so the first sound comes sooner too. Talk does the same with bulleted lists and tables.
+- A part of a reply that gets no sound is tried again. If the voice doesn't answer, the reading pauses at that part and **Resume** goes on from there. In Talk, a message says that the rest of the reply is written in the chat, and Talk listens again. If only one part can't be voiced, a message shows which one and the reading goes on.
+- Short sentences such as "No." are read aloud in the chat. They used to be left out.
+- Interrupting Talk in the middle of a list keeps the items you already heard.
+- **Stop** also ends the voice requests under way, so the next thing read aloud starts sooner.
+- `KC_ADMIN_BASE_URL` lets the server reach Keycloak's admin API at a private address, so the public proxy can keep it closed. Admin → Overview has a **Keycloak administration** check, and a permission change that Keycloak refused says that it wasn't saved. [Setup](docs/DEPLOYMENT.md#keep-keycloak-administration-private).
+- Chat says why it failed: an expired session, no chat access, or a server error. Before, all of them read "Chat is offline".
+- New guide: [self-hosting checks for a home network](docs/SELF_HOSTING_CHECKS.md).
+
 ## [2.32.0] — 2026-12-31
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.32.0.md)

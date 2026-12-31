@@ -389,7 +389,7 @@ export default function App() {
     readSelection, stopSelectionRead,
     previewVoice, stopVoicePreview, downloadPageAudio, downloadTextAudio,
     downloadBookAudio, cancelBookDownload, clearCache,
-    synthesizeChat, playChatUrl, playChatSpeech, stopChatPlayback,
+    synthesizeChat, playChatUrl, playChatSpeech, holdChat, stopChatPlayback,
   } = ttsEngine;
 
   useEffect(() => {
@@ -406,7 +406,7 @@ export default function App() {
     currentDocId,
     userId: auth.user?.id ?? null,
     // The chat's replies speak with the chat voice (Kokoro, or Google when an admin chose it); documents don't.
-    synthesizeText: synthesizeChat, playChatUrl, playChatSpeech, stopChatPlayback,
+    synthesizeText: synthesizeChat, playChatUrl, playChatSpeech, holdChat, stopChatPlayback,
     showToast,
   });
 

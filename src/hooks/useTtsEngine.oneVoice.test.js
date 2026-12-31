@@ -55,6 +55,20 @@ describe('one voice at a time', () => {
         expect(playing.size).toBe(0);
     });
 
+    it('held at a part without a voice: paused until Resume, or until Stop', async () => {
+        const { result } = renderHook(() => useTtsEngine(props()));
+        let held;
+        act(() => { held = result.current.holdChat(); });
+        expect(result.current.chatPaused).toBe(true);
+        act(() => result.current.toggleChatPause());
+        await held;
+        expect(result.current.chatPaused).toBe(false);
+        act(() => { held = result.current.holdChat(); });
+        act(() => result.current.stopChatPlayback());
+        await held;
+        expect(result.current.chatPaused).toBe(false);
+    });
+
     it('pauses and resumes browser speech without repeating the utterance', async () => {
         const synth = window.speechSynthesis;
         synth.pause = vi.fn();
