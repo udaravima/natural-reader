@@ -1,6 +1,5 @@
 import { useChatFollowUp } from './useChatFollowUp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { markdownToSpeech } from '../utils/markdownToSpeech';
 import { apiFetch } from '../utils/apiFetch';
 import { makeSessionStore } from '../lib/sessionStore';
 import { MODELS_PATH, budgetDetail, formatResetAt } from '../lib/chatTransport';
@@ -9,13 +8,13 @@ import { applyEvent } from '../lib/chatEvents';
 import { describeRefusal, refusalMessage, PROJECT_NOT_FOUND } from '../lib/apiErrors';
 import { addPin as addPinReducer, removePin as removePinReducer, MAX_PINS } from './pins';
 import { truncationMessage } from './inference';
+import { createReplyCutter, replyTexts } from '../lib/speech/pieces';
+import { ask, drop, onlyThisOne, partMissed, voiceOf, whySilent } from '../lib/speech/steadyVoice';
 import { textAttachmentWire } from '../utils/attachment';
 import { useDocUse } from './useDocUse';
 import { useChatScope } from './useChatScope';
 import { usePersistedState } from './usePersistedState';
 
-const SENTENCE_TERMINATOR = /(?<=[.!?])\s+/;
-const MIN_TTS_LENGTH = 5;
 // A spoken turn can follow a stopped one at once, and the server may still be saving that one.
 const SAVE_WAIT_MS = 250;
 const SAVE_WAIT_TRIES = 12;
@@ -58,6 +57,7 @@ export function useChatEngine({
     synthesizeText,     // from useTtsEngine — returns Promise<blobUrl|null>
     playChatUrl,        // from useTtsEngine — plays a pre-fetched blob URL
     playChatSpeech,     // from useTtsEngine — Web Speech API fallback
+    holdChat,           // from useTtsEngine — waits for Resume (or Stop)
     stopChatPlayback,   // from useTtsEngine — silences chat audio + speech synthesis
     showToast,
 }) {
@@ -97,7 +97,7 @@ export function useChatEngine({
     // True from Send until the turn settles, including a legacy chat's import:
     // `isStreaming` is state, so a double Send in one render would miss it.
     const sendingRef = useRef(false);
-    const sentenceBufferRef = useRef('');
+    const [cutter] = useState(createReplyCutter);   // a reply read while it is written
     const messagesRef = useRef([]);
     messagesRef.current = messages;
     // Mirror of speakingMessageId for use inside async/then callbacks (avoids stale closures).
@@ -105,9 +105,10 @@ export function useChatEngine({
     const setSpeaking = (id) => { speakingMessageIdRef.current = id; setSpeakingMessageId(id); };
 
     // Prefetched playback queue. Each item:
-    //   { kind: 'kokoro', urlPromise: Promise<blobUrl|null> }
+    //   { kind: 'kokoro', text, url: Promise<blobUrl|null> }   (src/lib/speech/steadyVoice.js)
     //   { kind: 'fallback', text: string }
     const chatQueueRef = useRef([]);
+    const awaitedItemRef = useRef(null);   // off the queue, its sound not here yet
     const playbackGeneration = useRef(0);
     const chatPlayingRef = useRef(false);
     const chatPlaybackPromiseRef = useRef(Promise.resolve());
@@ -139,49 +140,58 @@ export function useChatEngine({
     // caused cascading per-sentence timeouts on long replies.
     const makeQueueItem = useCallback((spoken) => {
         const { isLocalhost } = ttsParamsRef.current;
-        if (!isLocalhost) return { kind: 'fallback', text: spoken, urlPromise: null };
-        return { kind: 'kokoro', text: spoken, urlPromise: null };
+        return { kind: isLocalhost ? 'kokoro' : 'fallback', text: spoken };
     }, []);
 
-    // Kick off synthesis for a queue item if it hasn't started yet. Idempotent.
-    const kickoffSynthesis = useCallback((item) => {
-        if (!item || item.kind !== 'kokoro' || item.urlPromise) return;
-        const { selectedVoice, playbackSpeed, requestTimeout } = ttsParamsRef.current;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), requestTimeout * 1000);
-        item.urlPromise = synthesizeText(item.text, {
-            voice: selectedVoice,
-            speed: playbackSpeed,
-            signal: controller.signal,
-        }).finally(() => clearTimeout(timeoutId));
+    const synthesizeItem = useCallback((text, signal, onRefused) => {
+        const { selectedVoice, playbackSpeed } = ttsParamsRef.current;
+        return synthesizeText(text, { voice: selectedVoice, speed: playbackSpeed, signal, onRefused });
     }, [synthesizeText]);
 
     // Drain the queue serially. Each iteration:
     //   1. shifts the current item
     //   2. kicks off synthesis for current + next two (bounded prefetch)
-    //   3. awaits the current item's URL and plays it
+    //   3. awaits the current item's URL and plays it. Without one, even after a second try, nothing is passed over in
+    //      silence: a text the voice can't say is told, and a voice that is gone holds the reading at that very item
+    //      until Resume.
     // New items pushed mid-playback (streaming auto-TTS) are picked up automatically.
     const runChatPlayback = useCallback(async () => {
         const generation = playbackGeneration.current;
+        const over = () => generation !== playbackGeneration.current || !chatPlayingRef.current;
+        let spoke = false;
+        const how = {
+            synthesize: synthesizeItem, limitMs: () => ttsParamsRef.current.requestTimeout * 1000, over, spoke: () => spoke,
+        };
         while (chatQueueRef.current.length > 0) {
-            if (generation !== playbackGeneration.current || !chatPlayingRef.current) return;
+            if (over()) return;
             const item = chatQueueRef.current.shift();
             try {
                 if (item.kind === 'kokoro') {
-                    kickoffSynthesis(item);
+                    awaitedItemRef.current = item;
+                    ask(item, synthesizeItem);
                     // Prefetch the next two so they're ready by the time the loop reaches them.
-                    if (chatQueueRef.current[0]) kickoffSynthesis(chatQueueRef.current[0]);
-                    if (chatQueueRef.current[1]) kickoffSynthesis(chatQueueRef.current[1]);
-                    const url = await item.urlPromise;
-                    if (generation !== playbackGeneration.current || !chatPlayingRef.current) {
-                        if (url) URL.revokeObjectURL(url);
-                        return;
+                    chatQueueRef.current.slice(0, 2).filter((next) => next.kind === 'kokoro')
+                        .forEach((next) => ask(next, synthesizeItem));
+                    const url = await voiceOf(item, how);
+                    if (over()) return;   // whatever stopped it has freed the sound (drainQueueAndRevoke)
+                    if (!url) {
+                        const passOver = await onlyThisOne(item, chatQueueRef.current.filter((later) => later.kind === 'kokoro'), how);
+                        if (over()) return;
+                        if (passOver) {
+                            showToast?.(partMissed(item.text), 5000);
+                            continue;
+                        }
+                        awaitedItemRef.current = null;
+                        chatQueueRef.current.unshift({ kind: item.kind, text: item.text });
+                        showToast?.(`${whySilent(item.refusal?.reason)} Reading is paused: press Resume to try again.`, 8000);
+                        await holdChat();
+                        continue;
                     }
-                    if (!url) continue; // synthesis failed silently — skip and keep going
+                    awaitedItemRef.current = null;
+                    spoke = true;
                     await playChatUrl(url);
                     URL.revokeObjectURL(url);
                 } else {
-                    if (generation !== playbackGeneration.current || !chatPlayingRef.current) return;
                     await playChatSpeech(item.text);
                 }
             } catch (e) {
@@ -189,7 +199,7 @@ export function useChatEngine({
             }
         }
         if (generation === playbackGeneration.current) chatPlayingRef.current = false;
-    }, [playChatUrl, playChatSpeech, kickoffSynthesis]);
+    }, [playChatUrl, playChatSpeech, holdChat, synthesizeItem, showToast]);
 
     const ensurePlaybackRunning = useCallback(() => {
         if (chatPlayingRef.current) return;
@@ -197,24 +207,19 @@ export function useChatEngine({
         chatPlaybackPromiseRef.current = runChatPlayback();
     }, [runChatPlayback]);
 
-    const enqueueTts = useCallback((text) => {
-        if (!chatAutoTts) return;
-        // Strip markdown markup so the TTS doesn't vocalize "star star bold".
-        const spoken = markdownToSpeech(text).trim();
-        if (spoken.length < MIN_TTS_LENGTH) return;
-        chatQueueRef.current.push(makeQueueItem(spoken));
+    // `texts` come from pieces.js: what to say, without the markdown.
+    const enqueueTts = useCallback((texts) => {
+        if (!chatAutoTts || texts.length === 0) return;
+        chatQueueRef.current.push(...texts.map(makeQueueItem));
         ensurePlaybackRunning();
     }, [chatAutoTts, makeQueueItem, ensurePlaybackRunning]);
 
-    // Drop any pending Kokoro URLs in the queue when we cancel — they'd leak otherwise.
+    // Stops asking for what won't be played, so the server is free for what is, and frees the sound that came.
     const drainQueueAndRevoke = () => {
-        const items = chatQueueRef.current;
+        const items = [...(awaitedItemRef.current ? [awaitedItemRef.current] : []), ...chatQueueRef.current];
+        awaitedItemRef.current = null;
         chatQueueRef.current = [];
-        for (const item of items) {
-            if (item.kind === 'kokoro' && item.urlPromise) {
-                item.urlPromise.then(url => { if (url) URL.revokeObjectURL(url); }).catch(() => {});
-            }
-        }
+        items.forEach((item) => drop(item, URL.revokeObjectURL));
     };
 
     // ----- SESSION MANAGEMENT -----
@@ -360,7 +365,7 @@ export function useChatEngine({
         drainQueueAndRevoke();
         stopChatPlayback();
         setSpeaking(null);
-        sentenceBufferRef.current = '';
+        cutter.clear();
 
         refreshProfiles();   // an admin may have changed the list since: the chat shows who answers it
         const record = await sessionStore.getSession(id);
@@ -392,7 +397,7 @@ export function useChatEngine({
         drainQueueAndRevoke();
         stopChatPlayback();
         setSpeaking(null);
-        sentenceBufferRef.current = '';
+        cutter.clear();
 
         setMessages([]);
         setPins([]);
@@ -432,19 +437,6 @@ export function useChatEngine({
     useEffect(() => {
         refreshSessions();
     }, [refreshSessions]);
-
-    // Flush any complete sentences from the rolling buffer; keep the trailing
-    // partial fragment for the next chunk.
-    const flushBufferedSentences = useCallback(() => {
-        const buf = sentenceBufferRef.current;
-        const parts = buf.split(SENTENCE_TERMINATOR);
-        if (parts.length <= 1) return;
-        // Last element is the (possibly incomplete) trailing fragment — keep it.
-        sentenceBufferRef.current = parts[parts.length - 1];
-        for (let i = 0; i < parts.length - 1; i++) {
-            enqueueTts(parts[i]);
-        }
-    }, [enqueueTts]);
 
     // Every configured provider's models: [{id, provider, kind, name, capabilities}].
     const refreshModels = useCallback(async () => {
@@ -492,21 +484,11 @@ export function useChatEngine({
         // Cancel any current playback + queued sentences before starting fresh.
         stopSpeaking();
 
-        const cleaned = markdownToSpeech(msg.content).trim();
-        if (!cleaned) return;
-        const sentences = cleaned
-            .replace(/\s+/g, ' ')
-            .split(SENTENCE_TERMINATOR)
-            .filter(s => s.trim().length >= MIN_TTS_LENGTH);
-        if (sentences.length === 0) return;
+        const texts = replyTexts(msg.content);
+        if (texts.length === 0) return;
 
         setSpeaking(messageId);
-        // Eagerly fire synthesis for ALL sentences in parallel — Kokoro serializes
-        // server-side anyway, so the first finishes quickly and later ones overlap
-        // with playback of earlier ones. No audible gaps.
-        for (const s of sentences) {
-            chatQueueRef.current.push(makeQueueItem(s));
-        }
+        chatQueueRef.current.push(...texts.map(makeQueueItem));
         ensurePlaybackRunning();
         // When the queue drains, clear the indicator — but only if we're still
         // speaking the same message (a later speakMessage / stopSpeaking may have replaced us).
@@ -535,7 +517,7 @@ export function useChatEngine({
         // Hard stop: silence current audio, drop any queued sentences, reset playback state.
         // The user wants silence, not a partial sentence finishing.
         stopSpeaking();
-        sentenceBufferRef.current = '';
+        cutter.clear();
         setIsStreaming(false);
     }, [stopSpeaking, requestStop]);
 
@@ -635,7 +617,7 @@ export function useChatEngine({
             ...(retryId ? prev.slice(0, -2) : heard ? prev.map((m) => (m.id === heard.messageId ? { ...m, content: m.content.slice(0, heard.chars) } : m)) : prev),
             retryId ? original[0] : { role: 'user', content: trimmed, attachments: cleanAttachments.map((a) => (a.kind === 'text' ? textAttachmentWire(a).meta : a)), id: userId, timestamp: now, model: selectedModel },
             { role: 'assistant', content: '', thinking: '', id: assistantId, timestamp: now + 1, status: 'streaming', model: selectedModel }]);
-        sentenceBufferRef.current = '';
+        cutter.clear();
         sendingRef.current = true;
         setIsStreaming(true);
         if (readAloud && speakingMessageIdRef.current !== null) stopSpeaking();
@@ -738,15 +720,13 @@ export function useChatEngine({
                         replyText += '\n\n';
                         spoken?.onText('\n\n');
                         if (generation === playbackGeneration.current && modeForThisMsg === 'streaming') {
-                            sentenceBufferRef.current += '\n\n';
-                            flushBufferedSentences();
+                            enqueueTts(cutter.feed('\n\n'));
                         }
                     } else if (ev.type === 'text-delta') {
                         replyText += ev.delta || '';
                         spoken?.onText(ev.delta || '');
                         if (generation === playbackGeneration.current && modeForThisMsg === 'streaming') {
-                            sentenceBufferRef.current += ev.delta || '';
-                            flushBufferedSentences();
+                            enqueueTts(cutter.feed(ev.delta || ''));
                         }
                     } else if (ev.type === 'data-notice') {
                         showToast?.(ev.message, 4000);
@@ -768,13 +748,9 @@ export function useChatEngine({
             }
             if (completed) {
                 if (generation === playbackGeneration.current && modeForThisMsg === 'streaming') {
-                    const tail = sentenceBufferRef.current.trim();
-                    if (tail) enqueueTts(tail);
-                    sentenceBufferRef.current = '';
+                    enqueueTts(cutter.flush());
                 } else if (readAloud && generation === playbackGeneration.current) {
-                    replyText.replace(/\s+/g, ' ').split(SENTENCE_TERMINATOR)
-                        .filter((s) => s.trim().length >= MIN_TTS_LENGTH)
-                        .forEach(enqueueTts);
+                    enqueueTts(replyTexts(replyText));
                 }
             }
         } catch (e) {
@@ -829,7 +805,7 @@ export function useChatEngine({
         }
         return refused ? giveBack : { sent: true };
     }, [selectedModel, chatTtsMode, chatAutoTts, apiHost, apiPort, currentDocId, readScope, adoptScope, restoreScope, clearProject, forgetScope,
-        sessionStore, showToast, requestStop, stopSpeaking, flushBufferedSentences, enqueueTts, refreshSessions, refreshEvents, refreshModels]);
+        sessionStore, showToast, requestStop, stopSpeaking, cutter, enqueueTts, refreshSessions, refreshEvents, refreshModels]);
 
     // A reloaded chat whose reply the server is still writing: re-read it until
     // it settles. Server-side stale recovery (spec §5.5) guarantees it does,

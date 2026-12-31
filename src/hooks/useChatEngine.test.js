@@ -32,7 +32,7 @@ const baseProps = (over = {}) => ({
     isLocalhost: false, selectedVoice: 'af_heart',
     playbackSpeed: 1, requestTimeout: 15, apiHost: '', apiPort: '8000', currentDocId: 'a'.repeat(64),
     synthesizeText: vi.fn(), playChatUrl: vi.fn(), playChatSpeech: vi.fn(), stopChatPlayback: vi.fn(),
-    showToast: vi.fn(), ...over,
+    holdChat: vi.fn(async () => {}), showToast: vi.fn(), ...over,
 });
 
 beforeEach(() => {
@@ -334,6 +334,165 @@ describe('useChatEngine — server-managed inference', () => {
         await waitFor(() => expect(result.current.availableModels).toEqual(models));
         await act(async () => { await result.current.sendMessage('Hi'); });
         expect(postTurn.mock.calls[0][0].body).not.toHaveProperty('settings');
+    });
+});
+
+describe('useChatEngine — reading a reply aloud loses nothing', () => {
+    const REPLY = 'What to do:\n\n- Clean the lens\n- Oil the hinges\n\nNo. That is all.';
+    const TEXTS = ['What to do:', 'Clean the lens.', 'Oil the hinges.', 'No.', 'That is all.'];
+    const turnSaying = (text, size = 5) => {
+        const events = loadFixture('plain');
+        const at = events.findIndex((e) => e.type === 'text-delta');
+        const deltas = text.match(new RegExp(`[\\s\\S]{1,${size}}`, 'g')).map((delta) => ({ ...events[at], delta }));
+        return ok([...events.slice(0, at), ...deltas, ...events.slice(at).filter((e) => e.type !== 'text-delta')]);
+    };
+    // The voice says every text as `blob:<text>`, except what `fails` answers for.
+    const voice = (fails = () => null) => {
+        const asked = [];
+        const synthesizeText = vi.fn(async (text, { onRefused }) => {
+            asked.push(text);
+            const failure = fails(text, asked.filter((t) => t === text).length);
+            await new Promise((resolve) => { setTimeout(resolve, 1); });   // no server answers at once
+            if (failure?.status) onRefused?.(failure);
+            return failure ? null : `blob:${text}`;
+        });
+        return { asked, synthesizeText };
+    };
+    const reading = async (over = {}, reply = REPLY) => {
+        postTurn.mockResolvedValue(turnSaying(reply));
+        const heard = [];
+        const props = baseProps({ isLocalhost: true, playChatUrl: vi.fn(async (url) => { heard.push(url.slice(5)); }), ...over });
+        const { result } = renderHook(() => useChatEngine(props));
+        await act(async () => { await result.current.sendMessage('Hi'); });
+        const readAloud = () => act(async () => { result.current.speakMessage(result.current.messages[1].id); });
+        return { heard, props, result, readAloud };
+    };
+    beforeEach(() => { URL.revokeObjectURL = vi.fn(); });
+
+    it.each([['streaming'], ['after-complete']])('read by itself (%s): every item and every short sentence', async (chatTtsMode) => {
+        const { synthesizeText } = voice();
+        const { heard, result } = await reading({ chatAutoTts: true, chatTtsMode, synthesizeText });
+        await waitFor(() => expect(result.current.speakingMessageId).toBeNull());
+        expect(heard).toEqual(TEXTS);
+    });
+
+    it('read with the Read aloud button: the same', async () => {
+        const { synthesizeText } = voice();
+        const { heard, result, readAloud } = await reading({ synthesizeText });
+        await readAloud();
+        await waitFor(() => expect(result.current.speakingMessageId).toBeNull());
+        expect(heard).toEqual(TEXTS);
+    });
+
+    it('a part that failed once is asked for again, and is heard in its place', async () => {
+        const { synthesizeText } = voice((text, time) => (text === 'Clean the lens.' && time === 1 ? { why: 'late' } : null));
+        const { heard, props, result, readAloud } = await reading({ synthesizeText });
+        await readAloud();
+        await waitFor(() => expect(result.current.speakingMessageId).toBeNull(), { timeout: 4000 });
+        expect(heard).toEqual(TEXTS);
+        expect(props.showToast).not.toHaveBeenCalled();
+    });
+
+    it('a part the voice refuses is told, and the reading goes on', async () => {
+        const { synthesizeText } = voice((text) => (text === 'Oil the hinges.' ? { status: 500, reason: null } : null));
+        const { heard, props, result, readAloud } = await reading({ synthesizeText });
+        await readAloud();
+        await waitFor(() => expect(result.current.speakingMessageId).toBeNull(), { timeout: 4000 });
+        expect(heard).toEqual(TEXTS.filter((t) => t !== 'Oil the hinges.'));
+        expect(props.showToast).toHaveBeenCalledExactlyOnceWith('This part couldn\'t be read aloud: “Oil the hinges.”', 5000);
+        expect(props.holdChat).not.toHaveBeenCalled();
+    });
+
+    it('a voice that is gone holds the reading there, and Resume goes on from that very part', async () => {
+        let gone = true;
+        const { synthesizeText } = voice((text) => (gone && text !== 'What to do:' ? { why: 'no answer' } : null));
+        let resume;
+        const holdChat = vi.fn(() => new Promise((resolve) => { resume = resolve; }));
+        const { heard, props, result, readAloud } = await reading({ synthesizeText, holdChat });
+        await readAloud();
+        await waitFor(() => expect(holdChat).toHaveBeenCalledOnce(), { timeout: 4000 });
+        expect(heard).toEqual(['What to do:']);
+        expect(result.current.speakingMessageId).not.toBeNull();   // its Resume and Stop are there
+        expect(props.showToast).toHaveBeenCalledExactlyOnceWith(
+            "The voice didn't answer. Reading is paused: press Resume to try again.", 8000);
+        gone = false;
+        await act(async () => { resume(); });
+        await waitFor(() => expect(result.current.speakingMessageId).toBeNull(), { timeout: 4000 });
+        expect(heard).toEqual(TEXTS);
+    });
+
+    it('a refusal for everything is asked once, and says the server\'s reason', async () => {
+        const { asked, synthesizeText } = voice(() => ({ status: 403, reason: 'Reading aloud needs read-aloud access.' }));
+        const holdChat = vi.fn(() => new Promise(() => {}));
+        const { props, readAloud } = await reading({ synthesizeText, holdChat });
+        await readAloud();
+        await waitFor(() => expect(holdChat).toHaveBeenCalledOnce());
+        expect(asked.filter((t) => t === 'What to do:')).toHaveLength(1);
+        expect(props.showToast).toHaveBeenCalledExactlyOnceWith(
+            'Reading aloud needs read-aloud access. Reading is paused: press Resume to try again.', 8000);
+    });
+
+    it('several parts in a row the voice can\'t say are told, one after the other, and never hold it up', async () => {
+        const { synthesizeText } = voice((text) => (['Oil the hinges.', 'No.'].includes(text) ? { status: 500, reason: null } : null));
+        const { heard, props, result, readAloud } = await reading({ synthesizeText });
+        await readAloud();
+        await waitFor(() => expect(result.current.speakingMessageId).toBeNull(), { timeout: 9000 });
+        expect(heard).toEqual(['What to do:', 'Clean the lens.', 'That is all.']);
+        expect(props.showToast.mock.calls.map(([m]) => m)).toEqual(
+            [expect.stringContaining('“Oil the hinges.”'), expect.stringContaining('“No.”')]);
+        expect(props.holdChat).not.toHaveBeenCalled();
+    }, 12000);
+
+    it('nor does the last part of the reply', async () => {
+        const { synthesizeText } = voice((text) => (text === 'That is all.' ? { status: 500, reason: null } : null));
+        const { heard, props, result, readAloud } = await reading({ synthesizeText });
+        await readAloud();
+        await waitFor(() => expect(result.current.speakingMessageId).toBeNull(), { timeout: 5000 });
+        expect(heard).toEqual(TEXTS.slice(0, -1));
+        expect(props.holdChat).not.toHaveBeenCalled();
+    });
+
+    it.each([[502, null], [503, "Google's quota for voices is used up for now"], [429, null], [500, null]])(
+        'Resume while the server still answers %i loses nothing', async (status, reason) => {
+            let down = true;
+            const { synthesizeText } = voice((text) => (down && text !== 'What to do:' ? { status, reason } : null));
+            const resumes = [];
+            const holdChat = vi.fn(() => new Promise((resolve) => { resumes.push(resolve); }));
+            const { heard, result, readAloud } = await reading({ synthesizeText, holdChat });
+            await readAloud();
+            for (const time of [1, 2]) {
+                await waitFor(() => expect(holdChat).toHaveBeenCalledTimes(time), { timeout: 5000 });
+                if (time === 2) down = false;
+                await act(async () => { resumes.at(-1)(); });
+            }
+            await waitFor(() => expect(result.current.speakingMessageId).toBeNull(), { timeout: 5000 });
+            expect(heard).toEqual(TEXTS);
+        }, 15000);
+
+    it('a server that restarts is not the text\'s fault, though the next part has its sound already', async () => {
+        const { synthesizeText } = voice((text, time) => (text === 'Clean the lens.' && time <= 2 ? { status: 502, reason: null } : null));
+        const { heard, props, result, readAloud } = await reading({ synthesizeText });
+        await readAloud();
+        await waitFor(() => expect(result.current.speakingMessageId).toBeNull(), { timeout: 5000 });
+        expect(props.holdChat).toHaveBeenCalledOnce();
+        expect(heard).toEqual(TEXTS);
+    });
+
+    it('Stop ends the requests under way, and nothing is asked or told afterwards', async () => {
+        const signals = [];
+        const synthesizeText = vi.fn((_text, { signal }) => new Promise((resolve) => {
+            signals.push(signal);
+            signal.addEventListener('abort', () => resolve(null));
+        }));
+        const { props, result, readAloud } = await reading({ synthesizeText });
+        await readAloud();
+        expect(signals).toHaveLength(3);
+        await act(async () => { result.current.stopSpeaking(); });
+        expect(signals.every((s) => s.aborted)).toBe(true);
+        await new Promise((resolve) => { setTimeout(resolve, 1200); });
+        expect(synthesizeText).toHaveBeenCalledTimes(3);
+        expect(props.showToast).not.toHaveBeenCalled();
+        expect(props.holdChat).not.toHaveBeenCalled();
     });
 });
 

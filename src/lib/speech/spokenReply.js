@@ -1,14 +1,20 @@
+import { ask, drop, onlyThisOne, voiceOf } from './steadyVoice';
+
 const AHEAD = 2;              // sentences synthesized before they're needed: enough to leave no gap
 const HEARD_SHARE = 0.5;      // of a sentence played before it counts as heard
 
 /**
  * One reply, read aloud a sentence at a time. It keeps its place through a pause, and knows how much was really
  * heard: `audio` is the clock for that, never the time since the reply began, which runs ahead of the sound.
- * Sentences are `{ text, end }` (sentences.js). `synthesize(text, signal)` resolves to a blob URL, or null.
+ * Sentences are `{ text, end }` (pieces.js). `synthesize` and `limitMs`, how long one may take: steadyVoice.js.
+ * `onTrouble({ text, reason, goesOn })`: that text has no sound. Without `goesOn` the voice is gone, and the reply
+ * stops being spoken.
  */
-export function createSpokenReply({ synthesize, audio, revoke = URL.revokeObjectURL, onPlaying, onSentence }) {
+export function createSpokenReply({
+  synthesize, audio, revoke = URL.revokeObjectURL, onPlaying, onSentence, onTrouble, limitMs = () => 15000, retryMs,
+}) {
   const queue = [];
-  const controller = new AbortController();
+  let waiting = null;     // the sentence whose sound is awaited
   let current = null;
   let heard = 0;          // where the last finished sentence ends
   let paused = false;
@@ -18,17 +24,25 @@ export function createSpokenReply({ synthesize, audio, revoke = URL.revokeObject
   let startedSound = false;
   let wake = () => {};
   const sleep = () => new Promise((resolve) => { wake = resolve; });
-  const stopping = new Promise((resolve) => {
-    controller.signal.addEventListener('abort', () => resolve(null));
-  });
-  const free = (item) => item.url?.then((url) => { if (url) revoke(url); });
+  let stopWaiting;
+  const stopping = new Promise((resolve) => { stopWaiting = () => resolve(null); });
+  const how = { synthesize, limitMs, retryMs, over: () => stopped, spoke: () => startedSound };
 
-  const fetchAudio = (item) => {
-    if (!item || item.url) return;
-    item.url = Promise.resolve(synthesize(item.text, controller.signal)).catch(() => null);
+  const fetchAhead = () => queue.slice(0, AHEAD).forEach((item) => ask(item, synthesize));
+
+  const stop = () => {
+    stopped = true;
+    [...(waiting ? [waiting] : []), ...queue.splice(0)].forEach((item) => drop(item, revoke));
+    stopWaiting();
+    audio.pause();
+    audio.onended?.();
+    wake();
   };
 
-  const fetchAhead = () => queue.slice(0, AHEAD).forEach(fetchAudio);
+  const onlyThis = async (item) => {
+    while (queue.length === 0 && !closed && !stopped) await sleep();   // the reply may still be being written
+    return onlyThisOne(item, queue, how);
+  };
 
   const play = (url) => new Promise((resolve) => {
     audio.onended = resolve;
@@ -48,12 +62,22 @@ export function createSpokenReply({ synthesize, audio, revoke = URL.revokeObject
         continue;
       }
       const item = queue.shift();
-      fetchAudio(item);
+      waiting = item;
+      ask(item, synthesize);
       fetchAhead();
-      const url = await Promise.race([item.url, stopping]);   // a stuck synthesis must not hold up a stop
+      const url = await Promise.race([voiceOf(item, how), stopping]);   // a stuck synthesis must not hold up a stop
       while (paused && !stopped) await sleep();
-      if (stopped) { free(item); return; }
-      if (!url) continue;
+      if (stopped) return;
+      waiting = null;
+      if (!url) {
+        const goesOn = item.refusal
+          ? await Promise.race([onlyThis(item), stopping]) : false;
+        if (stopped) return;
+        onTrouble?.({ text: item.text, reason: item.refusal?.reason ?? null, goesOn });
+        if (goesOn) continue;
+        stop();
+        return;
+      }
       current = item;
       onSentence?.(item.text);
       await play(url);
@@ -89,14 +113,7 @@ export function createSpokenReply({ synthesize, audio, revoke = URL.revokeObject
       if (current) audio.play().catch(() => {});
       wake();
     },
-    stop() {
-      stopped = true;
-      controller.abort();
-      audio.pause();
-      queue.splice(0).forEach(free);
-      audio.onended?.();
-      wake();
-    },
+    stop,
     heardChars() {
       const played = current && audio.duration > 0 && audio.currentTime / audio.duration > HEARD_SHARE;
       return played ? current.end : heard;
