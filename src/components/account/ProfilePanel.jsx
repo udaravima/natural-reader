@@ -33,7 +33,8 @@ async function failure(res) {
  * Settings → Profile: your picture, where your name and password live, and
  * the browsers signed in to your account. The name and email come from the
  * sign-in provider at every sign-in, so they are changed there
- * (user.account_url, null when the server knows no such page).
+ * (user.account_url, null when the server knows no such page). So does the
+ * picture, until you upload or remove one here (user.avatar_source).
  */
 export function ProfilePanel({ theme, apiHost, apiPort, user, onUserChanged, showToast }) {
     const fileRef = useRef(null);
@@ -74,7 +75,7 @@ export function ProfilePanel({ theme, apiHost, apiPort, user, onUserChanged, sho
                 method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob,
             });
             if (!res.ok) throw new Error(await failure(res));
-            onUserChanged?.({ avatar_url: (await res.json()).avatar_url });
+            onUserChanged?.({ avatar_url: (await res.json()).avatar_url, avatar_source: 'own', avatar_pending: false });
         } catch (err) {
             setError(err.message);
         } finally {
@@ -88,7 +89,21 @@ export function ProfilePanel({ theme, apiHost, apiPort, user, onUserChanged, sho
         try {
             const res = await apiFetch(apiHost, apiPort, '/v1/auth/me/avatar', { method: 'DELETE' });
             if (!res.ok) throw new Error(await failure(res));
-            onUserChanged?.({ avatar_url: null });
+            onUserChanged?.({ avatar_url: null, avatar_source: 'none', avatar_pending: false });
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const takeSignInPicture = async () => {
+        setBusy(true);
+        setError(null);
+        try {
+            const res = await apiFetch(apiHost, apiPort, '/v1/auth/me/avatar/provider', { method: 'POST' });
+            if (!res.ok) throw new Error(await failure(res));
+            onUserChanged?.({ avatar_url: (await res.json()).avatar_url, avatar_source: 'provider', avatar_pending: false });
         } catch (err) {
             setError(err.message);
         } finally {
@@ -109,6 +124,9 @@ export function ProfilePanel({ theme, apiHost, apiPort, user, onUserChanged, sho
     };
 
     const name = user?.name || user?.email || 'You';
+    // The sign-in account has a picture and it isn't the one shown: you chose another or none, or it couldn't be had.
+    const offersSignInPicture = Boolean(user?.provider_picture) && !user.avatar_pending
+        && !(user.avatar_source === 'provider' && user.avatar_url);
     const others = (browsers || []).filter((b) => !b.current);
     const linkBtn = 'text-xs underline text-blue-500 disabled:opacity-40 disabled:no-underline';
 
@@ -119,12 +137,17 @@ export function ProfilePanel({ theme, apiHost, apiPort, user, onUserChanged, sho
                 <div className="flex flex-col gap-1 min-w-0">
                     <p className={`text-sm font-bold truncate ${theme.text}`}>{name}</p>
                     {user?.email && <p className={`text-xs truncate ${theme.textMuted}`}>{user.email}</p>}
-                    <div className="flex items-center gap-3 mt-1">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
                         <button onClick={() => fileRef.current?.click()} disabled={busy} className={linkBtn}>
                             {user?.avatar_url ? 'Change picture' : 'Add a picture'}
                         </button>
                         {user?.avatar_url && (
                             <button onClick={removePicture} disabled={busy} className={linkBtn}>Remove</button>
+                        )}
+                        {offersSignInPicture && (
+                            <button onClick={takeSignInPicture} disabled={busy} className={linkBtn}>
+                                Use my sign-in picture
+                            </button>
                         )}
                         {busy && <Loader2 size={12} className="animate-spin" />}
                     </div>

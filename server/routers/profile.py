@@ -1,8 +1,9 @@
 """Settings → Profile: a profile picture, and the browsers signed in.
 
 Name, email, password and two-step sign-in belong to the sign-in provider
-(Keycloak), which refreshes the name and email at every sign-in; /v1/auth/me
-says where its account page is (account_url)."""
+(Keycloak), which refreshes the name and email at every sign-in, and the
+picture until the person chooses their own; /v1/auth/me says where its account
+page is (account_url)."""
 from __future__ import annotations
 
 import os
@@ -52,6 +53,19 @@ async def delete_avatar(principal: deps.Principal = Depends(deps.require_full_cr
                         conn=Depends(deps.get_conn, scope="function")):
     await avatars.remove(conn, principal.user_id)
     return Response(status_code=204)
+
+
+@router.post("/v1/auth/me/avatar/provider")
+async def use_provider_avatar(principal: deps.Principal = Depends(deps.require_full_credential)):
+    """Back to the sign-in account's picture, after an upload or a removal. It is fetched now, with no database
+    connection held meanwhile."""
+    has, updated = await avatars.use_provider(principal.user_id)
+    if not has:
+        raise refusal(404, "not_found", "Your sign-in account has no picture.")
+    if updated is None:
+        raise refusal(502, "picture_unavailable",
+                      "Couldn't get the picture from your sign-in account. Nothing was changed.")
+    return {"avatar_url": avatars.url(principal.user_id, updated)}
 
 
 @router.get("/v1/users/{user_id}/avatar")
