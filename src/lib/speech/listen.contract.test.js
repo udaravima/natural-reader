@@ -52,4 +52,15 @@ describe('vad-web, as listen.js uses it', () => {
     expect(source).toMatch(/this\.frameProcessor = frameProcessor;/);
     expect(source.match(/new frame_processor_1\.FrameProcessor\(/g)).toHaveLength(1);
   });
+
+  // listen.js opens the microphone itself and goes by `listening` to know what the library is doing.
+  it('MicVAD can load without starting, and `listening` says whether it runs', () => {
+    const require = createRequire(import.meta.url);
+    const source = readFileSync(require.resolve('@ricky0123/vad-web/dist/real-time-vad.js'), 'utf8');
+    expect(source).toMatch(/if \(fullOptions\.startOnLoad\)/);
+    expect(source.match(/this\.listening = true;/g)).toHaveLength(2);     // the first start, and a later one
+    expect(source.match(/this\.listening = false;/g).length).toBeGreaterThanOrEqual(1);
+    expect(source).toMatch(/this\._stream = await this\.options\.getStream\(\);/);
+    expect(source).toMatch(/this\._stream = await this\.options\.resumeStream\(stream\);/);
+  });
 });

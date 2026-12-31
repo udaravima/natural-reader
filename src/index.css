@@ -363,6 +363,12 @@ button:enabled { cursor: pointer; }
 @media (width < 48rem) {
   body:has(.read-selection) .floating-voices { bottom: 12rem; }
 }
+/* On a phone held sideways that is half the screen up, over the Library's own buttons. Only the Reader has controls
+   down there to keep clear of. Talk says what it is doing beside its buttons there, not above them. */
+@media (height <= 500px) {
+  .floating-voices-low { bottom: .5rem; }
+  .floating-voices-low .floating-talk > div:last-child { flex-direction: row; gap: .625rem; }
+}
 /* The floating pause button of a reply being read aloud (ReadAloudBubble.jsx). */
 @media (prefers-reduced-motion: no-preference) {
   .read-aloud-bubble, .floating-talk { animation: read-aloud-in .25s cubic-bezier(.2, 1.4, .4, 1); }

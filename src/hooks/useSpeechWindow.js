@@ -41,13 +41,18 @@ export function useSpeechStatus({ apiHost, apiPort, allowed }) {
  * lib/speech/conversation.js. As with useVoiceInput, the microphone is released on every way out, a stream that
  * arrives after the person left included: a recording light left on is a privacy failure.
  * `onListening` runs when the microphone opens, at the start and after Mute: whatever is read aloud stops.
+ *
+ * `muted` is what the person asked for last, from the moment Talk is pressed, so the button always says what its next
+ * press does. The microphone follows, as soon as the browser lets it; until it is open, `phase` says 'starting'.
  */
 export function useSpeechWindow(props) {
   const [phase, setPhase] = useState('off');
+  const [opening, setOpening] = useState(false);   // unmuted, and the browser hasn't given the microphone yet
   const [clips, setClips] = useState([]);
   const [muted, setMuted] = useState(false);
   const [microphone, setMicrophone] = useState(null);   // what the browser applied: a phone may keep its own gain
-  const run = useRef(null);      // { conversation, mic, audio } while it's on
+  const run = useRef(null);      // { conversation, mic, audio, begun } while it's on. `mic` is null until it has loaded
+  const hush = useRef(false);    // `muted`, for code that can't wait for a render
   const session = useRef(0);     // bumped by every start and end: a late microphone sees a new number
   const wish = useRef(0);        // bumped by every mute, unmute and end: a slow unmute sees that it was overtaken
   const ear = useRef(null);      // the person's voice (createEar) and the reply's player, for the drawing in Talk
@@ -88,7 +93,7 @@ export function useSpeechWindow(props) {
     const current = run.current;
     run.current = null;
     current?.conversation.end();
-    current?.mic.destroy();
+    current?.mic?.destroy();
     awake.current?.release().catch(() => {});
     awake.current = null;
   }, []);
@@ -103,13 +108,28 @@ export function useSpeechWindow(props) {
     awake.current = lock;
   }, []);
 
+  const mute = useCallback((quiet) => {
+    wish.current += 1;
+    hush.current = quiet;
+    setMuted(quiet);
+    setOpening(false);
+    return wish.current;
+  }, []);
+
+  const end = useCallback(() => {
+    close();
+    setPhase('off');
+    mute(false);
+  }, [close, mute]);
+
   const start = useCallback(async () => {
     if (run.current) return;
     session.current += 1;
     const mine = session.current;
-    const { settings, showToast, onListening } = latest.current;
+    const { settings } = latest.current;
     setPhase('starting');
     setClips([]);
+    mute(false);
     const audio = new Audio();
     player.current = audio;
     ear.current = createEar();
@@ -126,79 +146,81 @@ export function useSpeechWindow(props) {
       onChange: setPhase,
       onClip: noteClip,
     });
-    let mic;
+    const talk = { conversation, mic: null, audio, begun: false };
+    run.current = talk;
     try {
-      mic = await listen({
+      const mic = await listen({
         settings,
         onSpeechStarted: conversation.speechStarted,
         onSpeechFailed: conversation.speechFailed,
         onSpeechEnded: conversation.speechEnded,
         onSound: (frame) => ear.current.hear(frame),
       });
+      if (mine !== session.current) { mic.destroy(); return; }   // gave up meanwhile
+      talk.mic = mic;
+      if (!hush.current) await mic.start();   // muted while it loaded, it opens with Unmute
     } catch (e) {
       if (mine !== session.current) return;
-      setPhase('off');
-      showToast?.(micRefusal(e), 5000);
+      end();
+      latest.current.showToast?.(micRefusal(e), 5000);
       return;
     }
-    if (mine !== session.current) { mic.destroy(); return; }   // gave up meanwhile
-    run.current = { conversation, mic, audio };
-    setMicrophone(mic.applied?.() ?? null);
-    onListening?.();
+    if (mine !== session.current) return;
+    talk.begun = true;
+    setOpening(false);
+    setMicrophone(talk.mic.applied?.() ?? null);
+    if (!hush.current) latest.current.onListening?.();
     conversation.begin();
     keepAwake();
-  }, [latest, transcribe, synthesize, noteClip, keepAwake]);
-
-  const end = useCallback(() => {
-    close();
-    setPhase('off');
-    setMuted(false);
-  }, [close]);
+  }, [latest, transcribe, synthesize, noteClip, keepAwake, mute, end]);
 
   const toggleMute = useCallback(async () => {
-    const { mic, conversation } = run.current ?? {};
-    if (!mic) return;
-    wish.current += 1;
-    const mine = wish.current;
-    if (!muted) {
-      setMuted(true);
-      await mic.pause();
-      return;
-    }
+    const current = run.current;
+    if (!current) return;
+    const quiet = !hush.current;
+    const mine = mute(quiet);
+    if (quiet) { await current.mic?.pause(); return; }
+    current.conversation.wake();
     latest.current.onListening?.();
-    conversation.wake();
+    setOpening(true);
+    if (!current.mic) return;   // still loading: start() opens it
     try {
-      await mic.start();
+      await current.mic.start();
     } catch (e) {
-      if (mine === wish.current) latest.current.showToast?.(micRefusal(e), 5000);
+      if (mine !== wish.current) return;   // muted or ended while the browser asked
+      mute(true);
+      latest.current.showToast?.(micRefusal(e), 5000);
       return;
     }
-    if (mine === wish.current) setMuted(false);   // else muted or ended while the browser opened the microphone
-  }, [muted, latest]);
+    if (mine !== wish.current) return;
+    setOpening(false);
+    setMicrophone(current.mic.applied?.() ?? null);
+  }, [latest, mute]);
 
   /** Something else in the app is read aloud: Talk goes quiet and its microphone closes, until the person unmutes. */
   const giveWay = useCallback(async () => {
     const current = run.current;
     if (!current) return;
-    wish.current += 1;
+    mute(true);
     current.conversation.rest();
-    setMuted(true);
-    await current.mic.pause();
-  }, []);
+    await current.mic?.pause();
+  }, [mute]);
 
   const cutIn = useCallback(() => { run.current?.conversation.cutIn(); }, []);
 
   /** Send: the person says they're done, when a noisy room would hold the turn open. The microphone stays open. */
-  const send = useCallback(() => { run.current?.mic.endTurn?.(); }, []);
+  const send = useCallback(() => { run.current?.mic?.endTurn?.(); }, []);
 
   // Hiding the page lets the screen sleep again: ask again when it comes back.
   useEffect(() => {
-    const again = () => { if (run.current && document.visibilityState === 'visible') keepAwake(); };
+    const again = () => { if (run.current?.begun && document.visibilityState === 'visible') keepAwake(); };
     document.addEventListener('visibilitychange', again);
     return () => document.removeEventListener('visibilitychange', again);
   }, [keepAwake]);
 
   useEffect(() => close, [close]);
 
-  return { phase, clips, muted, microphone, ear, player, start, end, toggleMute, giveWay, cutIn, send };
+  // Only "Listening" would be untrue before the microphone is open: a reply under way goes on speaking.
+  const shown = opening && phase === 'listening' ? 'starting' : phase;
+  return { phase: shown, clips, muted, microphone, ear, player, start, end, toggleMute, giveWay, cutIn, send };
 }

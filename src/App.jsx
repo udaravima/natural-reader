@@ -1378,7 +1378,7 @@ export default function App() {
 
       {/* A reply keeps being read aloud with the chat off screen, and Talk goes on: their controls go along. */}
       {chatHidden && (
-        <div className="floating-voices fixed bottom-24 right-4 md:right-6 z-[150] flex flex-col items-end gap-3">
+        <div className={`floating-voices ${viewMode === 'reader' ? '' : 'floating-voices-low'} fixed bottom-24 right-4 md:right-6 z-[150] flex flex-col items-end gap-3`}>
           {speakingMessageId && (
             <ReadAloudBubble theme={theme} look={readAloudLook} paused={ttsEngine.chatPaused} onToggle={ttsEngine.toggleChatPause} onStop={stopSpeaking} />
           )}

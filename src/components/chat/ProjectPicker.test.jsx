@@ -93,6 +93,22 @@ describe('ProjectPicker', () => {
         expect(screen.getByRole('button', { name: 'Use projects' })).toBeDisabled();
     });
 
+    it('a file deleted since doesn\'t keep its project in', async () => {
+        await mount({ scope: { kind: 'projects', projectIds: ['1'], projectNames: ['North'], projectFiles: { 1: ['gone', 'guide'] } } });
+        press('Files in North');
+        fireEvent.click(await screen.findByRole('checkbox', { name: 'labs/' }));      // the last one there is
+        expect(box('North')).not.toBeChecked();
+        expect(screen.getByRole('button', { name: 'Use projects' })).toBeDisabled();
+    });
+
+    // A browser puts the cursor in the first field of a window it opens, and a phone then covers the list with its keyboard.
+    it.each([['a mouse', true], ['a finger', false]])('opened with %s, puts the cursor in the search box: %s', async (_, fine) => {
+        const before = window.matchMedia;
+        window.matchMedia = () => ({ matches: fine });
+        try { await mount(); } finally { window.matchMedia = before; }
+        expect(document.activeElement).toBe(fine ? screen.getByRole('searchbox') : screen.getByRole('dialog'));
+    });
+
     it('Clear unticks everything; Escape closes without choosing', async () => {
         const { props } = await mount();
         press('Travel (2)');
