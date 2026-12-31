@@ -519,7 +519,8 @@ test('project briefing keeps group scope, pauses, resumes and opens its evidence
     await start(page);
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
-    await page.getByRole('button', { name: 'No document' }).click();
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
+    await page.getByRole('button', { name: 'No document', exact: true }).click();
     await page.getByText('Choose projects or groups…').click();
     await page.getByRole('button', { name: 'Hill collection (1)' }).click();
     await page.getByRole('checkbox', { name: 'Harbor', exact: true }).check();
@@ -1075,6 +1076,7 @@ test('a choice of projects waits for its first message, through another chat and
     await page.reload();
     await press(page, 'Chat');
     await openChat(page, 'Hill chat');
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
     await press(page, 'Project: Hill');
     await page.getByRole('menuitem', { name: /^Choose projects/ }).click();
     await page.getByRole('checkbox', { name: 'Harbor', exact: true }).check();
@@ -1101,7 +1103,8 @@ test.describe('with a finger', () => {
         await start(page);
         await page.getByRole('button', { name: /^View:/ }).click();
         await page.getByRole('menu').getByText('Chat', { exact: true }).click();
-        const chip = page.getByRole('button', { name: 'No document' });
+        await page.getByRole('button', { name: /^Chat settings/ }).click();
+        const chip = page.getByRole('button', { name: 'No document', exact: true });
         await chip.click();
         await page.getByRole('menuitem', { name: /^Choose projects/ }).click();
         const picker = page.getByRole('dialog', { name: 'Projects for this chat' });
@@ -1253,6 +1256,7 @@ test('the thinking level is picked in the message box and sent with the turn', a
         return (await sent).postDataJSON();
     };
     expect(await ask('First')).not.toHaveProperty('think');                        // nobody chose: the admin's default
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
     await page.getByRole('button', { name: 'Thinking: Low' }).click();
     await expect(page.getByRole('menuitemradio')).toHaveText([/^Off/, /^Low \(default\)/, /^Medium/]);
     await page.getByRole('menuitemradio', { name: /^Medium/ }).click();
@@ -1260,6 +1264,70 @@ test('the thinking level is picked in the message box and sent with the turn', a
     await page.reload();
     await expect(page.getByRole('button', { name: 'Thinking: Medium' })).toBeVisible();
 });
+
+test('a long list of profiles stays below the top bar on a phone held sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await start(page);
+    const profiles = ['Tutor', 'Critic', 'Storyteller', 'Reviewer', 'Coach', 'Cook', 'Gardener', 'Mechanic']
+        .map((name, i) => ({ id: `p${i}`, name, description: '', isDefault: !i }));
+    await page.route('**/v1/chat/profiles', route => route.fulfill({ json: { profiles } }));
+    await page.getByRole('button', { name: /^View:/ }).click();
+    await page.getByRole('menu').getByText('Chat', { exact: true }).click();
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
+    await page.getByRole('button', { name: /^Talking to/ }).click();
+    for (const name of [/^Tutor/, 'Mechanic']) await page.getByRole('menu').getByRole('menuitemradio', { name }).click({ trial: true });   // not covered
+    const top = await page.locator('.chat-box .absolute.bottom-full').evaluate(menu => menu.getBoundingClientRect().top);
+    expect(top).toBeGreaterThanOrEqual((await page.locator('header').first().boundingBox()).height);
+});
+
+for (const [width, height, resting] of [[1280, 800, 90], [390, 844, 70], [360, 640, 70]]) {
+    test(`the message box is one line, with its settings behind one button, at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await start(page);
+        await page.route('**/v1/settings/defaults', route => route.fulfill({ json: {
+            values: { think: 'low', thinkMax: 'medium' }, epochs: {}, thinkOptions: ['off', 'low', 'medium'],
+        } }));
+        await mayTalk(page);
+        await page.reload();
+        if (width > 600) await page.getByRole('button', { name: 'Chat', exact: true }).click();
+        else {
+            await page.getByRole('button', { name: /^View:/ }).click();
+            await page.getByRole('menu').getByText('Chat', { exact: true }).click();
+        }
+        const box = page.locator('.chat-input'), input = page.getByRole('textbox', { name: 'Message' });
+        const tall = async () => (await box.boundingBox()).height;
+        const settings = page.getByRole('button', { name: /^Chat settings/ });
+        await expect(page.getByRole('button', { name: 'Speak a message' })).toBeVisible();
+        expect(await tall()).toBeLessThanOrEqual(resting);
+        await expect(page.getByRole('button', { name: 'Talk', exact: true })).toBeInViewport({ ratio: 1 });
+
+        await input.fill('Hello');                                                  // short: still one line
+        expect(await tall()).toBeLessThanOrEqual(resting);
+        await input.fill('What does the keeper check before the lamp is lit, and where is it written down? Compare both notebooks.');
+        await expect.poll(async () => (await input.boundingBox()).width).toBeGreaterThan((await box.boundingBox()).width * .8 - 80);
+        await expect(input).toBeFocused();
+        expect(await input.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);         // all of it shows
+        await expect(page.getByTitle('Send (Enter)')).toBeInViewport({ ratio: 1 });
+        await input.fill('');
+        await expect.poll(tall).toBeLessThanOrEqual(resting);
+
+        await settings.focus();
+        await page.keyboard.press('Space');
+        for (const name of ['No document', 'Thinking: Low', 'Speaking: Auto']) {
+            await page.getByRole('button', { name, exact: true }).click();
+            const menu = page.getByRole('menu');
+            await expect(menu).toBeInViewport({ ratio: 1 });
+            await page.keyboard.press('Escape');
+            await expect(menu).toHaveCount(0);
+        }
+        await audit(page);
+        await page.reload();                                                        // left open: opens open
+        await expect(page.getByRole('button', { name: 'Thinking: Low' })).toBeVisible();
+        await settings.click();
+        await expect(page.getByRole('button', { name: 'Thinking: Low' })).toHaveCount(0);
+        await audit(page);
+    });
+}
 
 test('chat limits a course to a folder and leaves solutions out', async ({ page }) => {
     await start(page);
@@ -1269,7 +1337,8 @@ test('chat limits a course to a folder and leaves solutions out', async ({ page 
     ] }));
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
-    await page.getByRole('button', { name: 'No document' }).click();
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
+    await page.getByRole('button', { name: 'No document', exact: true }).click();
     await page.getByText('Choose projects or groups…').click();
     await page.getByRole('button', { name: 'Files in Hill' }).click();
     await page.getByRole('checkbox', { name: 'course/starter/', exact: true }).check();

@@ -1,8 +1,9 @@
 import { ReplyMedia, MediaLink, UserText } from "./chat/ChatMedia";
 import SoundBook from "./SoundBook";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Send,
+  SlidersHorizontal,
   RotateCcw,
   Square,
   Bot,
@@ -59,6 +60,8 @@ import {
   newAttachmentId,
 } from "../utils/attachment";
 import { heldBySwitch } from "../utils/heldBySwitch";
+import { aboutInShort, profileInUse, projectGone } from "../lib/goesWith";
+import { usePersistedState } from "../hooks/usePersistedState";
 import { makeCodeOverrides } from "./markdown/codeOverrides";
 import { loadHighlighter } from "./markdown/highlight";
 import { CodeBlockContext } from "./markdown/CodeBlockContext";
@@ -204,14 +207,6 @@ export default function ChatView({
     el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  // Auto-grow the prompt textarea.
-  useEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
-  }, [draft, effectiveIsMobile, compact]);
-
   // ------ Speak a message ------
   // The transcript goes into the box at the caret as it is when the answer
   // arrives (the person may have typed or moved meanwhile): read from the
@@ -257,8 +252,7 @@ export default function ChatView({
   const speech = talk?.speech;
   const talkLanguage = talk?.status?.window?.language || null;   // what Talk sends on Auto (SPEECH_WINDOW_LANGUAGE)
   const talking = Boolean(speech) && speech.phase !== 'off';
-  // The Speaking switch for the message box (spec 2026-11-04-speech-choices): beside the microphone, or on a phone and
-  // in the narrow column beside the page, in the row of chips above the message box, where it doesn't squeeze it.
+  // A phone, or the column beside the page.
   const narrowComposer = effectiveIsMobile || compact;
   // On a phone, upright or on its side, Talk leaves the screen to the text: its controls fold away, and by the
   // person's choice both voices lie faintly behind the messages.
@@ -276,6 +270,31 @@ export default function ChatView({
     <SpeakingSwitch theme={theme} value={speechLanguage} onChange={setSpeechLanguage} onMore={onOpenSpeechSettings}
       options={speakingOptions(voice.status, speechLanguage, voice.status?.window?.language ?? null)} />
   ) : null;
+  // ------ One line ------
+  // At rest the box is one line: the text between its buttons. A text that no longer fits there gets the whole width,
+  // above the buttons, until the box is empty again: going back as soon as it fits would flip to and fro at the edge.
+  // So do the words for why nothing can be sent, and on a narrow screen the recording with its clock.
+  const lineRef = useRef(null);
+  const [lineWidth, setLineWidth] = useState(0);
+  const [outgrown, setOutgrown] = useState(false);
+  const tall = outgrown || (narrowComposer && (voice.phase !== 'idle' || !selectedModel || reachable === false));
+  useEffect(() => {
+    if (!lineRef.current || typeof ResizeObserver === 'undefined') return undefined;
+    const seen = new ResizeObserver(([line]) => setLineWidth(Math.round(line.contentRect.width)));
+    seen.observe(lineRef.current);
+    return () => seen.disconnect();
+  }, [talking]);
+  useLayoutEffect(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';                  // one row (rows={1}): its own height, whatever it holds
+    const outgrows = draft !== '' && (outgrown || ta.scrollHeight > ta.clientHeight + 2);
+    if (outgrows !== outgrown) setOutgrown(outgrows);          // measured again at its new width
+    else if (draft !== '') ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
+  }, [draft, outgrown, tall, lineWidth, talking]);
+  // The choices for the next messages, behind one button that remembers whether it was left open.
+  const [settingsOpen, setSettingsOpen] = usePersistedState('chatSettingsOpen', false);
+  const settingsId = useId();
   const wasTalkingRef = useRef(false);
   useEffect(() => {
     if (wasTalkingRef.current && !talking && mayTakeFocus()) textareaRef.current?.focus();
@@ -556,63 +575,84 @@ export default function ChatView({
     sendMessage(DIAGRAM_FIX_TEXT, [], diagramFix ? { diagramFix } : {});
   };
 
-  // What the next message goes out with: its size, who answers, what about, and the pins. In the box, or in Talk's tray.
-  const about = (
+  // What the next message goes out with: its size, who answers, what about, and the pins. Behind the box's settings
+  // button, or in Talk's tray.
+  const nearlyFull = ctxRatio >= 0.75;
+  const meter = ctxTokens > 0 && (
+    <div
+      data-testid="context-meter"
+      className={`text-xs font-medium px-1 ${nearlyFull ? 'text-amber-500' : theme.textMuted}`}
+      title="Estimated prompt size. Messages and pins are re-sent on every turn."
+    >
+      ~{fmtTotal(ctxTokens)}{numCtx ? ` / ${fmtWindow(numCtx)}` : ''} ctx
+    </div>
+  );
+  const whoAndWhat = (
     <>
-      {ctxTokens > 0 && (
-        <div
-          data-testid="context-meter"
-          className={`text-xs font-medium px-1 ${ctxRatio >= 0.75 ? 'text-amber-500' : theme.textMuted}`}
-          title="Estimated prompt size. Messages and pins are re-sent on every turn."
-        >
-          ~{fmtTotal(ctxTokens)}{numCtx ? ` / ${fmtWindow(numCtx)}` : ''} ctx
-        </div>
+      {profiles.length > 0 && (
+        <ProfileChip
+          theme={theme}
+          profiles={profiles}
+          profileId={profileId}
+          currentProfile={currentProfile}
+          removedProfile={talking ? removedProfile : null}
+          onChange={setProfile}
+        />
       )}
-      {((scope && setScope) || (speakingSwitch && narrowComposer) || profiles.length > 0) && (
-        <div data-testid="composer-chips" className="flex flex-wrap items-center gap-2">
-          {profiles.length > 0 && (
-            <ProfileChip
-              theme={theme}
-              profiles={profiles}
-              profileId={profileId}
-              currentProfile={currentProfile}
-              removedProfile={removedProfile}
-              onChange={setProfile}
-            />
-          )}
-          {scope && setScope && (
-            <ScopeChip
-              theme={theme}
-              scope={scope}
-              openDocName={openDocName}
-              openDocVersion={openDocVersion}
-              allowLibrary={allowLibrary}
-              openDocProjects={openDocProjects}
-              onChange={setScope}
-              loadProjects={loadProjects} loadProjectFiles={loadProjectFiles}
-            />
-          )}
-          {narrowComposer && !talking && speakingSwitch}
-        </div>
-      )}
-      {/* Pin row — docs/pages/selections pinned via "Ask page" or
-                    "Ask AI" on a selection. Persist across sends until
-                    explicitly removed. */}
-      {pins.length > 0 && (
-        <div className={`flex flex-col gap-1.5 ${talking ? "w-full max-h-24 overflow-y-auto" : ""}`}>
-          {pins.map((p) => (
-            <DocContextChip
-              key={p.id}
-              ctx={p}
-              theme={theme}
-              darkMode={darkMode}
-              onRemove={() => onRemovePin?.(p.id)}
-            />
-          ))}
-        </div>
+      {scope && setScope && (
+        <ScopeChip
+          theme={theme}
+          scope={scope}
+          openDocName={openDocName}
+          openDocVersion={openDocVersion}
+          allowLibrary={allowLibrary}
+          openDocProjects={openDocProjects}
+          onChange={setScope}
+          loadProjects={loadProjects} loadProjectFiles={loadProjectFiles}
+        />
       )}
     </>
   );
+  const hasWhoOrWhat = profiles.length > 0 || Boolean(scope && setScope);
+  /* Pin row — docs/pages/selections pinned via "Ask page" or
+     "Ask AI" on a selection. Persist across sends until
+     explicitly removed. */
+  const pinRow = pins.length > 0 && (
+    <div className={`flex flex-col gap-1.5 ${talking ? "w-full max-h-24 overflow-y-auto" : ""}`}>
+      {pins.map((p) => (
+        <DocContextChip
+          key={p.id}
+          ctx={p}
+          theme={theme}
+          darkMode={darkMode}
+          onRemove={() => onRemovePin?.(p.id)}
+        />
+      ))}
+    </div>
+  );
+  const about = (
+    <>
+      {meter}
+      {hasWhoOrWhat && <div data-testid="composer-chips" className="flex flex-wrap items-center gap-2">{whoAndWhat}</div>}
+      {pinRow}
+    </>
+  );
+
+  // The settings button says who answers and what about, so a closed row hides nothing a message depends on: beside
+  // its icon where there is room, else in the empty line itself.
+  const who = profileInUse(profiles, profileId, currentProfile)?.name ?? null;
+  const what = scope && setScope ? aboutInShort(scope, openDocName) : null;
+  const canThink = thinking && (thinking.levels?.length ?? 0) > 1 && modelEntry?.capabilities?.thinking !== false;
+  const hasSettings = hasWhoOrWhat || Boolean(speakingSwitch) || canThink || ctxTokens > 0;
+  const goesWith = [who, scope && setScope ? what ?? 'no document' : null].filter(Boolean).join(', ');
+  const placeholder = reachable === false ? "Can't reach the model server."
+    : !selectedModel ? (compact ? "Pick a model above to start." : "Pick a model in the sidebar to start.")
+    : followUp?.queue ? (narrowComposer ? "Queue a follow-up…" : "Queue a follow-up or steer this reply…")
+    : !narrowComposer ? "Ask the model, or attach a file…"
+    : what ? `Ask about ${scope.kind === 'document' ? 'this document' : what}…` : `Ask ${who ?? 'the model'}…`;
+  // Room for one of them on a narrow screen: Talk while there is nothing to send, Send once there is.
+  const showTalk = Boolean(talk) && !(narrowComposer && (draft.trim() || replyPending));
+  const showSend = !(narrowComposer && showTalk && !canSend);
 
   const talkProps = talking ? {
     theme, speech, silenceMs: talk.settings?.silence_ms ?? 0, look: readAloudLook, heardBy: talk.status?.heard_by,
@@ -763,12 +803,31 @@ export default function ChatView({
         <div
           className={`chat-input ${talking ? "chat-talk" : "max-h-[55%] overflow-y-auto"} ${theme.bg} ${compact ? "px-3 py-2" : "px-4 py-3"}`}
         >
-          <div className={`chat-box max-w-3xl mx-auto flex gap-2 ${talking ? "flex-wrap items-center justify-center" : `flex-col p-3 rounded-2xl border ${theme.border} ${theme.bgSecondary} focus-within:border-blue-400`}`}>
-            {about}
+          <div className={`chat-box max-w-3xl mx-auto flex gap-2 ${talking ? "flex-wrap items-center justify-center" : `flex-col p-1.5 rounded-2xl border ${theme.border} ${theme.bgSecondary} focus-within:border-blue-400`}`}>
             {talking ? (
-              <TalkPanel {...talkProps} />
+              <>
+                {about}
+                <TalkPanel {...talkProps} />
+              </>
             ) : (
               <>
+                {settingsOpen && hasSettings && (
+                  <div id={settingsId} data-testid="composer-chips" role="group" aria-label="Chat settings"
+                    className="chat-settings flex flex-wrap items-center gap-2">
+                    {whoAndWhat}
+                    {speakingSwitch}
+                    {thinking && <ThinkingSwitch theme={theme} {...thinking} modelThinks={modelEntry?.capabilities?.thinking} />}
+                    {meter}
+                  </div>
+                )}
+                {nearlyFull && !settingsOpen && meter}
+                {removedProfile && (
+                  <p className={`text-xs px-1 ${theme.textMuted}`}>The profile this chat used, {removedProfile}, was removed.</p>
+                )}
+                {scope && setScope && projectGone(scope) && (
+                  <p className="text-xs px-1 text-amber-600 dark:text-amber-400">This chat&apos;s project is no longer available. Choose another in the chat settings.</p>
+                )}
+                {pinRow}
                 {held.names.length > 0 && (
                   <p role="status" className="text-xs leading-relaxed text-amber-600 dark:text-amber-400">
                     {held.names.join(", ")} {held.names.length === 1 ? "was" : "were"} sent with{" "}
@@ -824,6 +883,9 @@ export default function ChatView({
                     <span>Steer stops this reply and sends your update.</span>
                   </div>
                 )}
+                {/* The same field and buttons in both shapes, so the caret and the focus stay: only their places change
+                    (.chat-line in index.css). */}
+                <div ref={lineRef} className="chat-line" data-tall={tall || undefined}>
                   <textarea
                     aria-label="Message"
                     ref={textareaRef}
@@ -831,68 +893,79 @@ export default function ChatView({
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={handleKeyDown}
                     onPaste={handlePaste}
-                    placeholder={
-                      reachable === false
-                        ? "Can't reach the model server."
-                        : !selectedModel
-                          ? (compact ? "Pick a model above to start." : "Pick a model in the sidebar to start.")
-                          : followUp?.queue ? "Queue a follow-up or steer this reply…" : "Ask the model or attach an image or a text file…"
-                    }
-                    rows={narrowComposer ? 1 : 2}
-                    className={`w-full min-w-0 resize-none px-2 py-2 ${theme.text} text-base leading-relaxed outline-none`}
+                    placeholder={placeholder}
+                    rows={1}
+                    className={`w-full min-w-0 resize-none px-2 py-[9px] ${theme.text} text-base leading-relaxed outline-none`}
                     style={{ maxHeight: "min(200px, 24dvh)" }}
                   />
-                <div className={`chat-tools sticky bottom-0 flex flex-wrap items-center gap-2 ${theme.bgSecondary}`}>
-                  {/* Paperclip — opens the picker for images and text files (audio
-                      files are refused; speaking is the microphone beside it) */}
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={replyPending}
-                    className={`p-3 rounded-xl border ${theme.border} ${theme.bgTertiary} ${theme.textSecondary} hover:text-blue-500 transition-colors disabled:opacity-50`}
-                    title="Attach an image or a text file"
-                  >
-                    <Paperclip size={18} />
-                  </button>
-                  <div ref={micRef} className="contents"><MicButton theme={theme} voice={voice} /></div>
-                  {!narrowComposer && speakingSwitch}
-                  {thinking && <ThinkingSwitch theme={theme} {...thinking} short={narrowComposer}
-                    modelThinks={modelEntry?.capabilities?.thinking} />}
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileChange}
-                    accept={`${IMAGE_ACCEPT},${TEXT_ACCEPT}`}
-                    multiple
-                    className="hidden"
-                  />
-
-                  <div className="flex-1" />
-                  {talk && (
-                    <TalkButton theme={theme} status={talk.status} selectedModel={reachable === false ? '' : selectedModel}
-                      busy={replyPending || voice.phase !== 'idle'} onStart={speech.start} />
-                  )}
-                  {replyPending ? (
+                  <div className={`chat-tools sticky bottom-0 min-w-0 flex items-center ${theme.bgSecondary}`}>
+                    {/* Paperclip — opens the picker for images and text files (audio
+                        files are refused; speaking is the microphone) */}
                     <button
-                      onClick={() => { if (followUp?.item) followUp.remove(); stopStream(); }}
-                      className="p-3 rounded-xl bg-red-500 hover:bg-red-600 text-white shadow-md transition-colors"
-                      title="Stop generation"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={replyPending}
+                      className={`shrink-0 p-3 rounded-xl ${theme.textSecondary} hover:text-blue-500 transition-colors disabled:opacity-50`}
+                      title="Attach an image or a text file"
                     >
-                      <Square size={18} fill="currentColor" />
+                      <Paperclip size={18} />
                     </button>
-                  ) : (
-                    <button
-                      onClick={handleSend}
-                      disabled={!canSend}
-                      className={`p-3 rounded-xl shadow-md transition-all ${
-                        canSend
-                          ? "bg-blue-600 hover:bg-blue-700 text-white"
-                          : `${theme.bgTertiary} ${theme.textMuted} opacity-50 cursor-not-allowed`
-                      }`}
-                      title="Send (Enter)"
-                    >
-                      <Send size={18} />
-                    </button>
-                  )}
+                    {hasSettings && (
+                      // data-own-keys: Space opens it, and doesn't start the narration of the page beside it.
+                      <button
+                        type="button"
+                        data-own-keys
+                        aria-expanded={settingsOpen}
+                        aria-controls={settingsOpen ? settingsId : undefined}
+                        aria-label={`Chat settings${goesWith ? `: ${goesWith}` : ''}`}
+                        title={`Chat settings${goesWith ? `: ${goesWith}` : ''}`}
+                        onClick={() => setSettingsOpen((v) => !v)}
+                        className={`min-w-11 min-h-11 px-3 rounded-xl flex items-center gap-2 text-xs font-semibold transition-colors ${
+                          settingsOpen ? `${theme.bgTertiary} ${theme.text}` : theme.textSecondary} hover:text-blue-500`}
+                      >
+                        <SlidersHorizontal size={18} aria-hidden="true" className={`shrink-0 ${what ? 'text-blue-500' : ''}`} />
+                        {(who || what) && (!narrowComposer || tall) && (
+                          <span className="truncate">{[who, what].filter(Boolean).join(' · ')}</span>
+                        )}
+                      </button>
+                    )}
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleFileChange}
+                      accept={`${IMAGE_ACCEPT},${TEXT_ACCEPT}`}
+                      multiple
+                      className="hidden"
+                    />
+                  </div>
+                  <div className={`chat-tools sticky bottom-0 flex items-center ${theme.bgSecondary}`}>
+                    <div ref={micRef} className="contents"><MicButton theme={theme} voice={voice} /></div>
+                    {showTalk && (
+                      <TalkButton theme={theme} status={talk.status} selectedModel={reachable === false ? '' : selectedModel}
+                        busy={replyPending || voice.phase !== 'idle'} onStart={speech.start} />
+                    )}
+                    {replyPending ? (
+                      <button
+                        onClick={() => { if (followUp?.item) followUp.remove(); stopStream(); }}
+                        className="p-3 rounded-xl bg-red-500 hover:bg-red-600 text-white shadow-md transition-colors"
+                        title="Stop generation"
+                      >
+                        <Square size={18} fill="currentColor" />
+                      </button>
+                    ) : showSend && (
+                      <button
+                        onClick={handleSend}
+                        disabled={!canSend}
+                        className={`p-3 rounded-xl transition-all ${
+                          canSend
+                            ? "bg-blue-600 hover:bg-blue-700 text-white shadow-md"
+                            : `${theme.textMuted} opacity-50 cursor-not-allowed`
+                        }`}
+                        title="Send (Enter)"
+                      >
+                        <Send size={18} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </>
             )}

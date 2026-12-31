@@ -297,6 +297,23 @@ describe('ChatView: recording and transcribing', () => {
     expect(await waitMic()).toBeInTheDocument();
     expect(tracks[0].stop).toHaveBeenCalled();
   });
+  it('Escape works from the moment the Stop button is there', async () => {
+    render(<Harness />);
+    const mic = await waitMic();
+    const seen = new Promise((done) => {
+      const watch = new MutationObserver(() => {
+        if (!screen.queryByRole('button', { name: 'Stop and transcribe' })) return;
+        watch.disconnect();
+        fireEvent.keyDown(box(), { key: 'Escape' });
+        done();
+      });
+      watch.observe(document.body, { childList: true, subtree: true, attributes: true });
+    });
+    fireEvent.click(mic);
+    await seen;
+    expect(await waitMic()).toBeInTheDocument();
+    expect(tracks[0].stop).toHaveBeenCalled();
+  });
   it('a 404 on the upload re-reads the status and the button disappears', async () => {
     onPost = () => answer(404, { detail: { error: 'voice_off', message: 'Voice input is off.' } });
     render(<Harness />);

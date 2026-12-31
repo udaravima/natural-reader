@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ChatView from './ChatView';
 
@@ -11,6 +11,10 @@ const props = (over = {}) => ({
     chatPaused: false, toggleChatPause: vi.fn(), downloadingMessageId: null, showToast: vi.fn(), ...over,
 });
 const bubble = () => screen.queryByRole('group', { name: 'Reply being read aloud' });
+
+// The chat settings were left open (ChatView.box.test.jsx has the button that opens them).
+beforeEach(() => localStorage.setItem('neural-pdf-chatSettingsOpen', 'true'));
+afterEach(() => localStorage.clear());
 
 describe('ChatView: the floating pause for a reply being read aloud', () => {
     it('is there only while a reply is read', () => {
