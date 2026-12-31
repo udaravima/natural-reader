@@ -31,8 +31,17 @@ export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpee
   let applied = null;    // what the browser did with the microphone asked for: a phone may keep its own gain
   let started = false;   // the turn has really started: the gate learns this turn's level
   let sending = false;   // Send was pressed: silence until the turn has ended
+  // The microphone is closed here and not only by the library, which loses one that is still opening: muted or ended
+  // meanwhile, it stops the stream it had, and the new one arrives with nobody to close it.
+  let microphone = null;
+  let closings = 0;      // every mute and end: a microphone asked for before the latest of them is not wanted any more
+  const stop = (stream) => stream?.getTracks?.().forEach((track) => track.stop());
+  const shut = () => { closings += 1; stop(microphone); microphone = null; };
   const open = async () => {
+    const asked = closings;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneFor(settings) });
+    if (asked !== closings) { stop(stream); return stream; }   // the library needs one to go on with: this one is silent
+    microphone = stream;
     applied = stream.getAudioTracks?.()[0]?.getSettings?.() ?? null;
     return stream;
   };
@@ -100,13 +109,19 @@ export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpee
     vad.setOptions({ redemptionMs: FRAME_MS });
   };
   /** Mute. The library drops a half-heard turn without a word, and a reply paused for it would never go on. */
-  const close = vad.pause;
+  const { pause: libraryPause, start: libraryStart, destroy: libraryDestroy } = vad;
   const pause = async () => {
-    await close();
+    shut();
+    await libraryPause();
     if (!started) return;
     gate.endTurn();
     settle();
     onSpeechFailed?.();
   };
-  return Object.assign(vad, { pause, endTurn, applied: () => applied });
+  /** Unmute. Refused the microphone, the library would think it is listening: it is muted again, to be asked once more. */
+  const start = async () => {
+    try { await libraryStart(); } catch (e) { await pause(); throw e; }
+  };
+  const destroy = () => { shut(); return libraryDestroy(); };
+  return Object.assign(vad, { pause, start, destroy, endTurn, applied: () => applied });
 }

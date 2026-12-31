@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { listen } from './listen';
 
 const made = vi.hoisted(() => ({ options: null, vad: null, hook: true, silero: 0.9 }));
@@ -6,7 +6,7 @@ vi.mock('@ricky0123/vad-web', () => ({
   MicVAD: {
     new: vi.fn(async (options) => {
       made.options = options;
-      made.vad = { model: { reset_state: vi.fn() }, pause: made.pause ?? vi.fn(async () => {}) };
+      made.vad = { model: { reset_state: vi.fn() }, pause: made.pause ?? vi.fn(async () => {}), start: made.start ?? vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
       if (made.hook) {
         // vad-web 0.0.31: MicVAD keeps its FrameProcessor here, which asks this function for every frame's score
         made.vad.frameProcessor = { modelProcessFunc: vi.fn(async () => ({ isSpeech: made.silero, notSpeech: 0.1 })) };
@@ -95,6 +95,45 @@ describe('listen', () => {
     expect(onSpeechFailed).toHaveBeenCalledTimes(1);
     await mic.pause();
     expect(onSpeechFailed).toHaveBeenCalledTimes(1);
+  });
+
+  // The library stops only the microphone it already has: one still opening would stay on, muted or ended or not.
+  describe('a microphone that is still opening', () => {
+    const track = () => ({ stop: vi.fn(), getSettings: () => ({}) });
+    const streamOf = (one) => ({ getTracks: () => [one], getAudioTracks: () => [one] });
+    const opening = () => {
+      let arrive;
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise((done) => { arrive = done; }) } });
+      const asked = made.options.resumeStream();
+      return async (one) => { arrive(streamOf(one)); await asked; };
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each(['pause', 'destroy'])('is closed as it arrives after %s', async (way) => {
+      const arrive = opening(), late = track();
+      await mic[way]();
+      await arrive(late);
+      expect(late.stop).toHaveBeenCalled();
+    });
+
+    it('stays open when nothing happened meanwhile, and is closed by the next mute', async () => {
+      const arrive = opening(), one = track();
+      await arrive(one);
+      expect(one.stop).not.toHaveBeenCalled();
+      await mic.pause();
+      expect(one.stop).toHaveBeenCalled();
+    });
+
+    it('refused, leaves the library muted, so the next Unmute asks again', async () => {
+      const refusal = new Error('no');
+      made.start = vi.fn(async () => { throw refusal; });
+      const libraryPause = vi.fn(async () => {});
+      made.pause = libraryPause;
+      mic = await listen({ settings: SETTINGS });
+      await expect(mic.start()).rejects.toBe(refusal);
+      expect(libraryPause).toHaveBeenCalled();
+      made.start = null;
+    });
   });
 
   it('hands over every frame of sound, for the drawing to move with', () => {

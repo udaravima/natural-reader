@@ -179,6 +179,32 @@ describe('useSpeechWindow', () => {
     expect(result.current.muted).toBe(false);
   });
 
+  // Unmute waits for the browser. Whatever the person, or another voice, does meanwhile is what counts.
+  it.each([['giveWay', true], ['end', false]])('an unmute overtaken by %s doesn\'t say it is listening', async (what, muted) => {
+    let arrive;
+    const opened = { ...mic(), start: vi.fn(() => new Promise((done) => { arrive = done; })) };
+    listen.mockResolvedValue(opened);
+    const { result } = renderHook(() => useSpeechWindow(baseProps()));
+    await act(async () => { await result.current.start(); });
+    await act(async () => { await result.current.toggleMute(); });
+    act(() => { result.current.toggleMute(); });
+    await act(async () => { await result.current[what](); });
+    await act(async () => { arrive(); });
+    expect(result.current.muted).toBe(muted);
+  });
+
+  it('an unmute the browser refuses stays muted and says why', async () => {
+    const opened = { ...mic(), start: vi.fn(async () => { throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); }) };
+    listen.mockResolvedValue(opened);
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useSpeechWindow(baseProps({ showToast })));
+    await act(async () => { await result.current.start(); });
+    await act(async () => { await result.current.toggleMute(); });
+    await act(async () => { await result.current.toggleMute(); });
+    expect(result.current.muted).toBe(true);
+    expect(showToast).toHaveBeenCalledWith(MIC_BLOCKED, 5000);
+  });
+
   it('Send ends the turn now, and leaves the microphone open', async () => {
     const opened = { ...mic(), endTurn: vi.fn() };
     listen.mockResolvedValue(opened);

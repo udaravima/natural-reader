@@ -8,6 +8,7 @@ import { createEar } from '../lib/voiceSignal';
 import { useLatest } from './useLatest';
 
 export const MIC_BLOCKED = "Microphone blocked: allow it in the browser's site settings";
+const micRefusal = (e) => (e?.name === 'NotAllowedError' ? MIC_BLOCKED : "The microphone couldn't start.");
 const CLIP_RATE = 16000;   // what the VAD hands over
 const CLIP_FAILED = "The transcription server didn't answer";
 const READY_POLL_MS = 3000;   // how often to ask while the speech model loads
@@ -48,6 +49,7 @@ export function useSpeechWindow(props) {
   const [microphone, setMicrophone] = useState(null);   // what the browser applied: a phone may keep its own gain
   const run = useRef(null);      // { conversation, mic, audio } while it's on
   const session = useRef(0);     // bumped by every start and end: a late microphone sees a new number
+  const wish = useRef(0);        // bumped by every mute, unmute and end: a slow unmute sees that it was overtaken
   const ear = useRef(null);      // the person's voice (createEar) and the reply's player, for the drawing in Talk
   const player = useRef(null);
   const awake = useRef(null);    // the screen's wake lock while talking: a phone that sleeps stops listening
@@ -82,6 +84,7 @@ export function useSpeechWindow(props) {
 
   const close = useCallback(() => {
     session.current += 1;
+    wish.current += 1;
     const current = run.current;
     run.current = null;
     current?.conversation.end();
@@ -135,7 +138,7 @@ export function useSpeechWindow(props) {
     } catch (e) {
       if (mine !== session.current) return;
       setPhase('off');
-      showToast?.(e?.name === 'NotAllowedError' ? MIC_BLOCKED : "The microphone couldn't start.", 5000);
+      showToast?.(micRefusal(e), 5000);
       return;
     }
     if (mine !== session.current) { mic.destroy(); return; }   // gave up meanwhile
@@ -155,18 +158,29 @@ export function useSpeechWindow(props) {
   const toggleMute = useCallback(async () => {
     const { mic, conversation } = run.current ?? {};
     if (!mic) return;
-    if (muted) {
-      latest.current.onListening?.();
-      conversation.wake();
+    wish.current += 1;
+    const mine = wish.current;
+    if (!muted) {
+      setMuted(true);
+      await mic.pause();
+      return;
+    }
+    latest.current.onListening?.();
+    conversation.wake();
+    try {
       await mic.start();
-    } else await mic.pause();
-    setMuted(!muted);
+    } catch (e) {
+      if (mine === wish.current) latest.current.showToast?.(micRefusal(e), 5000);
+      return;
+    }
+    if (mine === wish.current) setMuted(false);   // else muted or ended while the browser opened the microphone
   }, [muted, latest]);
 
   /** Something else in the app is read aloud: Talk goes quiet and its microphone closes, until the person unmutes. */
   const giveWay = useCallback(async () => {
     const current = run.current;
     if (!current) return;
+    wish.current += 1;
     current.conversation.rest();
     setMuted(true);
     await current.mic.pause();
