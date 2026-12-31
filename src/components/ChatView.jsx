@@ -1,6 +1,6 @@
 import { ReplyMedia, MediaLink, UserText } from "./chat/ChatMedia";
 import SoundBook from "./SoundBook";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Send,
   RotateCcw,
@@ -43,7 +43,9 @@ import { estimateTokens } from "../hooks/inference";
 import { buildPinPreamble } from "../hooks/pins";
 import MicButton from "./chat/MicButton";
 import { useVoiceInput } from "../hooks/useVoiceInput";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import TalkPanel, { TalkButton } from "./speech/TalkPanel";
+import TalkPhone, { TalkGlow } from "./speech/TalkPhone";
 import { SpeakingSwitch } from "./speech/SpeakingSwitch";
 import { speakingOptions } from "../lib/speech/speaking";
 import {
@@ -95,6 +97,8 @@ export default function ChatView({
   chatPaused,
   toggleChatPause,
   readAloudLook,
+  talkPlace = 'behind',      // where a phone shows both voices in Talk: behind the text, or in a slim row
+  onTalkPlace,
   speakMessage,
   stopSpeaking,
   downloadingMessageId,
@@ -256,6 +260,18 @@ export default function ChatView({
   // The Speaking switch for the message box (spec 2026-11-04-speech-choices): beside the microphone, or on a phone and
   // in the narrow column beside the page, in the row of chips above the message box, where it doesn't squeeze it.
   const narrowComposer = effectiveIsMobile || compact;
+  // On a phone, upright or on its side, Talk leaves the screen to the text: its controls fold away, and by the
+  // person's choice both voices lie faintly behind the messages.
+  const shortScreen = useMediaQuery("(max-height: 500px)");
+  const talkPhone = talking && (effectiveIsMobile || shortScreen);
+  const talkBehind = talkPhone && talkPlace !== "row";
+  // Over a moving drawing the greys are too pale to read.
+  const listTheme = useMemo(() => (talkBehind ? { ...theme, textSecondary: theme.text, textMuted: theme.text } : theme), [theme, talkBehind]);
+  // The list has another height now: someone at its end stays there.
+  useLayoutEffect(() => {
+    if (stickToBottomRef.current && listRef.current && messages.length > 0) listRef.current.scrollTop = listRef.current.scrollHeight;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the layout changes; new messages have their own rule
+  }, [talkPhone, talkBehind]);
   const speakingSwitch = setSpeechLanguage && voice.status?.enabled === true ? (
     <SpeakingSwitch theme={theme} value={speechLanguage} onChange={setSpeechLanguage} onMore={onOpenSpeechSettings}
       options={speakingOptions(voice.status, speechLanguage, voice.status?.window?.language ?? null)} />
@@ -540,6 +556,74 @@ export default function ChatView({
     sendMessage(DIAGRAM_FIX_TEXT, [], diagramFix ? { diagramFix } : {});
   };
 
+  // What the next message goes out with: its size, who answers, what about, and the pins. In the box, or in Talk's tray.
+  const about = (
+    <>
+      {ctxTokens > 0 && (
+        <div
+          data-testid="context-meter"
+          className={`text-xs font-medium px-1 ${ctxRatio >= 0.75 ? 'text-amber-500' : theme.textMuted}`}
+          title="Estimated prompt size. Messages and pins are re-sent on every turn."
+        >
+          ~{fmtTotal(ctxTokens)}{numCtx ? ` / ${fmtWindow(numCtx)}` : ''} ctx
+        </div>
+      )}
+      {((scope && setScope) || (speakingSwitch && narrowComposer) || profiles.length > 0) && (
+        <div data-testid="composer-chips" className="flex flex-wrap items-center gap-2">
+          {profiles.length > 0 && (
+            <ProfileChip
+              theme={theme}
+              profiles={profiles}
+              profileId={profileId}
+              currentProfile={currentProfile}
+              removedProfile={removedProfile}
+              onChange={setProfile}
+            />
+          )}
+          {scope && setScope && (
+            <ScopeChip
+              theme={theme}
+              scope={scope}
+              openDocName={openDocName}
+              openDocVersion={openDocVersion}
+              allowLibrary={allowLibrary}
+              openDocProjects={openDocProjects}
+              onChange={setScope}
+              loadProjects={loadProjects} loadProjectFiles={loadProjectFiles}
+            />
+          )}
+          {narrowComposer && !talking && speakingSwitch}
+        </div>
+      )}
+      {/* Pin row — docs/pages/selections pinned via "Ask page" or
+                    "Ask AI" on a selection. Persist across sends until
+                    explicitly removed. */}
+      {pins.length > 0 && (
+        <div className={`flex flex-col gap-1.5 ${talking ? "w-full max-h-24 overflow-y-auto" : ""}`}>
+          {pins.map((p) => (
+            <DocContextChip
+              key={p.id}
+              ctx={p}
+              theme={theme}
+              darkMode={darkMode}
+              onRemove={() => onRemovePin?.(p.id)}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+
+  const talkProps = talking ? {
+    theme, speech, silenceMs: talk.settings?.silence_ms ?? 0, look: readAloudLook, heardBy: talk.status?.heard_by,
+    settings: talk.settings ?? null, onSettings: talk.onOpenSettings,
+    speaking: setSpeechLanguage ? {
+      value: speechLanguage, onChange: setSpeechLanguage, onMore: onOpenSpeechSettings,
+      options: speakingOptions(talk.status, speechLanguage, talkLanguage),
+      autoMeans: talk.status?.languages?.find((l) => l.code === talkLanguage)?.name ?? talkLanguage,
+    } : null,
+  } : null;
+
   return (
     <section
       className={`flex-1 flex flex-col overflow-hidden ${theme.bg} transition-colors duration-300 relative @container`}
@@ -567,19 +651,22 @@ export default function ChatView({
       {/* An empty chat has room for the look's forest. The side panel hasn't. */}
       {messages.length === 0 && !compact && <ForestStrip scene={theme.scene} />}
 
+      {talkBehind && <TalkGlow theme={theme} look={readAloudLook} speech={speech} hidden={awayFromLatest && messages.length > 0} />}
+
       {/* MESSAGE LIST */}
       <div
         ref={listRef}
         role="region"
         aria-label="Conversation"
         tabIndex={0}
+        data-over-voices={talkBehind || undefined}
         onScroll={handleListScroll}
-        className={`flex-1 overflow-y-auto custom-scrollbar ${compact ? "px-3 pt-3" : "px-4 md:px-8 pt-4 md:pt-6"} ${
-          speakingMessageId ? "pb-28" : compact ? "pb-3" : "pb-4 md:pb-6"}`}
+        className={`flex-1 overflow-y-auto custom-scrollbar ${talkBehind ? "relative z-[1]" : ""} ${compact ? "px-3 pt-3" : "px-4 md:px-8 pt-4 md:pt-6"} ${
+          speakingMessageId ? (talkBehind ? "pb-40" : "pb-28") : talkBehind ? "pb-20" : compact ? "pb-3" : "pb-4 md:pb-6"}`}
       >
         {messages.length === 0 ? (
           <EmptyState
-            theme={theme}
+            theme={listTheme}
             darkMode={darkMode}
             reachable={reachable}
             selectedModel={selectedModel}
@@ -605,7 +692,7 @@ export default function ChatView({
                   key={m.id}
                   message={m}
                   apiHost={apiHost} apiPort={apiPort}
-                  theme={theme}
+                  theme={listTheme}
                   darkMode={darkMode}
                   isStreamingNow={isStreaming && isLatestAssistant}
                   isSpeaking={speakingMessageId === m.id}
@@ -649,12 +736,12 @@ export default function ChatView({
       {speakingMessageId && toggleChatPause && (
         <div className="relative z-20">
           <ReadAloudBubble theme={theme} look={readAloudLook} paused={chatPaused} onToggle={toggleChatPause} onStop={stopSpeaking}
-            className={`absolute ${narrowComposer ? "bottom-14 right-3" : "bottom-3 right-6"}`} />
+            className={`absolute ${talkBehind ? "bottom-20 right-3" : narrowComposer || talkPhone ? "bottom-14 right-3" : "bottom-3 right-6"}`} />
         </div>
       )}
       {awayFromLatest && messages.length > 0 && (
-        <div className="relative z-10 flex justify-center">
-          <button type="button" className={`absolute bottom-1 rounded-full px-4 py-2 text-sm font-semibold shadow-md border ${theme.border} ${theme.bgSecondary} ${theme.text}`}
+        <div className={`relative z-10 flex ${talkPhone ? "justify-start" : "justify-center"}`}>
+          <button type="button" className={`absolute ${talkBehind ? "bottom-4 left-3" : talkPhone ? "bottom-1 left-3" : "bottom-1"} rounded-full px-4 py-2 text-sm font-semibold shadow-md border ${theme.border} ${theme.bgSecondary} ${theme.text}`}
             onClick={() => {
               const list = listRef.current;
               list.scrollTop = list.scrollHeight;
@@ -667,202 +754,151 @@ export default function ChatView({
         </div>
       )}
 
-      {/* INPUT BAR */}
-      <div
-        className={`chat-input ${talking ? "chat-talk" : "max-h-[55%] overflow-y-auto"} ${theme.bg} ${compact ? "px-3 py-2" : "px-4 py-3"}`}
-      >
-        <div className={`chat-box max-w-3xl mx-auto flex gap-2 ${talking ? "flex-wrap items-center justify-center" : `flex-col p-3 rounded-2xl border ${theme.border} ${theme.bgSecondary} focus-within:border-blue-400`}`}>
-          {ctxTokens > 0 && (
-            <div
-              data-testid="context-meter"
-              className={`text-xs font-medium px-1 ${ctxRatio >= 0.75 ? 'text-amber-500' : theme.textMuted}`}
-              title="Estimated prompt size. Messages and pins are re-sent on every turn."
-            >
-              ~{fmtTotal(ctxTokens)}{numCtx ? ` / ${fmtWindow(numCtx)}` : ''} ctx
-            </div>
-          )}
-          {((scope && setScope) || (speakingSwitch && narrowComposer) || profiles.length > 0) && (
-            <div data-testid="composer-chips" className="flex flex-wrap items-center gap-2">
-              {profiles.length > 0 && (
-                <ProfileChip
-                  theme={theme}
-                  profiles={profiles}
-                  profileId={profileId}
-                  currentProfile={currentProfile}
-                  removedProfile={removedProfile}
-                  onChange={setProfile}
-                />
-              )}
-              {scope && setScope && (
-                <ScopeChip
-                  theme={theme}
-                  scope={scope}
-                  openDocName={openDocName}
-                  openDocVersion={openDocVersion}
-                  allowLibrary={allowLibrary}
-                  openDocProjects={openDocProjects}
-                  onChange={setScope}
-                  loadProjects={loadProjects} loadProjectFiles={loadProjectFiles}
-                />
-              )}
-              {narrowComposer && !talking && speakingSwitch}
-            </div>
-          )}
-          {/* Pin row — docs/pages/selections pinned via "Ask page" or
-                        "Ask AI" on a selection. Persist across sends until
-                        explicitly removed. */}
-          {pins.length > 0 && (
-            <div className={`flex flex-col gap-1.5 ${talking ? "w-full max-h-24 overflow-y-auto" : ""}`}>
-              {pins.map((p) => (
-                <DocContextChip
-                  key={p.id}
-                  ctx={p}
-                  theme={theme}
-                  darkMode={darkMode}
-                  onRemove={() => onRemovePin?.(p.id)}
-                />
-              ))}
-            </div>
-          )}
-          {talking ? (
-            <TalkPanel theme={theme} speech={speech} silenceMs={talk.settings?.silence_ms ?? 0} look={readAloudLook}
-              heardBy={talk.status?.heard_by} settings={talk.settings ?? null} onSettings={talk.onOpenSettings}
-              speaking={setSpeechLanguage ? {
-                value: speechLanguage, onChange: setSpeechLanguage, onMore: onOpenSpeechSettings,
-                options: speakingOptions(talk.status, speechLanguage, talkLanguage),
-                autoMeans: talk.status?.languages?.find((l) => l.code === talkLanguage)?.name ?? talkLanguage,
-              } : null} />
-          ) : (
-            <>
-              {held.names.length > 0 && (
-                <p role="status" className="text-xs leading-relaxed text-amber-600 dark:text-amber-400">
-                  {held.names.join(", ")} {held.names.length === 1 ? "was" : "were"} sent with{" "}
-                  {held.names.length === 1 ? "its" : "their"} real values
-                  {held.agreedFor.length > 0 && <> to {held.agreedFor.map(modelLabel).join(" and ")}</>}.{" "}
-                  {modelLabel(selectedModel)} won't be sent {held.names.length === 1 ? "it" : "them"}
-                  {held.replies > 0 && <>, or the {held.replies === 1 ? "reply" : `${held.replies} replies`} that read {held.names.length === 1 ? "it" : "them"}</>}.
-                  {held.agreedFor.length > 0 && <> Switch back to {held.agreedFor.map(modelLabel).join(" or ")} to keep {held.replies > 0 || held.names.length > 1 ? "them" : "it"} in the conversation.</>}
-                </p>
-              )}
-              {viewing && (
-                <TextFileViewer
-                  attachment={viewing}
-                  theme={theme}
-                  modelName={modelEntry?.name || selectedModel}
-                  isCloud={modelEntry?.local === false}
-                  onSendReal={() => allowRealValues(viewing.id)}
-                  onClose={() => setViewingId(null)}
-                />
-              )}
-              {/* Pending attachments preview row */}
-              {pendingAttachments.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {pendingAttachments.map((att) => (
-                    <AttachmentPreview
-                      key={att.id}
-                      attachment={att}
-                      theme={theme}
-                      darkMode={darkMode}
-                      onRemove={() => removePending(att.id)}
-                      onOpen={() => setViewingId(att.id)}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {followUp?.item && (
-                <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${theme.border} ${theme.textSecondary}`}>
-                  <div className="min-w-0 flex-1" role="status">
-                    <strong>{followUp.blocked ? "Unsent · review before sending" : followUp.item.steer
-                      ? "Redirecting reply…" : "Queued in this tab"}</strong>
-                    <p className="truncate" title={followUp.item.text}>{followUp.item.text}</p>
+      {talkPhone ? (
+        <TalkPhone {...talkProps} place={talkPlace} onPlace={onTalkPlace} readingBack={awayFromLatest && messages.length > 0}>
+          {about}
+        </TalkPhone>
+      ) : (
+        /* INPUT BAR */
+        <div
+          className={`chat-input ${talking ? "chat-talk" : "max-h-[55%] overflow-y-auto"} ${theme.bg} ${compact ? "px-3 py-2" : "px-4 py-3"}`}
+        >
+          <div className={`chat-box max-w-3xl mx-auto flex gap-2 ${talking ? "flex-wrap items-center justify-center" : `flex-col p-3 rounded-2xl border ${theme.border} ${theme.bgSecondary} focus-within:border-blue-400`}`}>
+            {about}
+            {talking ? (
+              <TalkPanel {...talkProps} />
+            ) : (
+              <>
+                {held.names.length > 0 && (
+                  <p role="status" className="text-xs leading-relaxed text-amber-600 dark:text-amber-400">
+                    {held.names.join(", ")} {held.names.length === 1 ? "was" : "were"} sent with{" "}
+                    {held.names.length === 1 ? "its" : "their"} real values
+                    {held.agreedFor.length > 0 && <> to {held.agreedFor.map(modelLabel).join(" and ")}</>}.{" "}
+                    {modelLabel(selectedModel)} won't be sent {held.names.length === 1 ? "it" : "them"}
+                    {held.replies > 0 && <>, or the {held.replies === 1 ? "reply" : `${held.replies} replies`} that read {held.names.length === 1 ? "it" : "them"}</>}.
+                    {held.agreedFor.length > 0 && <> Switch back to {held.agreedFor.map(modelLabel).join(" or ")} to keep {held.replies > 0 || held.names.length > 1 ? "them" : "it"} in the conversation.</>}
+                  </p>
+                )}
+                {viewing && (
+                  <TextFileViewer
+                    attachment={viewing}
+                    theme={theme}
+                    modelName={modelEntry?.name || selectedModel}
+                    isCloud={modelEntry?.local === false}
+                    onSendReal={() => allowRealValues(viewing.id)}
+                    onClose={() => setViewingId(null)}
+                  />
+                )}
+                {/* Pending attachments preview row */}
+                {pendingAttachments.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {pendingAttachments.map((att) => (
+                      <AttachmentPreview
+                        key={att.id}
+                        attachment={att}
+                        theme={theme}
+                        darkMode={darkMode}
+                        onRemove={() => removePending(att.id)}
+                        onOpen={() => setViewingId(att.id)}
+                      />
+                    ))}
                   </div>
-                  <button disabled={!!draft} className="p-2 text-blue-500 disabled:opacity-40"
-                    onClick={() => { setDraft(followUp.item.text); followUp.remove(); }}>Edit</button>
-                  <button className="p-2" onClick={followUp.remove} aria-label="Remove follow-up"><XIcon size={15} /></button>
-                </div>
-              )}
-              {canQueue && (
-                <div className={`flex flex-wrap items-center gap-2 text-xs ${theme.textSecondary}`}>
-                  <button onClick={() => enqueue(false)} className="rounded-lg px-3 py-2 bg-blue-600 text-white">Queue (Enter)</button>
-                  <button onClick={() => enqueue(true)} className={`rounded-lg border px-3 py-2 ${theme.border}`}>Steer now</button>
-                  <span>Steer stops this reply and sends your update.</span>
-                </div>
-              )}
-                <textarea
-                  aria-label="Message"
-                  ref={textareaRef}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  onPaste={handlePaste}
-                  placeholder={
-                    reachable === false
-                      ? "Can't reach the model server."
-                      : !selectedModel
-                        ? (compact ? "Pick a model above to start." : "Pick a model in the sidebar to start.")
-                        : followUp?.queue ? "Queue a follow-up or steer this reply…" : "Ask the model or attach an image or a text file…"
-                  }
-                  rows={narrowComposer ? 1 : 2}
-                  className={`w-full min-w-0 resize-none px-2 py-2 ${theme.text} text-base leading-relaxed outline-none`}
-                  style={{ maxHeight: "min(200px, 24dvh)" }}
-                />
-              <div className={`chat-tools sticky bottom-0 flex flex-wrap items-center gap-2 ${theme.bgSecondary}`}>
-                {/* Paperclip — opens the picker for images and text files (audio
-                    files are refused; speaking is the microphone beside it) */}
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={replyPending}
-                  className={`p-3 rounded-xl border ${theme.border} ${theme.bgTertiary} ${theme.textSecondary} hover:text-blue-500 transition-colors disabled:opacity-50`}
-                  title="Attach an image or a text file"
-                >
-                  <Paperclip size={18} />
-                </button>
-                <div ref={micRef} className="contents"><MicButton theme={theme} voice={voice} /></div>
-                {!narrowComposer && speakingSwitch}
-                {thinking && <ThinkingSwitch theme={theme} {...thinking} short={narrowComposer}
-                  modelThinks={modelEntry?.capabilities?.thinking} />}
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                  accept={`${IMAGE_ACCEPT},${TEXT_ACCEPT}`}
-                  multiple
-                  className="hidden"
-                />
+                )}
 
-                <div className="flex-1" />
-                {talk && (
-                  <TalkButton theme={theme} status={talk.status} selectedModel={reachable === false ? '' : selectedModel}
-                    busy={replyPending || voice.phase !== 'idle'} onStart={speech.start} />
+                {followUp?.item && (
+                  <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${theme.border} ${theme.textSecondary}`}>
+                    <div className="min-w-0 flex-1" role="status">
+                      <strong>{followUp.blocked ? "Unsent · review before sending" : followUp.item.steer
+                        ? "Redirecting reply…" : "Queued in this tab"}</strong>
+                      <p className="truncate" title={followUp.item.text}>{followUp.item.text}</p>
+                    </div>
+                    <button disabled={!!draft} className="p-2 text-blue-500 disabled:opacity-40"
+                      onClick={() => { setDraft(followUp.item.text); followUp.remove(); }}>Edit</button>
+                    <button className="p-2" onClick={followUp.remove} aria-label="Remove follow-up"><XIcon size={15} /></button>
+                  </div>
                 )}
-                {replyPending ? (
-                  <button
-                    onClick={() => { if (followUp?.item) followUp.remove(); stopStream(); }}
-                    className="p-3 rounded-xl bg-red-500 hover:bg-red-600 text-white shadow-md transition-colors"
-                    title="Stop generation"
-                  >
-                    <Square size={18} fill="currentColor" />
-                  </button>
-                ) : (
-                  <button
-                    onClick={handleSend}
-                    disabled={!canSend}
-                    className={`p-3 rounded-xl shadow-md transition-all ${
-                      canSend
-                        ? "bg-blue-600 hover:bg-blue-700 text-white"
-                        : `${theme.bgTertiary} ${theme.textMuted} opacity-50 cursor-not-allowed`
-                    }`}
-                    title="Send (Enter)"
-                  >
-                    <Send size={18} />
-                  </button>
+                {canQueue && (
+                  <div className={`flex flex-wrap items-center gap-2 text-xs ${theme.textSecondary}`}>
+                    <button onClick={() => enqueue(false)} className="rounded-lg px-3 py-2 bg-blue-600 text-white">Queue (Enter)</button>
+                    <button onClick={() => enqueue(true)} className={`rounded-lg border px-3 py-2 ${theme.border}`}>Steer now</button>
+                    <span>Steer stops this reply and sends your update.</span>
+                  </div>
                 )}
-              </div>
-            </>
-          )}
+                  <textarea
+                    aria-label="Message"
+                    ref={textareaRef}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    onPaste={handlePaste}
+                    placeholder={
+                      reachable === false
+                        ? "Can't reach the model server."
+                        : !selectedModel
+                          ? (compact ? "Pick a model above to start." : "Pick a model in the sidebar to start.")
+                          : followUp?.queue ? "Queue a follow-up or steer this reply…" : "Ask the model or attach an image or a text file…"
+                    }
+                    rows={narrowComposer ? 1 : 2}
+                    className={`w-full min-w-0 resize-none px-2 py-2 ${theme.text} text-base leading-relaxed outline-none`}
+                    style={{ maxHeight: "min(200px, 24dvh)" }}
+                  />
+                <div className={`chat-tools sticky bottom-0 flex flex-wrap items-center gap-2 ${theme.bgSecondary}`}>
+                  {/* Paperclip — opens the picker for images and text files (audio
+                      files are refused; speaking is the microphone beside it) */}
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={replyPending}
+                    className={`p-3 rounded-xl border ${theme.border} ${theme.bgTertiary} ${theme.textSecondary} hover:text-blue-500 transition-colors disabled:opacity-50`}
+                    title="Attach an image or a text file"
+                  >
+                    <Paperclip size={18} />
+                  </button>
+                  <div ref={micRef} className="contents"><MicButton theme={theme} voice={voice} /></div>
+                  {!narrowComposer && speakingSwitch}
+                  {thinking && <ThinkingSwitch theme={theme} {...thinking} short={narrowComposer}
+                    modelThinks={modelEntry?.capabilities?.thinking} />}
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleFileChange}
+                    accept={`${IMAGE_ACCEPT},${TEXT_ACCEPT}`}
+                    multiple
+                    className="hidden"
+                  />
+
+                  <div className="flex-1" />
+                  {talk && (
+                    <TalkButton theme={theme} status={talk.status} selectedModel={reachable === false ? '' : selectedModel}
+                      busy={replyPending || voice.phase !== 'idle'} onStart={speech.start} />
+                  )}
+                  {replyPending ? (
+                    <button
+                      onClick={() => { if (followUp?.item) followUp.remove(); stopStream(); }}
+                      className="p-3 rounded-xl bg-red-500 hover:bg-red-600 text-white shadow-md transition-colors"
+                      title="Stop generation"
+                    >
+                      <Square size={18} fill="currentColor" />
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handleSend}
+                      disabled={!canSend}
+                      className={`p-3 rounded-xl shadow-md transition-all ${
+                        canSend
+                          ? "bg-blue-600 hover:bg-blue-700 text-white"
+                          : `${theme.bgTertiary} ${theme.textMuted} opacity-50 cursor-not-allowed`
+                      }`}
+                      title="Send (Enter)"
+                    >
+                      <Send size={18} />
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }

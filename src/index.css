@@ -307,15 +307,56 @@ button:enabled { cursor: pointer; }
 [data-testid="composer-chips"] > div { align-self: center; }
 .talk-stage { margin: 1.5rem 0 1.125rem; }
 .talk-buttons [aria-haspopup] { max-width: 100%; }     /* a long language name gives way, not Mute or End */
-/* A phone on its side: the drawing beside its words, and first. The chips and the pins follow, a scroll away. */
-@media (max-height: 500px) {
-  .chat-talk { max-height: 70%; overflow-y: auto; }
-  .chat-talk .chat-box > :not([aria-label="Talk"]) { order: 1; }
-  .talk-layout { flex-flow: row wrap; justify-content: center; }
-  .talk-middle { flex-direction: row; gap: 1.75rem; text-align: left; }
-  .talk-stage { margin: .5rem 1.5rem .5rem; flex-shrink: 0; }
-  .talk-buttons { width: auto; }
+
+/* Talk on a phone (TalkPhone.jsx), upright or on its side. The voices behind the text are kept faint: at 30% any text over
+   the brightest dot keeps a contrast of 6:1 in every theme (with [data-over-voices] below). Measure again before raising it. */
+.talk-glow {
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  bottom: min(34%, 16rem);
+  opacity: .3;
+  pointer-events: none;
+  transition: opacity .5s;
 }
+.talk-glow[data-hidden] { opacity: 0; }
+.talk-phone[data-place="behind"] { position: absolute; z-index: 20; right: .75rem; bottom: max(.75rem, env(safe-area-inset-bottom)); }
+.talk-phone[data-place="row"] { position: relative; z-index: 20; flex-shrink: 0; }
+.talk-phone[data-open] { z-index: 30; }
+.talk-phone[data-place="behind"][data-open] { inset-inline: .5rem; bottom: max(.5rem, env(safe-area-inset-bottom)); }
+.talk-row { position: relative; padding: .5rem .625rem max(.5rem, env(safe-area-inset-bottom)); }
+.talk-row::before {
+  content: "";
+  position: absolute;
+  inset: -1.25rem 0 auto;
+  height: 1.25rem;
+  background: inherit;
+  mask-image: linear-gradient(transparent, #000);
+  pointer-events: none;
+}
+.talk-tray { max-height: min(75dvh, 34rem); overflow-y: auto; gap: .625rem; padding: .75rem; }
+.talk-phone[data-place="row"] .talk-tray { position: absolute; inset: auto .5rem max(.5rem, env(safe-area-inset-bottom)); }
+.talk-tray:has([aria-haspopup][aria-expanded="true"]) { overflow: visible; }      /* its menus open past it */
+.talk-tray button { min-height: 44px; }
+@media (max-height: 500px) {                /* a phone on its side: a menu gets the whole height, not what is left above the tray */
+  .talk-tray .absolute.bottom-full {
+    position: fixed;
+    inset: auto .5rem .5rem auto;
+    margin: 0;
+    max-height: calc(100dvh - 4rem);
+    max-width: calc(100vw - 1rem);
+    width: 24rem;
+  }
+}
+.mic-level {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  opacity: .3;
+  transform: scale(calc(.7 + .5 * var(--loud, 0)));
+  transition: transform .1s linear;
+}
+@media (prefers-reduced-motion: reduce) { .mic-level { transform: none; } .talk-glow { transition: none; } }
 
 /* What floats while the chat is off screen: Talk, and a reply being read aloud (App.jsx). Low, so little of the page is
    under it. On a phone, Read Selection appears there with a selection, and they make room for it. */
@@ -452,6 +493,12 @@ button:enabled { cursor: pointer; }
 }
 :is(.library-page, .conversation-turn) .text-red-500 { color: var(--color-red-700); }
 .reader-dark :is(.library-page, .conversation-turn) .text-red-500 { color: var(--color-red-300); }
+
+/* A conversation with the voices behind it (.talk-glow): links, quotes and whatever else is paler than the text take the
+   text's colour, and nothing there is see-through. */
+[data-over-voices] .conversation-turn :is(a, blockquote, [class*="text-blue-"], [class*="text-red-"], [class*="text-amber-"], [class*="text-emerald-"], [class*="text-green-"]) { color: inherit; }
+[data-over-voices] .conversation-turn .opacity-75 { opacity: 1; }
+[data-over-voices] .conversation-turn .bg-blue-600\/30 { background: color-mix(in srgb, var(--color-blue-600) 30%, var(--color-slate-900)); }      /* your own message, at night */
 .reader-dark .library-page :is(.text-blue-500, .text-blue-700) { color: var(--color-blue-300); }
 
 ::highlight(cited-quote) {
