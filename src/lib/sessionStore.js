@@ -17,9 +17,8 @@ import { refusalMessage } from './apiErrors';
 import { stripAttachmentData } from '../utils/attachment';
 
 const LOCAL_IDS = new Set();
-let lastBackendReachable = null; // null=unknown, true/false
 
-export function makeSessionStore({ apiHost, apiPort, onBackendOffline }) {
+export function makeSessionStore({ apiHost, apiPort, onBackendOffline, onBackendOnline }) {
     const fetchJson = async (path, init) => {
         const res = await apiFetch(apiHost, apiPort, path, init);
         if (!res.ok) {
@@ -33,13 +32,8 @@ export function makeSessionStore({ apiHost, apiPort, onBackendOffline }) {
         return text ? JSON.parse(text) : null;
     };
 
-    const notifyOffline = (e) => {
-        if (lastBackendReachable !== false) {
-            lastBackendReachable = false;
-            onBackendOffline?.(e);
-        }
-    };
-    const notifyOnline = () => { lastBackendReachable = true; };
+    const notifyOffline = (error) => onBackendOffline?.(error);
+    const notifyOnline = () => onBackendOnline?.();
 
     return {
         /**

@@ -61,15 +61,22 @@ export function useChatEngine({
     stopChatPlayback,   // from useTtsEngine — silences chat audio + speech synthesis
     showToast,
 }) {
-    // Toast at most once per offline streak; reset when the server answers again.
-    const backendOfflineToastedRef = useRef(false);
+    // Report each distinct failure once until a successful response.
+    const lastChatErrorRef = useRef(null);
     const sessionStore = useMemo(() => makeSessionStore({
         apiHost,
         apiPort,
-        onBackendOffline: () => {
-            if (backendOfflineToastedRef.current) return;
-            backendOfflineToastedRef.current = true;
-            showToast?.("Chat is offline — can't reach the server.", 4000);
+        onBackendOnline: () => { lastChatErrorRef.current = null; },
+        onBackendOffline: (error) => {
+            const status = error?.status;
+            let message = "Chat is offline — can't reach the server.";
+            if (status === 401) message = 'Your session expired. Please sign in again.';
+            else if (status === 403) message = 'Chat access is not enabled for your account.';
+            else if (status) message = `Chat request failed (HTTP ${status}). Please try again.`;
+            else if (error instanceof SyntaxError) message = 'The chat server returned an invalid response.';
+            if (lastChatErrorRef.current === message) return;
+            lastChatErrorRef.current = message;
+            showToast?.(message, 4000);
         },
     }), [apiHost, apiPort, showToast]);
     const [messages, setMessages] = useState([]);
@@ -450,7 +457,7 @@ export function useChatEngine({
             const data = await res.json();
             setAvailableModels(Array.isArray(data?.models) ? data.models.filter((m) => m && m.id) : []);
             setReachable(true);
-            backendOfflineToastedRef.current = false;
+            lastChatErrorRef.current = null;
             setInferenceBudget(data?.budget ?? null);
         } catch (e) {
             console.warn('Model list unavailable:', e.message);
@@ -757,7 +764,7 @@ export function useChatEngine({
                     }
                 }
                 setReachable(true);
-                backendOfflineToastedRef.current = false;
+                lastChatErrorRef.current = null;
             }
             if (completed) {
                 if (generation === playbackGeneration.current && modeForThisMsg === 'streaming') {
