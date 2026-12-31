@@ -1,6 +1,8 @@
 # Natural Reader documentation
 
-**Published version** [v2.31.0](https://github.com/udaravima/natural-reader/releases/tag/v2.31.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.31.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.31.1](https://github.com/udaravima/natural-reader/releases/tag/v2.31.1) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.31.1/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+
+[v2.31.1 upgrade guide](Release_notes/RELEASE_NOTES_v2.31.1.md) covers Talk on a phone and the live play button in the Reader. Only the web app changes.
 
 [v2.31.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.31.0.md) covers Talk with both voices, the floating Talk and lighter nights. Only the web app changes.
 

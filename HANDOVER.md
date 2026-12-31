@@ -72,6 +72,12 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · v2.31.1 release
+
+The entry below on top of v2.31.0. Only the web app changes: no server code, migration or environment variable, and the
+backend needs no restart. [Upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.31.1.md). Deployment remains separate. Next:
+try Talk on a real phone with its own microphone, and watch the battery; then the pale small print in Classic by day.
+
 ## 2026-12-31 · Talk on a phone, with room to read (branch `feat/talk-phone`)
 
 Asked for: on a phone, Talk's buttons out of the way of the text once the conversation has started. Two layouts chosen
