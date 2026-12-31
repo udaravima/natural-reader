@@ -4,11 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.32.0] — 2026-12-31
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.32.0.md)
+
 **This version changes the database (migration 048) and the server,** so it needs a backup and a backend rebuild.
 
 - The picture of the account you sign in with shows in the app. The server copies it just after you sign in, and it appears by itself. Before, the app ignored it. Keycloak passes it on only after one change: [how to turn it on](docs/PROFILE_PICTURES.md).
 - A picture you upload or remove under **Settings → Profile** stays that way at the next sign-in. **Use my sign-in picture** there goes back to the account's own.
 - A very long sign-in token no longer makes the sign-in fail behind nginx. The app leaves it out of its cookie, and Keycloak asks for a confirmation when that person logs out.
+- The message box is one line and grows as you write. The **Chat settings** button beside the paperclip opens a row with who answers, what the chat may read, your language, the thinking level and how full the context is. The row stays as you left it, and attached files, pinned passages and a nearly full context show while it is closed. Before, all of it was always there and took about 175 of a phone's 844 pixels.
+- On a narrow screen, **Talk** and **Send** share one place in the message box: **Send** appears once you write or attach something.
+- On a phone held sideways, **Send** is on the screen again, and a long list of profiles stays below the top bar.
+- **Add profile** opens right under its button, and **Edit** opens in the profile's place in the list. Before, the form opened below the edge of the screen and the button seemed dead. Pressing **Add profile** again keeps what you wrote.
+- Everything else that opens in **Settings** and **Admin** comes into view too, such as a person's row under **People**. **Open** links on the **Overview** go to the setting itself.
+- A save the server refuses shows the reason beside the button you pressed. Before, a phone line's reason was above the screen, and **Defaults for users** could show `[object Object]`.
+- A memory note that can't be saved keeps your text and says why. Before, the text was lost without a word. **Clear all saved memory** asks first.
+- **Esc** cancels a recording from the moment its **Stop** button is there.
 
 ## [2.31.2] — 2026-12-31
 

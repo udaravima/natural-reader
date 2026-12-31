@@ -1,6 +1,8 @@
 # Natural Reader documentation
 
-**Published version** [v2.31.2](https://github.com/udaravima/natural-reader/releases/tag/v2.31.2) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.31.2/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.32.0](https://github.com/udaravima/natural-reader/releases/tag/v2.32.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.32.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+
+[v2.32.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.32.0.md) covers pictures from the sign-in account, the one-line message box and settings that open in sight. It changes the database and the backend.
 
 [v2.31.2 upgrade guide](Release_notes/RELEASE_NOTES_v2.31.2.md) covers Talk's microphone, choosing several projects and a better check of your Keycloak site. Only the web app and two sample nginx sites change.
 

@@ -62,6 +62,7 @@ have no picture there. They can add one in the app.
    | `Blocked non-public URL: …` | the address is private, or its name can't be looked up |
    | `Refused a file that isn't over https, from …` | the address, or one it redirects to, is plain `http` |
    | `Refused a file over 262144 bytes from …` | too big, or a web page instead of a picture |
+   | `Refused a compressed file from …` | the picture's server compresses it although the app asks for the plain file |
    | `Non-2xx for …: 403` | the provider doesn't give it to strangers |
 
 3. **If there is no button and no such line,** no picture reached the app. Check the mapper, above all **Force**, then log out and sign in again.

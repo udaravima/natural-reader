@@ -72,6 +72,37 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · v2.32.0 release
+
+The two entries below on top of v2.31.2. **Migration 048, a backend rebuild, and one mapper by hand in Keycloak.** No
+environment variable. [Upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.32.0.md). Deployment remains separate. Next: sign
+in with a real Google account, and use the message box on a real phone with its keyboard open.
+
+- **Rolling back** works without touching the database: v2.31.2 was started on a scratch database at schema 048. It doesn't
+  write `picture_source`, so a picture uploaded or removed there can change back to the account's own after the next upgrade.
+
+## 2026-12-31 · A one-line message box, and settings that open in sight (branch `feat/chat-box-and-settings`)
+
+Asked: make the message box one line with its configuration behind a toggle, and check every settings screen for what
+happened with **Add profile**: it opened below the edge, so it was pressed again and again. No server code.
+
+- **The message box** went from 209 to 82 px on a desktop, 174 to 66 on a phone and 179 to 82 on one held sideways. What
+  goes with a message sits in a row behind the sliders button. Closed, `goesWith` still says it in the button's name, and
+  what needs the person (files, pins, a context over three quarters full) stays in sight.
+- **A button that opens something out of sight looks dead.** Every button in Settings and Admin was pressed and measured:
+  11 openings out of sight on a desktop, 16 on a phone, none now. `lib/reveal.js`, `hooks/useReveal.js` and `Refusal.jsx`
+  do it; use them for a new editor or a new refusal.
+- **An editor opens where it was asked for:** under **Add profile**, or in the card's place for **Edit**. The focus goes to
+  the name field with a mouse, and to the heading on touch, so the keyboard doesn't cover the form.
+- **A link from the Overview waits for what loads above its target** (`revealWhileLoading`); without that, the list of
+  profiles pushed the setting away again.
+- **Found on the way:** refused memory notes lost their text, a phone line's refusal was above the screen, and a refused
+  default showed `[object Object]`. All fixed.
+- **Known limit:** a **Save** button that is disabled while it saves gives up the keyboard focus. Not new, not changed.
+- **Left for later:** the README's line on the context meter and DEPLOYMENT's on the **Speaking** chip still describe the
+  old box. Someone else had unfinished edits in both files.
+- **Not checked:** a real phone, Safari.
+
 ## 2026-12-31 · The picture of the sign-in account (branch `feat/provider-picture`)
 
 Asked: does the identity provider's picture reach the app? It didn't, in two places: Keycloak doesn't pass it on by
