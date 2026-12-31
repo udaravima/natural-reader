@@ -245,6 +245,36 @@ button:enabled { cursor: pointer; }
   }
 }
 
+/* The message box is one line: the text between its buttons. A longer text (data-tall) gets the whole width, above them. */
+.chat-line {
+  display: grid;
+  grid-template: "before text after" auto / fit-content(15rem) minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: .25rem;
+}
+.chat-line[data-tall] { grid-template: "text text text" auto "before . after" auto / minmax(0, auto) minmax(0, 1fr) auto; }
+.chat-line > textarea { grid-area: text; }
+.chat-line > :nth-child(2) { grid-area: before; }
+.chat-line > :nth-child(3) { grid-area: after; }
+.chat-line textarea::placeholder { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Between the text and Send, the microphone and Talk are plain icons, as the paperclip is. */
+.chat-line :is(button[aria-label="Speak a message"], button[aria-label="Talk"]) { background: transparent; border-color: transparent; }
+.chat-settings { padding: .25rem .25rem .375rem; }
+.chat-settings button[aria-haspopup] { min-height: 2.25rem; max-width: 100%; border-radius: 999px; font-size: .75rem; font-weight: 500; }
+.chat-settings button[aria-haspopup] svg { flex-shrink: 0; }
+/* The menus open upwards: no higher than the bar at the top of the screen, also on a phone held sideways. */
+.chat-box .absolute.bottom-full { max-height: min(20rem, 100dvh - 15rem); }
+/* In a narrow chat a menu lies on the whole box, whichever choice opened it, so the edge never cuts it off. */
+@container (max-width: 40rem) {
+  .chat-box { position: relative; }
+  .chat-box [data-testid="composer-chips"] > div { position: static; min-width: 0; }
+  .chat-box [data-testid="composer-chips"] .absolute.bottom-full {
+    inset-inline: 0;
+    margin: 0 0 .375rem;
+    max-width: none;
+    width: auto;
+  }
+}
 /* Menus open above the composer. Don't clip them inside its attachment scroller. */
 .chat-input:has([aria-haspopup][aria-expanded="true"]) { overflow: visible; }
 .mobile-playback { padding-block: .25rem max(.25rem, env(safe-area-inset-bottom)); }
@@ -264,29 +294,10 @@ button:enabled { cursor: pointer; }
     color: white;
   }
   .chat-input { max-height: 70%; padding: .25rem .5rem max(.5rem, env(safe-area-inset-bottom)); }
-  .chat-box { padding: .375rem; gap: .125rem; }
-  .chat-box textarea { padding: .25rem .5rem; line-height: 1.5; }
-  .chat-tools { gap: .25rem; }
-  .chat-tools > button:first-child, .chat-tools button[aria-label="Speak a message"] {
-    background: transparent;
-    border-color: transparent;
-  }
-  .chat-box [data-testid="composer-chips"] { flex-wrap: nowrap; gap: .25rem; }
-  .chat-box [data-testid="composer-chips"] > div { min-width: 0; }
-  .chat-box [data-testid="composer-chips"] button[aria-haspopup] {
-    max-width: 100%;
-    gap: .25rem;
-    padding-inline: .5rem;
-  }
-  .chat-box [data-testid="composer-chips"] button[aria-haspopup] svg { flex-shrink: 0; }
-  .chat-box .absolute.bottom-full {
-    position: fixed;
-    inset: auto .5rem 9rem;
-    margin: auto;
-    max-height: min(45dvh, 20rem);
-    max-width: calc(100vw - 1rem);
-    width: min(24rem, 100vw - 1rem);
-  }
+  .chat-box { padding: .25rem; gap: .125rem; }
+  .chat-line { column-gap: 0; }
+  .chat-settings { gap: .375rem; }
+  .chat-settings button[aria-haspopup] { min-height: 2.75rem; }
 }
 
 /* Talk (TalkPanel.jsx). It lies on the chat itself, no box round it, and the drawing may reach past its place, so
@@ -421,14 +432,10 @@ button:enabled { cursor: pointer; }
   .reader-preferences { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 }
 
-/* Keep the text cursor's focus indicator inside the row, clear of sticky actions. */
-.chat-box textarea:focus-visible {
-  outline: 2px solid var(--color-blue-600);
-  outline-offset: -2px;
-  border-radius: .5rem;
-  box-shadow: none;
-}
-.reader-dark .chat-box textarea:focus-visible { outline-color: var(--color-blue-300); }
+/* The box is the message field: it shows the text cursor's focus, all round, clear of the buttons in it. */
+.chat-box textarea:focus-visible { outline: none; box-shadow: none; }
+.chat-box:has(textarea:focus-visible) { outline: 2px solid var(--color-blue-600); outline-offset: -1px; }
+.reader-dark .chat-box:has(textarea:focus-visible) { outline-color: var(--color-blue-300); }
 @media (max-height: 500px) {
   .chat-empty { gap: .5rem; padding-inline: .25rem; }
   .chat-empty > svg, .chat-empty .reader-title + p { display: none; }

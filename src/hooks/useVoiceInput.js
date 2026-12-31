@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { apiFetch } from '../utils/apiFetch';
 
 /**
@@ -253,8 +253,8 @@ export function useVoiceInput({ apiHost, apiPort, language = 'auto', onText, sho
     }, 1000);
   }, [stop, teardown]);
 
-  // Escape cancels while recording or transcribing, and only then.
-  useEffect(() => {
+  // Escape cancels while recording or transcribing, and only then. A layout effect: it works as soon as Stop is there.
+  useLayoutEffect(() => {
     if (phase !== 'recording' && phase !== 'transcribing') return undefined;
     const onKey = (e) => { if (e.key === 'Escape') cancel(); };
     window.addEventListener('keydown', onKey);

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import ChatView from './ChatView';
 
@@ -15,6 +15,10 @@ const baseProps = (over = {}) => ({
     profiles: [STORY, LIB], profileId: 'p1', setProfile: vi.fn(), refreshProfiles: vi.fn(), currentProfile: null,
     removedProfile: null, ...over,
 });
+
+// The chat settings were left open (ChatView.box.test.jsx has the button that opens them).
+beforeEach(() => localStorage.setItem('neural-pdf-chatSettingsOpen', 'true'));
+afterEach(() => localStorage.clear());
 
 describe('ChatView — who answers', () => {
     it('names the profile beside the message box', () => {

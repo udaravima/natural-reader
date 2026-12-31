@@ -1,6 +1,7 @@
 import MediaSettings from './MediaSettings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../utils/apiFetch';
+import { reasonOf } from '../../lib/apiErrors';
 import { ChatVoicePicker } from './ChatVoicePicker';
 import { SpeechModelPicker } from './SpeechModelPicker';
 
@@ -98,14 +99,7 @@ export function ChatOptionsSection({ theme, apiHost, apiPort, showToast, onSaved
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (!res.ok) {
-        let detail = `HTTP ${res.status}`;
-        try {
-          const failure = await res.json();
-          if (typeof failure.detail === 'string' && failure.detail) detail = failure.detail;
-        } catch { /* not JSON */ }
-        throw new Error(detail);
-      }
+      if (!res.ok) throw new Error(await reasonOf(res));
       const view = await res.json();
       setData(view);
       if (key === 'voice_input') {
@@ -142,7 +136,7 @@ export function ChatOptionsSection({ theme, apiHost, apiPort, showToast, onSaved
       ) : data === null ? (
         <p className={`text-xs ${theme.textMuted}`}>Loading…</p>
       ) : (
-        <div className={`flex flex-col gap-2 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary}`}>
+        <div data-check="web_search" tabIndex={-1} className={`flex flex-col gap-2 p-3 rounded-lg border outline-none ${theme.border} ${theme.bgSecondary}`}>
           <fieldset
             aria-describedby={[!data.searxng && UNAVAILABLE_ID, SOURCE_ID].filter(Boolean).join(' ')}
             className="flex flex-col gap-2 min-w-0"
@@ -183,7 +177,7 @@ export function ChatOptionsSection({ theme, apiHost, apiPort, showToast, onSaved
         </div>
       )}
       {!failed && typeof data?.voice_input === 'boolean' && (
-        <div className={`flex flex-col gap-2 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary}`}>
+        <div data-check="voice_input" tabIndex={-1} className={`flex flex-col gap-2 p-3 rounded-lg border outline-none ${theme.border} ${theme.bgSecondary}`}>
           <fieldset aria-describedby={VOICE_SOURCE_ID} className="flex flex-col gap-2 min-w-0">
             <legend className={`text-xs font-bold mb-2 ${theme.text}`}>Voice input</legend>
             {[[true, 'On'], [false, 'Off']].map(([on, label]) => (

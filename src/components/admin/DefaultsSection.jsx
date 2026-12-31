@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../../utils/apiFetch';
+import { reasonOf } from '../../lib/apiErrors';
 import { KOKORO_VOICES } from '../../constants';
 import { SearchableSelect } from '../SearchableList';
 
@@ -65,11 +66,7 @@ export function DefaultsSection({ theme, apiHost, apiPort, showToast, onDirtyCha
     setBusy(true);
     try {
       const res = await apiFetch(apiHost, apiPort, path, init);
-      if (!res.ok) {
-        let detail = `HTTP ${res.status}`;
-        try { detail = (await res.json()).detail || detail; } catch { /* not JSON */ }
-        throw new Error(detail);
-      }
+      if (!res.ok) throw new Error(await reasonOf(res));
       apply(await res.json());
       showToast?.(done, 4000);
     } catch (e) {

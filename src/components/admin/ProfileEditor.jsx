@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../utils/apiFetch';
+import { reveal } from '../../lib/reveal';
 import { CharacterDraft } from './CharacterDraft';
 import { TryProfile } from './TryProfile';
 import { useChatModels } from './useChatModels';
@@ -44,6 +45,9 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
   const [warnings, setWarnings] = useState([]);      // from the last draft or preview, until the text is edited
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState(null);
+  const previewRef = useRef(null);
+  const previewed = preview !== null;
+  useEffect(() => { if (previewOpen) reveal(previewRef.current); }, [previewOpen, previewed]);   // not on every keystroke
 
   const initMode = initial.mode ?? 'librarian';
   const initWeb = initial.webMode ?? '';
@@ -138,8 +142,8 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
   const link = 'min-h-11 md:min-h-0 underline text-blue-500 disabled:opacity-40 disabled:no-underline';
 
   return (
-    <div className={`flex flex-col gap-2 p-3 rounded border ${theme.border}`}>
-      <h3 className="text-xs font-bold">{initial.id ? `Edit ${initial.name}` : 'New profile'}</h3>
+    <div data-editor className={`flex flex-col gap-2 p-3 rounded border ${theme.border}`}>
+      <h3 tabIndex={-1} className="text-xs font-bold outline-none">{initial.id ? `Edit ${initial.name}` : 'New profile'}</h3>
       {!builtin && (
         <details open={!initial.id} className={`text-xs leading-relaxed ${theme.textSecondary}`}>
           <summary className="min-h-11 md:min-h-0 cursor-pointer font-bold">Profile basics</summary>
@@ -262,7 +266,7 @@ export function ProfileEditor({ theme, apiHost, apiPort, showToast, initial, lim
         <span aria-hidden="true">{previewOpen ? '▾' : '▸'}</span> <span>What the model receives</span>
       </button>
       {previewOpen && (
-        <pre className={`text-xs whitespace-pre-wrap p-2 rounded border ${theme.border} ${theme.bgSecondary}`}>
+        <pre ref={previewRef} className={`text-xs whitespace-pre-wrap p-2 rounded border ${theme.border} ${theme.bgSecondary}`}>
           {preview ?? 'Loading…'}
         </pre>
       )}

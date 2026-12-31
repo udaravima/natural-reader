@@ -60,6 +60,7 @@ function App({ withDoc = true }) {
 
 beforeEach(() => {
     vi.resetAllMocks();
+    localStorage.clear();
     store.getRecentSessions.mockImplementation(async () => []);
     store.getSession.mockImplementation(async () => null);
     store.isLocalId.mockImplementation(() => false);
@@ -86,9 +87,8 @@ describe('project chat, start to finish (C2.1 Task 17)', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Open project Q3 Audit' }));
         fireEvent.click(await screen.findByRole('button', { name: 'Ask about this project' }));
 
-        // The Chat view opens on a new chat whose chip names the project.
-        const chip = await screen.findByRole('button', { name: 'Project: Q3 Audit' });
-        expect(chip).toBeInTheDocument();
+        // The Chat view opens on a new chat; the settings button in its message box names the project.
+        const settings = await screen.findByRole('button', { name: 'Chat settings: Q3 Audit' });
         await user.type(screen.getByRole('textbox'), 'What does the audit say?{Enter}');
         await waitFor(() => expect(postTurn).toHaveBeenCalledTimes(1));
         const { body } = postTurn.mock.calls[0][0];
@@ -103,6 +103,7 @@ describe('project chat, start to finish (C2.1 Task 17)', () => {
         expect(within(row).getByText('Q3 Audit')).toBeInTheDocument();
 
         // Leaving the project from the chip sends project_id null on the next turn.
+        fireEvent.click(settings);
         fireEvent.click(screen.getByRole('button', { name: 'Project: Q3 Audit' }));
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'No document' }));
         expect(screen.getByRole('button', { name: 'No document' })).toBeInTheDocument();
@@ -117,7 +118,8 @@ describe('project chat, start to finish (C2.1 Task 17)', () => {
         fireEvent.click(await screen.findByRole('tab', { name: 'Projects' }));
         fireEvent.click(await screen.findByRole('button', { name: 'Open project Q3 Audit' }));
         fireEvent.click(await screen.findByRole('button', { name: 'Ask about this project' }));
-        fireEvent.click(await screen.findByRole('button', { name: 'Project: Q3 Audit' }));
+        fireEvent.click(await screen.findByRole('button', { name: /^Chat settings/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Project: Q3 Audit' }));
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'No document' }));
         fireEvent.click(screen.getByRole('button', { name: 'No document' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a project…' }));

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../utils/apiFetch';
+import { describeRefusal } from '../../lib/apiErrors';
+import { Refusal } from '../Refusal';
 
 function hasNote(list, note) {
     const key = (note || '').trim().toLowerCase();
@@ -58,6 +60,7 @@ function ScopeMemoryCard({
     noteMaxChars,
     busy,
     theme,
+    message,
     onSave,
     onCompact,
 }) {
@@ -104,8 +107,7 @@ function ScopeMemoryCard({
         const nextLocal = hasNote(localNotes, oldNote)
             ? localNotes.map((n) => (n.trim().toLowerCase() === oldNote.trim().toLowerCase() ? trimmed : n))
             : localNotes; // editing a local note keeps its mark
-        setEditingIdx(null);
-        await save(nextNotes, nextPinned, archivedNotes, nextLocal);
+        if (await save(nextNotes, nextPinned, archivedNotes, nextLocal)) setEditingIdx(null);
     };
 
     const togglePin = async (note) => {
@@ -190,6 +192,8 @@ function ScopeMemoryCard({
                     )}
                 </div>
             )}
+
+            {message && <Refusal role="status" message={message} className={`text-[11px] ${theme.textMuted}`} />}
 
             {activeNotes.length > 0 && (
                 <ul aria-label={listLabel} className="flex flex-col gap-1">
@@ -385,7 +389,10 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
     const [data, setData] = useState(null);
     const [busy, setBusy] = useState(false);
     const [draftNote, setDraftNote] = useState('');
-    const [statusMsg, setStatusMsg] = useState('');
+    // What came of the last press, and where to say it: in the card with that key, beside Clear all, or under the box.
+    const [status, setStatus] = useState({ text: '', at: 'top' });
+    const say = (text, at) => setStatus({ text, at });
+    const saidAt = (at) => (status.at === at ? status.text : '');
 
     useEffect(() => {
         if (!canChat) return undefined;
@@ -406,43 +413,41 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
     const maxNotes = data.maxNotesPerScope || 8;
     const noteMaxChars = data.noteMaxChars || 150;
 
-    const toggle = async () => {
+    /** One change to the memory. Resolves to whether it was saved; if not, the reason is shown. */
+    const change = async (path, method, body, at) => {
         setBusy(true);
-        setStatusMsg('');
+        say('', at);
         try {
-            const res = await apiFetch(apiHost, apiPort, '/v1/me/memory/settings', {
-                method: 'PUT',
+            const res = await apiFetch(apiHost, apiPort, path, body === undefined ? { method } : {
+                method,
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ enabled: !data.enabled }),
+                body: JSON.stringify(body),
             });
-            if (res.ok) setData(await res.json());
+            if (!res.ok) {
+                say(await describeRefusal(res), at);
+                return false;
+            }
+            setData(await res.json());
+            return true;
+        } catch {
+            say('The server could not be reached.', at);
+            return false;
         } finally {
             setBusy(false);
         }
     };
 
-    const saveNotes = async (scopeKind, scopeId, notes, pinned = undefined, archived = undefined, local = undefined) => {
-        setBusy(true);
-        setStatusMsg('');
-        try {
-            const payload = { scopeKind, scopeId, notes };
-            if (pinned !== undefined) payload.pinned = pinned;
-            if (archived !== undefined) payload.archived = archived;
-            if (local !== undefined) payload.local = local;
-            const res = await apiFetch(apiHost, apiPort, '/v1/me/memory/notes', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            });
-            if (res.ok) setData(await res.json());
-        } finally {
-            setBusy(false);
-        }
-    };
+    const toggle = () => change('/v1/me/memory/settings', 'PUT', { enabled: !data.enabled }, 'top');
+
+    // JSON drops the keys left undefined, and the server then keeps what it has.
+    const saveNotes = (scopeKind, scopeId, notes, pinned, archived, local, at = `${scopeKind}:${scopeId}`) => change(
+        '/v1/me/memory/notes', 'PUT', { scopeKind, scopeId, notes, pinned, archived, local }, at,
+    );
 
     const compactScope = async (scopeKind, scopeId) => {
+        const at = `${scopeKind}:${scopeId}`;
         setBusy(true);
-        setStatusMsg('');
+        say('', at);
         try {
             const res = await apiFetch(apiHost, apiPort, '/v1/me/memory/compact', {
                 method: 'POST',
@@ -453,14 +458,14 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
             if (res.ok) {
                 setData(body);
                 const done = body.compacted ? 'Notes compacted.' : 'Nothing redundant to compact.';
-                setStatusMsg(body.partial ? 'Some notes were compacted. The remaining notes could not be processed and were kept.' : body.localSkipped
+                say(body.partial ? 'Some notes were compacted. The remaining notes could not be processed and were kept.' : body.localSkipped
                     ? `${done} Local notes were left as they are: no local helper model is set up.`
-                    : done);
+                    : done, at);
             } else {
                 // Refusals are {detail: {error, message}}; older shapes put a string in detail.
                 const detail = body.detail;
                 const message = (detail && typeof detail === 'object' ? detail.message : detail) || body.message;
-                setStatusMsg(typeof message === 'string' && message ? message : 'Could not compact notes.');
+                say(typeof message === 'string' && message ? message : 'Could not compact notes.', at);
                 if (detail && typeof detail === 'object' && detail.error === 'changed') {
                     const fresh = await apiFetch(apiHost, apiPort, '/v1/me/memory');
                     if (fresh.ok) setData(await fresh.json());
@@ -479,19 +484,12 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
         const nextPinned = hasNote(data.globalPinned, trimmed)
             ? (data.globalPinned || [])
             : [...(data.globalPinned || []), trimmed];
-        await saveNotes('global', '', nextNotes, nextPinned, data.globalArchived, data.globalLocal);
-        setDraftNote('');
+        if (await saveNotes('global', '', nextNotes, nextPinned, data.globalArchived, data.globalLocal, 'top')) setDraftNote('');
     };
 
-    const clearAll = async () => {
-        setBusy(true);
-        setStatusMsg('');
-        try {
-            const res = await apiFetch(apiHost, apiPort, '/v1/me/memory', { method: 'DELETE' });
-            if (res.ok) setData(await res.json());
-        } finally {
-            setBusy(false);
-        }
+    const clearAll = () => {
+        if (!window.confirm("Clear everything the assistant remembers about you? This can't be undone.")) return;
+        change('/v1/me/memory', 'DELETE', undefined, 'all');
     };
 
     const box = `p-2.5 rounded-lg border ${theme.border} ${theme.bgTertiary}`;
@@ -550,11 +548,7 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
                     </button>
                 </div>
 
-                {statusMsg && (
-                    <p role="status" className={`text-[11px] ${theme.textMuted}`}>
-                        {statusMsg}
-                    </p>
-                )}
+                {saidAt('top') && <Refusal role="status" message={saidAt('top')} className={`text-[11px] ${theme.textMuted}`} />}
 
                 {hasGlobal && (
                     <ScopeMemoryCard
@@ -573,6 +567,7 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
                         noteMaxChars={noteMaxChars}
                         busy={busy}
                         theme={theme}
+                        message={saidAt('global:')}
                         onSave={saveNotes}
                         onCompact={compactScope}
                     />
@@ -596,12 +591,14 @@ export function PersonalizationSection({ theme, apiHost, apiPort, canChat }) {
                             noteMaxChars={noteMaxChars}
                             busy={busy}
                             theme={theme}
+                            message={saidAt(`${s.scopeKind}:${s.scopeId}`)}
                             onSave={saveNotes}
                             onCompact={compactScope}
                         />
                     </div>
                 ))}
 
+                {saidAt('all') && <Refusal role="status" message={saidAt('all')} className={`text-[11px] ${theme.textMuted}`} />}
                 {hasAny && (
                     <button
                         type="button"

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, UserRound } from 'lucide-react';
+import { profileInUse } from '../../lib/goesWith';
 
 const menuItems = (menu) => [...(menu?.querySelectorAll('[role="menuitemradio"]') ?? [])];
 
@@ -28,11 +29,9 @@ export default function ProfileChip({ theme, profiles = [], profileId = '', curr
                 label: `${currentProfile.name} (turned off)` }]
             : listed;
     }, [profiles, currentProfile]);
-    // Never an empty name: what the next message uses, else the chat's own, else the default.
-    const shown = choices.find((c) => c.id === profileId)
-        ?? choices.find((c) => c.id === currentProfile?.id)
-        ?? choices.find((c) => profiles.find((p) => p.id === c.id)?.isDefault)
-        ?? choices[0];
+    // Never an empty name.
+    const inUse = profileInUse(profiles, profileId, currentProfile);
+    const shown = choices.find((c) => c.id === inUse?.id);
 
     const close = useCallback((refocus) => {
         setOpen(false);

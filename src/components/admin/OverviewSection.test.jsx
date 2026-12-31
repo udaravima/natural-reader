@@ -38,7 +38,7 @@ describe('OverviewSection', () => {
     expect(within(docling).getByText('Problem')).toBeInTheDocument();
     expect(within(docling).getByText('Docling')).toBeInTheDocument();
     fireEvent.click(within(docling).getByRole('button', { name: 'Open Documents' }));
-    expect(onOpen).toHaveBeenCalledWith('documents');
+    expect(onOpen).toHaveBeenCalledWith('documents', 'docling');
 
     expect(screen.getByText('OK')).toBeInTheDocument();
     expect(screen.getByText('Off')).toBeInTheDocument();

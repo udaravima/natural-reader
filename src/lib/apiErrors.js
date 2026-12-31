@@ -69,6 +69,18 @@ export async function refusalMessage(res) {
     }
 }
 
+/**
+ * The reason in the server's own words, for an admin: what is down is theirs to fix, so a 5xx isn't smoothed over as
+ * it is for everyone else (describeRefusal). `HTTP 502` when the reply has no reason.
+ */
+export async function reasonOf(res) {
+    let detail = null;
+    try {
+        detail = (await res.json())?.detail;
+    } catch { /* not JSON */ }
+    return (typeof detail === 'string' ? detail : detail?.message) || `HTTP ${res.status}`;
+}
+
 export async function describeRefusal(res, options = {}) {
     let detail = null;
     try {

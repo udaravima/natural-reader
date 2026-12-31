@@ -1,5 +1,6 @@
 import ExtensionDownloads from './ExtensionDownloads';
 import { useEffect, useRef, useState } from 'react';
+import { useRevealFoldOuts } from '../../hooks/useReveal';
 import { DEFAULT_IDENTITY, footLine } from '../../lib/appIdentity';
 import { KOKORO_VOICES } from '../../constants';
 import { PlayCircle, Square, Clock, Gauge, VolumeX, Volume1, Volume2, Moon, Sun, Zap, X } from 'lucide-react';
@@ -61,6 +62,8 @@ export default function SettingsDialog({ theme, tab, onTab, onClose, profile = n
         boxRef.current?.querySelector('[role="tab"][aria-selected="true"]')?.focus();
         return () => { if (opener && typeof opener.focus === 'function') opener.focus(); };
     }, [open]);
+
+    useRevealFoldOuts(boxRef, open);
 
     if (!open) return null;
 
