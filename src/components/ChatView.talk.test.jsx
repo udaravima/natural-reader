@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import ChatView from './ChatView';
+import { useTalk } from '../hooks/useTalk';
 import { listen } from '../lib/speech/listen';
 
 vi.mock('../lib/speech/listen', () => ({ listen: vi.fn() }));
@@ -11,18 +12,22 @@ const theme = { bg: '', bgSecondary: '', bgTertiary: '', border: '', borderSecon
 const WINDOW = { vad_start: 0.5, vad_stay: 0.35, min_speech_ms: 250, pre_roll_ms: 300, silence_ms: 700, language: 'en' };
 const TALK = {
   status: { enabled: true, ready: true, window: WINDOW }, synthesizeText: vi.fn(async () => null), voice: 'af_heart',
-  speed: 1, volume: 1, requestTimeout: 15, onStarted: vi.fn(), sessionId: 's-1',
+  speed: 1, volume: 1, requestTimeout: 15, onListening: vi.fn(), sessionId: 's-1',
 };
 const mic = () => ({ destroy: vi.fn(), pause: vi.fn(async () => {}), start: vi.fn(async () => {}) });
 
-function Harness(over) {
+// `talk`: what App gives useTalk, or null for someone who may not talk.
+function Harness({ talk: given, ...over }) {
   const [draft, setDraft] = useState('');
+  const talk = useTalk({
+    allowed: Boolean(given), apiHost: '', apiPort: '', sendMessage: vi.fn(), stopStream: vi.fn(), showToast: vi.fn(), ...given,
+  });
   return (
     <ChatView theme={theme} darkMode={false} effectiveIsMobile={false} messages={[]} isStreaming={false}
       selectedModel="ollama:m" reachable sendMessage={vi.fn()} stopStream={vi.fn()} speakingMessageId={null}
       speakMessage={vi.fn()} stopSpeaking={vi.fn()} downloadingMessageId={null} downloadMessageAudio={vi.fn()}
       showToast={vi.fn()} pins={[]} onRemovePin={vi.fn()} numCtx={null} draft={draft} setDraft={setDraft}
-      apiHost="" apiPort="" {...over} />
+      apiHost="" apiPort="" talk={talk} {...over} />
   );
 }
 const talkButton = () => screen.queryByRole('button', { name: 'Talk' });
@@ -51,7 +56,7 @@ describe('ChatView: Talk', () => {
     await startTalking();
     expect(screen.getByRole('status')).toHaveTextContent('Listening');
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(TALK.onStarted).toHaveBeenCalled();
+    expect(TALK.onListening).toHaveBeenCalled();
   });
 
   it('End brings the typing box back, with the focus in it', async () => {

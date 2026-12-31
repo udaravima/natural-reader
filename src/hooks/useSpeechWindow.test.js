@@ -27,13 +27,13 @@ describe('useSpeechWindow', () => {
   it('opens the microphone with the server\'s settings and starts listening', async () => {
     const opened = mic();
     listen.mockResolvedValue(opened);
-    const onStarted = vi.fn();
-    const { result } = renderHook(() => useSpeechWindow(baseProps({ onStarted })));
+    const onListening = vi.fn();
+    const { result } = renderHook(() => useSpeechWindow(baseProps({ onListening })));
     expect(result.current.phase).toBe('off');
     await act(async () => { await result.current.start(); });
     expect(listen.mock.calls[0][0].settings).toBe(SETTINGS);
     expect(result.current.phase).toBe('listening');
-    expect(onStarted).toHaveBeenCalled();
+    expect(onListening).toHaveBeenCalled();
   });
 
   it('a clip goes to Whisper as WAV in the window\'s language, and speech becomes a turn', async () => {
@@ -158,6 +158,23 @@ describe('useSpeechWindow', () => {
     expect(opened.pause).toHaveBeenCalled();
     expect(result.current.muted).toBe(true);
     await act(async () => { await result.current.toggleMute(); });
+    expect(opened.start).toHaveBeenCalled();
+    expect(result.current.muted).toBe(false);
+  });
+
+  it('gives way to another voice: the microphone closes, and unmuting asks that voice to stop first', async () => {
+    const opened = mic();
+    listen.mockResolvedValue(opened);
+    const onListening = vi.fn(() => expect(opened.start).not.toHaveBeenCalled());
+    const { result } = renderHook(() => useSpeechWindow(baseProps({ onListening })));
+    await act(async () => { await result.current.start(); });
+    onListening.mockClear();
+    await act(async () => { await result.current.giveWay(); });
+    expect(opened.pause).toHaveBeenCalled();
+    expect(result.current.muted).toBe(true);
+    expect(opened.destroy).not.toHaveBeenCalled();
+    await act(async () => { await result.current.toggleMute(); });
+    expect(onListening).toHaveBeenCalledTimes(1);
     expect(opened.start).toHaveBeenCalled();
     expect(result.current.muted).toBe(false);
   });

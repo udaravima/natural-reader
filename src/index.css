@@ -317,9 +317,14 @@ button:enabled { cursor: pointer; }
   .talk-buttons { width: auto; }
 }
 
+/* What floats while the chat is off screen: Talk, and a reply being read aloud (App.jsx). Low, so little of the page is
+   under it. On a phone, Read Selection appears there with a selection, and they make room for it. */
+@media (width < 48rem) {
+  body:has(.read-selection) .floating-voices { bottom: 12rem; }
+}
 /* The floating pause button of a reply being read aloud (ReadAloudBubble.jsx). */
 @media (prefers-reduced-motion: no-preference) {
-  .read-aloud-bubble { animation: read-aloud-in .25s cubic-bezier(.2, 1.4, .4, 1); }
+  .read-aloud-bubble, .floating-talk { animation: read-aloud-in .25s cubic-bezier(.2, 1.4, .4, 1); }
   @keyframes read-aloud-in { from { opacity: 0; transform: scale(.7); } }
 }
 /* A look with nothing behind its sign: the text under it goes out of focus towards the middle. No colour, which would

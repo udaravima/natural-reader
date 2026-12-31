@@ -39,6 +39,7 @@ export function useSpeechStatus({ apiHost, apiPort, allowed }) {
  * The speech window's link to the world: the microphone, Whisper and the chat, around the conversation in
  * lib/speech/conversation.js. As with useVoiceInput, the microphone is released on every way out, a stream that
  * arrives after the person left included: a recording light left on is a privacy failure.
+ * `onListening` runs when the microphone opens, at the start and after Mute: whatever is read aloud stops.
  */
 export function useSpeechWindow(props) {
   const [phase, setPhase] = useState('off');
@@ -103,7 +104,7 @@ export function useSpeechWindow(props) {
     if (run.current) return;
     session.current += 1;
     const mine = session.current;
-    const { settings, showToast, onStarted } = latest.current;
+    const { settings, showToast, onListening } = latest.current;
     setPhase('starting');
     setClips([]);
     const audio = new Audio();
@@ -140,7 +141,7 @@ export function useSpeechWindow(props) {
     if (mine !== session.current) { mic.destroy(); return; }   // gave up meanwhile
     run.current = { conversation, mic, audio };
     setMicrophone(mic.applied?.() ?? null);
-    onStarted?.();
+    onListening?.();
     conversation.begin();
     keepAwake();
   }, [latest, transcribe, synthesize, noteClip, keepAwake]);
@@ -152,11 +153,24 @@ export function useSpeechWindow(props) {
   }, [close]);
 
   const toggleMute = useCallback(async () => {
-    const mic = run.current?.mic;
+    const { mic, conversation } = run.current ?? {};
     if (!mic) return;
-    if (muted) await mic.start(); else await mic.pause();
+    if (muted) {
+      latest.current.onListening?.();
+      conversation.wake();
+      await mic.start();
+    } else await mic.pause();
     setMuted(!muted);
-  }, [muted]);
+  }, [muted, latest]);
+
+  /** Something else in the app is read aloud: Talk goes quiet and its microphone closes, until the person unmutes. */
+  const giveWay = useCallback(async () => {
+    const current = run.current;
+    if (!current) return;
+    current.conversation.rest();
+    setMuted(true);
+    await current.mic.pause();
+  }, []);
 
   const cutIn = useCallback(() => { run.current?.conversation.cutIn(); }, []);
 
@@ -172,5 +186,5 @@ export function useSpeechWindow(props) {
 
   useEffect(() => close, [close]);
 
-  return { phase, clips, muted, microphone, ear, player, start, end, toggleMute, cutIn, send };
+  return { phase, clips, muted, microphone, ear, player, start, end, toggleMute, giveWay, cutIn, send };
 }

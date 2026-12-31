@@ -41,6 +41,13 @@ describe('TalkPanel', () => {
     expect(screen.getByRole('group', { name: 'Talk' })).toHaveFocus();
   });
 
+  it('leaves the focus with whoever has it, when the chat opens beside a page mid-conversation', () => {
+    render(<button type="button">Reader</button>);
+    screen.getByRole('button', { name: 'Reader' }).focus();
+    draw();
+    expect(screen.getByRole('button', { name: 'Reader' })).toHaveFocus();
+  });
+
   it('Escape ends the conversation', () => {
     const end = vi.fn();
     draw({ speech: speech({ end }) });

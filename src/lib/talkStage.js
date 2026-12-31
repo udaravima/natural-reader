@@ -38,3 +38,23 @@ export function stepTalk(voice, dt, { phase, muted = false, still = false, ear, 
 /** The theme's colours for the drawing, part of the way to the person's. */
 export const talkColours = ({ you, ...colours }, share) => (share <= 0 ? colours
     : Object.fromEntries(Object.entries(colours).map(([name, value]) => [name, mix(value, you?.[name], share)])));
+
+const WORDS = {
+    starting: 'Starting', listening: 'Listening', hearing: 'Hearing you', checking: 'Checking', thinking: 'Preparing reply',
+    speaking: 'Speaking',
+};
+const CUT_IN = 'Speak or tap to interrupt.';
+const HINTS = {
+    starting: 'Allow the microphone if your browser asks.', listening: 'Talk whenever you like.',
+    hearing: 'Pause, or tap to send now.', checking: 'Speak to add more.', thinking: CUT_IN, speaking: CUT_IN,
+};
+const MUTED_HINT = "It can't hear you until you unmute.";
+
+/** What Talk says it is doing, and what a tap on the drawing does now: 'Cut in', 'Send now' or null. */
+export function talkWords({ phase, muted }) {
+    const replying = phase === 'speaking' || phase === 'thinking';
+    const action = replying ? 'Cut in' : phase === 'hearing' && !muted ? 'Send now' : null;
+    if (!muted) return { status: WORDS[phase], hint: HINTS[phase], action };
+    return replying ? { status: `${WORDS[phase]} · Muted`, hint: `Tap to interrupt. ${MUTED_HINT}`, action }
+        : { status: 'Muted', hint: MUTED_HINT, action };
+}

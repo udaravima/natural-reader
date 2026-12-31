@@ -1551,7 +1551,8 @@ search as needed. It streams the reply and saves progress. Once a text reply sta
 chats, close the tab or lose your connection. The server keeps working and usage
 still counts. Reopen the chat to see saved progress under **Still generating…**.
 Only one reply can run in a chat at a time. **Stop** ends generation and keeps
-the partial reply. Live Talk sessions still end when you leave.
+the partial reply. Talk goes on in the Reader and the Library, and ends when you open another
+chat or close the tab.
 
 **Check a citation.** If several folders contain the same filename, use
 the full path in your question, for example `labs/starter/README.md`.
@@ -2073,7 +2074,20 @@ hearing you.
 5. **Mute** closes the microphone, and the animation turns grey; you can still tap it
    while a reply is coming. **End**, or **Esc**,
    stops everything, closes the microphone and gives you the typing box back. Opening
-   another chat or leaving the chat ends it too.
+   another chat ends it too, and so does signing out.
+6. **Open the Reader or the Library and keep talking.** Talk comes along as a small
+   floating control with the same animation, a word for what it is doing, **Mute** and
+   **End**. The word is always there, so you can see that the microphone is open. What
+   you both say still goes into the chat you started in; choose **Chat** to read it.
+
+**Talking about what you read.** If the chat is about the open document, it follows the
+document you open next. To hear the page itself, press **Read**: Talk is muted, so it
+doesn't take the page's voice for yours, and a reply still on its way is written in the
+chat but not spoken. **Unmute** stops the reading and goes on with the conversation.
+
+**The web while you talk.** A spoken question is searched on the web only when your admin
+lets the assistant search without asking first. Where it has to ask, it doesn't search
+while you talk: type the question instead.
 
 **Another language.** The **Speaking** chip in the Talk panel switches the language you
 speak in one tap, mid-conversation: the next thing you say is heard in it, by the model

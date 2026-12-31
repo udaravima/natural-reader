@@ -21,13 +21,16 @@ export function createConversation({
   let checking = false;
   let switching = false;    // between a reply stopping and the next one starting
   let draining = false;
+  let resting = false;      // something else in the app is read aloud: replies are written, not spoken
   let ended = false;
   let lastPhase = null;
   let nextClip = 1;
   const waiting = [];       // clips still to be transcribed
   const accepted = [];      // { text, clip } waiting for the person to finish
   let lastSpoken = null;    // the latest reply to make a sound: { said, finishedAt }
-  let cut = null;           // a reply the person stopped with a tap: { heard, sending }, for their next message
+  // A reply that lost its voice, for the person's next message: { heard, sending, written }. Stopped with a tap, it is
+  // over; while resting, it goes on being written, and `written()` says whether it is done.
+  let cut = null;
 
   const phase = () => {
     if (ended) return 'off';
@@ -59,8 +62,14 @@ export function createConversation({
   const heardOf = (turn) => (turn.messageId && !turn.spoken.playedAll()
     ? { messageId: turn.messageId, chars: turn.spoken.heardChars() } : undefined);
 
+  const silence = (turn) => {
+    reply = null;
+    cut = { sending: turn.sending, written: () => turn.written };
+    turn.spoken.stop();
+  };
+
   const startReply = (text, clip, heard) => {
-    const turn = { messageId: null, playing: false, spoken: null, sending: null, said: [], finishedAt: null };
+    const turn = { messageId: null, playing: false, spoken: null, sending: null, written: false, said: [], finishedAt: null };
     const noteClip = () => onClip?.(clip);
     // Each sentence's fetch is timed for What it heard; the engine adds who spoke it and its own seconds.
     clip.sentences = [];
@@ -105,6 +114,7 @@ export function createConversation({
     }, () => {
       clip.verdict = 'failed';
     }).finally(() => {
+      turn.written = true;
       clip.replyDoneAt = now();
       clip.replyWords = replyText.split(/\s+/).filter(Boolean).length;
       splitter.flush();
@@ -115,6 +125,7 @@ export function createConversation({
       turn.finishedAt = now();
       if (reply === turn) { reply = null; emit(); }
     });
+    if (resting) { silence(turn); emit(); }
   };
 
   const interruptWith = async (text, clip) => {
@@ -130,7 +141,7 @@ export function createConversation({
         heard = heardOf(before);
         before.spoken.stop();
         abort();
-      }
+      } else if (tapped.written?.() === false) abort();
       await (before ?? tapped).sending;   // the chat takes one message at a time
       switching = false;
     }
@@ -224,6 +235,15 @@ export function createConversation({
       abort();
       emit();
     },
+    /** Something else in the app is read aloud: Talk goes quiet. A reply under way, or still to come, is only written. */
+    rest() {
+      if (ended) return;
+      resting = true;
+      if (reply) silence(reply);
+      emit();
+    },
+    /** Talk may speak again, from the next reply on. */
+    wake() { resting = false; },
     end() {
       ended = true;
       waiting.length = 0;

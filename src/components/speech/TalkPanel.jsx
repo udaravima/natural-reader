@@ -1,21 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { AudioLines, Mic, MicOff, PhoneOff, SlidersHorizontal } from 'lucide-react';
 import { clipTimes, medianFirstSound } from '../../lib/speech/clipTimes';
-import { voiceButton } from '../../lib/voiceButtons';
-import VoiceCanvas from '../chat/VoiceCanvas';
+import { talkWords } from '../../lib/talkStage';
 import { SpeakingSwitch } from './SpeakingSwitch';
+import TalkStage from './TalkStage';
 
-const WORDS = {
-  starting: 'Starting', listening: 'Listening', hearing: 'Hearing you', checking: 'Checking', thinking: 'Preparing reply',
-  speaking: 'Speaking',
-};
-const CUT_IN = 'Speak or tap to interrupt.';
-const MUTED_CUT_IN = 'Tap to interrupt. ';
-const HINTS = {
-  starting: 'Allow the microphone if your browser asks.', listening: 'Talk whenever you like.',
-  hearing: 'Pause, or tap to send now.', checking: 'Speak to add more.', thinking: CUT_IN, speaking: CUT_IN,
-};
-const MUTED_HINT = "It can't hear you until you unmute.";
 const VERDICTS = { speech: 'Speech', noise: 'Noise', echo: 'Its own voice', failed: 'Failed', refused: 'Refused' };
 const STAGE_SCALE = 1.2;     // against the read-aloud button's size
 const STAGE_HEIGHT = 68;     // the tallest look (lib/voiceButtons.js): the words under it stay put whichever is picked
@@ -81,25 +70,6 @@ function ClipRow({ clip, silenceMs, theme }) {
   );
 }
 
-/**
- * Both voices, drawn in the look picked under Settings → Appearance: the person's comes in, the reply's goes out
- * (lib/talkStage.js). The drawing stays the same element for the whole conversation, so a change of turn flows; the
- * button over it is there only while a tap does something.
- */
-function Stage({ theme, look, speech, action, onAction }) {
-  const design = voiceButton(look.button);
-  const width = (design.width + (design.end ?? 0)) * STAGE_SCALE;
-  return (
-    <div className={`talk-stage relative ${speech.muted && !action ? 'grayscale opacity-70' : ''}`} style={{ width, height: STAGE_HEIGHT * STAGE_SCALE }}>
-      <VoiceCanvas design={design} colours={theme.voice} movement={look.movement} scale={STAGE_SCALE}
-        talk={{ phase: speech.phase, muted: speech.muted, ear: speech.ear, player: speech.player }} />
-      {action && (
-        <button type="button" onClick={onAction} aria-label={action} title={action} className="absolute -inset-2 rounded-full" />
-      )}
-    </div>
-  );
-}
-
 /** Talk, beside the typing box: it starts the conversation at once, or says what it's waiting for. */
 export function TalkButton({ theme, status, selectedModel, busy, onStart }) {
   let why = null;
@@ -126,19 +96,22 @@ export function TalkButton({ theme, status, selectedModel, busy, onStart }) {
  */
 export default function TalkPanel({ theme, speech, silenceMs, look = {}, heardBy = 'this server', settings = null,
   onSettings = null, speaking = null }) {
-  const { phase, clips, muted, microphone = null, end, toggleMute, cutIn, send } = speech;
+  const { clips, muted, microphone = null, end, toggleMute } = speech;
   const panel = useRef(null);
   const heardList = useRef(null);
-  useEffect(() => { panel.current?.focus(); }, []);
+  // Talk just started, or the button that led back here is gone: nobody has the focus. Coming back by the menu, or
+  // opening the chat beside a page, leaves it where the person put it.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) panel.current?.focus();
+  }, []);
   // The list scrolls inside a fixed height; a new clip scrolls it to the bottom, where the newest is.
   useEffect(() => {
     if (heardList.current) heardList.current.scrollTop = heardList.current.scrollHeight;
   }, [clips.length]);
   const median = medianFirstSound(clips, silenceMs);
   const button = `shrink-0 min-h-11 px-2.5 rounded-xl text-sm font-semibold flex items-center gap-1.5 border ${theme.border}`;
-  const interruptible = phase === 'speaking' || phase === 'thinking';
-  const action = interruptible ? 'Cut in' : phase === 'hearing' && !muted ? 'Send now' : null;
-  const hint = muted ? `${interruptible ? MUTED_CUT_IN : ''}${MUTED_HINT}` : HINTS[phase];
+  const { status, hint } = talkWords(speech);
   const notes = [
     heardBy && heardBy !== 'this server' && `Heard by ${heardBy}`,
     settings?.gate && `Ignoring voices ${settings.gate_db} dB quieter than yours`,
@@ -154,12 +127,10 @@ export default function TalkPanel({ theme, speech, silenceMs, look = {}, heardBy
       }}>
       <div className="talk-layout flex flex-col items-center gap-2">
         <div className="talk-middle flex max-w-full flex-col items-center text-center">
-          <Stage theme={theme} look={look} speech={speech} action={action} onAction={interruptible ? cutIn : send} />
+          <TalkStage theme={theme} look={look} speech={speech} scale={STAGE_SCALE} height={STAGE_HEIGHT} className="talk-stage" />
           {/* Over the drawing's outer edge, and above it. */}
           <div className={`relative max-w-full break-words ${theme.text}`}>
-            <p role="status" aria-atomic="true" className="text-base font-semibold">
-              {muted ? (interruptible ? `${WORDS[phase]} · Muted` : 'Muted') : WORDS[phase]}
-            </p>
+            <p role="status" aria-atomic="true" className="text-base font-semibold">{status}</p>
             {hint && <p className={`text-sm ${theme.textSecondary}`}>{hint}</p>}
             {notes.length > 0 && <p className={`text-xs ${theme.textSecondary}`}>{notes.join(' · ')}</p>}
           </div>

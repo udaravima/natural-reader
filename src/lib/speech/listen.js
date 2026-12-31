@@ -99,5 +99,14 @@ export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpee
     sending = true;
     vad.setOptions({ redemptionMs: FRAME_MS });
   };
-  return Object.assign(vad, { endTurn, applied: () => applied });
+  /** Mute. The library drops a half-heard turn without a word, and a reply paused for it would never go on. */
+  const close = vad.pause;
+  const pause = async () => {
+    await close();
+    if (!started) return;
+    gate.endTurn();
+    settle();
+    onSpeechFailed?.();
+  };
+  return Object.assign(vad, { pause, endTurn, applied: () => applied });
 }

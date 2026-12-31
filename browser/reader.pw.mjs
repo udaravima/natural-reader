@@ -65,10 +65,13 @@ async function start(page, signedIn = true, citedPage = 2, admin = false, pdf = 
     return () => { signedIn = true; };
 }
 
-async function audit(page) {
+// `part`: a selector, for one part of the page only.
+async function audit(page, part = null) {
     await page.evaluate(() => Promise.all(document.getAnimations().filter(a =>
         a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
-    const problems = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+    const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']);
+    if (part) axe.include(part);
+    const problems = await axe.analyze();
     expect.soft(problems.violations.map(v => [v.id, v.nodes.map(n => n.target)])).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
@@ -654,9 +657,8 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
     });
 }
 
-test('Talk draws the person\'s voice on a small phone, with every control in reach', async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 640 });
-    await start(page);
+// Someone who may talk, with a made-up microphone. window.mics: every microphone opened, for whether it is still on.
+async function mayTalk(page) {
     await page.route('**/v1/auth/me', route => route.fulfill({ json: { id: 'test', role: 'member', email: 'reader@example.org', capabilities: ['reader', 'chat', 'tts', 'talk'] } }));
     await page.route('**/v1/speech/status', route => route.fulfill({ json: {
         enabled: true, ready: true, state: 'ready', engine: 'local', heard_by: 'this server', default_model: { id: 'small', label: 'Whisper small' },
@@ -669,10 +671,17 @@ test('Talk draws the person\'s voice on a small phone, with every control in rea
         navigator.mediaDevices.getUserMedia = async () => {
             const context = new AudioContext(), out = context.createMediaStreamDestination(), loud = context.createGain(), tone = context.createOscillator();
             loud.gain.value = 0; tone.frequency.value = 220; tone.connect(loud).connect(out); tone.start();
+            window.mics = [...(window.mics ?? []), out.stream.getAudioTracks()[0]];
             window.hum = () => setInterval(() => { loud.gain.value = loud.gain.value ? 0 : .4; }, 125);
             return out.stream;
         };
     });
+}
+
+test('Talk draws the person\'s voice on a small phone, with every control in reach', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await start(page);
+    await mayTalk(page);
     await page.reload();
     await page.getByRole('button', { name: /^View:/ }).click();
     await page.getByRole('menu').getByText('Chat', { exact: true }).click();
@@ -707,6 +716,67 @@ test('Talk draws the person\'s voice on a small phone, with every control in rea
     await talk.getByRole('button', { name: 'End' }).click();
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
 });
+
+for (const [width, height] of [[1280, 800], [360, 640]]) {
+    test(`Talk goes on in the Library and the Reader, and closes its microphone with the session, at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await trackPlayback(page);
+        await start(page);
+        await mayTalk(page);
+        await page.reload();
+        const wide = width > 600;
+        const go = async name => {
+            if (wide) return page.getByRole('button', { name, exact: true }).click();
+            await page.getByRole('button', { name: /^View:/ }).click();
+            await page.getByRole('menu').getByText(name, { exact: true }).click();
+        };
+        const mics = () => page.evaluate(() => window.mics.map(track => track.readyState));
+        const talk = page.getByRole('group', { name: 'Talk', exact: true }), says = talk.getByRole('status');
+        await page.locator('input[type=file]').first().setInputFiles({
+            name: 'log.md', mimeType: 'text/markdown', buffer: Buffer.from('The keeper writes the log.\n\n'.repeat(30)),
+        });
+        await expect(page.getByLabel('Page number', { exact: true })).toBeVisible();
+        await go('Chat');
+        await page.getByRole('button', { name: 'Talk', exact: true }).click();
+        await expect(says).toHaveText('Listening', { timeout: 20_000 });
+
+        await go('Library');
+        await expect(says).toHaveText('Listening');
+        expect(await mics()).toEqual(['live']);                                    // the same one, never reopened
+        await audit(page);
+        for (const name of ['Mute', 'End']) {
+            const button = talk.getByRole('button', { name });
+            await expect(button).toBeInViewport({ ratio: 1 });
+            expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(43);
+        }
+
+        await go('Reader');
+        await audit(page);
+        if (wide) {                                                                // the chat beside the page has it, once
+            await page.getByRole('button', { name: 'Chat beside the page' }).click();
+            await expect(talk).toHaveCount(1);
+            await expect(talk.getByRole('button', { name: 'Talk settings' })).toBeVisible();
+            await page.getByRole('button', { name: 'Close the chat beside the page' }).click();
+            await expect(talk.getByRole('button', { name: 'Talk settings' })).toHaveCount(0);
+            expect(await mics()).toEqual(['live']);
+        }
+        await page.getByRole('button', { name: wide ? 'Read' : 'Read aloud', exact: true }).click();
+        await expect(says).toHaveText('Muted');
+        await expect(page.getByText(/^Talk is muted while something else is read aloud/)).toBeVisible();
+        await page.waitForFunction(() => window.clip?.currentTime > 0.1);
+        expect(await mics()).toEqual(['ended']);
+        await audit(page, '.floating-talk');
+        await talk.getByRole('button', { name: 'Unmute' }).click();
+        await expect(says).toHaveText('Listening');
+        await page.waitForFunction(() => window.clip.paused);
+
+        // The session has ended on the server: the sign-in page must not leave a microphone open behind it.
+        await page.route('**/v1/projects', route => route.fulfill({ status: 401, json: {} }));
+        await go('Library');
+        await expect(page.getByText('Sign in', { exact: true })).toBeVisible();
+        await expect.poll(mics).toEqual(['ended', 'ended']);
+    });
+}
 
 test('the read-aloud button is picked in Settings and moves to the voice until it is paused', async ({ page }) => {
     await trackPlayback(page);

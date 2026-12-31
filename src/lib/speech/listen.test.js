@@ -6,7 +6,7 @@ vi.mock('@ricky0123/vad-web', () => ({
   MicVAD: {
     new: vi.fn(async (options) => {
       made.options = options;
-      made.vad = { model: { reset_state: vi.fn() } };
+      made.vad = { model: { reset_state: vi.fn() }, pause: made.pause ?? vi.fn(async () => {}) };
       if (made.hook) {
         // vad-web 0.0.31: MicVAD keeps its FrameProcessor here, which asks this function for every frame's score
         made.vad.frameProcessor = { modelProcessFunc: vi.fn(async () => ({ isSpeech: made.silero, notSpeech: 0.1 })) };
@@ -79,6 +79,22 @@ describe('listen', () => {
   it('a score between the two thresholds isn\'t silence', () => {
     frames(0.4, 50);
     expect(made.vad.model.reset_state).not.toHaveBeenCalled();
+  });
+
+  // The library forgets a half-heard turn when it is muted and says nothing: a reply paused for it would stay silent.
+  it('muting in the middle of a turn says that turn came to nothing', async () => {
+    const onSpeechFailed = vi.fn();
+    const pause = vi.fn(async () => {});
+    made.pause = pause;
+    mic = await listen({ settings: SETTINGS, onSpeechFailed });
+    await mic.pause();
+    expect(pause).toHaveBeenCalledTimes(1);              // the library still closes the microphone
+    expect(onSpeechFailed).not.toHaveBeenCalled();       // nobody was speaking
+    made.options.onSpeechRealStart();
+    await mic.pause();
+    expect(onSpeechFailed).toHaveBeenCalledTimes(1);
+    await mic.pause();
+    expect(onSpeechFailed).toHaveBeenCalledTimes(1);
   });
 
   it('hands over every frame of sound, for the drawing to move with', () => {
