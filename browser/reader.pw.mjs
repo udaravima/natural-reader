@@ -658,14 +658,16 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
 }
 
 // Someone who may talk, with a made-up microphone. window.mics: every microphone opened, for whether it is still on.
+// say() asks a recorded question into it.
 async function mayTalk(page) {
+    await page.route('**/v1/speech/transcriptions', route => route.fulfill({ json: { text: 'What does the keeper do?', no_speech: .02, avg_logprob: -.2, language: 'en' } }));
     await page.route('**/v1/auth/me', route => route.fulfill({ json: { id: 'test', role: 'member', email: 'reader@example.org', capabilities: ['reader', 'chat', 'tts', 'talk'] } }));
     await page.route('**/v1/speech/status', route => route.fulfill({ json: {
         enabled: true, ready: true, state: 'ready', engine: 'local', heard_by: 'this server', default_model: { id: 'small', label: 'Whisper small' },
         languages: [{ code: 'si', name: 'Sinhala' }, { code: 'en', name: 'English' }], hears: [{ code: 'en', model: 'small', label: 'Whisper small' }],
-        window: { vad_start: 0.5, vad_stay: 0.35, min_speech_ms: 250, pre_roll_ms: 300, silence_ms: 700, first_clause_chars: 30, gate: true, gate_db: 9, language: 'si' },
+        window: { vad_start: 0.5, vad_stay: 0.35, min_speech_ms: 250, pre_roll_ms: 300, silence_ms: 700, first_clause_chars: 30, gate: true, gate_db: 9, max_no_speech: 0.6, min_logprob: -1, language: 'si' },
     } }));
-    await page.addInitScript(() => {
+    await page.addInitScript(question => {
         localStorage.setItem('neural-pdf-selectedModel', '"ollama:test"');
         // A microphone in a quiet room; hum() makes four syllables a second in it.
         navigator.mediaDevices.getUserMedia = async () => {
@@ -673,49 +675,132 @@ async function mayTalk(page) {
             loud.gain.value = 0; tone.frequency.value = 220; tone.connect(loud).connect(out); tone.start();
             window.mics = [...(window.mics ?? []), out.stream.getAudioTracks()[0]];
             window.hum = () => setInterval(() => { loud.gain.value = loud.gain.value ? 0 : .4; }, 125);
+            window.say = async () => {
+                const voice = context.createBufferSource();
+                voice.buffer = await context.decodeAudioData(Uint8Array.from(atob(question), c => c.charCodeAt(0)).buffer);
+                voice.connect(out);
+                voice.start();
+            };
             return out.stream;
         };
-    });
+    }, readFileSync('server/tests/fixtures/phone/question1.wav').toString('base64'));
 }
 
-test('Talk draws the person\'s voice on a small phone, with every control in reach', async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 640 });
-    await start(page);
-    await mayTalk(page);
-    await page.reload();
-    await page.getByRole('button', { name: /^View:/ }).click();
-    await page.getByRole('menu').getByText('Chat', { exact: true }).click();
-    await page.getByRole('button', { name: 'Talk', exact: true }).click();
-    const talk = page.getByRole('group', { name: 'Talk', exact: true });
-    await expect(talk.getByRole('status')).toHaveText('Listening', { timeout: 20_000 });     // the speech detector loads first
-    for (const name of [/^Speaking:/, 'Talk settings', 'Mute', 'End']) {
-        const box = await talk.getByRole('button', { name }).boundingBox();
-        expect(box.x).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width).toBeLessThanOrEqual(360);
-        expect(box.y + box.height).toBeLessThanOrEqual(640);
-        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43);
+// Every button and choice in `scope` is whole on the screen and big enough for a finger.
+async function inReach(page, scope) {
+    const { width, height } = page.viewportSize();
+    for (const control of await scope.locator('button:visible, label:visible, summary:visible').all()) {
+        const box = await control.boundingBox(), name = await control.evaluate(el => el.getAttribute('aria-label') || el.textContent);
+        expect.soft(box.x, name).toBeGreaterThanOrEqual(0);
+        expect.soft(box.x + box.width, name).toBeLessThanOrEqual(width);
+        expect.soft(box.y, name).toBeGreaterThanOrEqual(0);
+        expect.soft(box.y + box.height, name).toBeLessThanOrEqual(height);
+        expect.soft(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(43);
     }
-    await audit(page);
+}
 
-    // The dots drawn beyond the round button: a voice pushes them there.
-    const reach = () => talk.locator('canvas').evaluate(canvas => {
-        const { width, height } = canvas, { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
-        let far = 0;
-        for (let i = 3; i < data.length; i += 4) {
-            const x = (i >> 2) % width, y = Math.floor((i >> 2) / width);
-            if (data[i] > 30 && Math.hypot(x - width / 2, y - height / 2) > width * .19) far += 1;
+for (const [place, width, height] of [['Behind the text', 360, 640], ['In a slim row', 360, 640], ['In a slim row', 390, 844], ['Behind the text', 844, 390]]) {
+    test(`Talk leaves a phone's screen to the text, ${place.toLowerCase()} at ${width}x${height}`, async ({ page }) => {
+        const behind = place === 'Behind the text';
+        await page.setViewportSize({ width, height });
+        await start(page);
+        await mayTalk(page);
+        await page.route('**/turns', route => {
+            const events = loadFixture('context');
+            events.find(e => e.type === 'text-delta').delta = 'The keeper checks the weather every hour.\n\n'.repeat(60);
+            return route.fulfill({ contentType: 'text/event-stream', body: sseText(events) });
+        });
+        await page.reload();
+        const go = async name => {
+            await page.getByRole('button', { name: /^View:/ }).click();
+            await page.getByRole('menu').getByText(name, { exact: true }).click();
+        };
+        await go('Chat');
+        await page.getByRole('button', { name: 'Talk', exact: true }).click();
+        const talk = page.getByRole('group', { name: 'Talk', exact: true }), says = talk.getByRole('status');
+        const places = talk.getByRole('radiogroup', { name: 'Where the voices show' });
+        await expect(says).toHaveText('Listening', { timeout: 20_000 });                 // the speech detector loads first
+
+        // Everything stands open until the first words.
+        await places.getByText(place).click();
+        await expect(talk.getByRole('button', { name: /^Speaking:/ })).toBeVisible();
+        await expect(talk.getByRole('button', { name: 'Talk settings' })).toBeVisible();
+        await inReach(page, talk.locator('.talk-tray'));
+        for (const opener of await talk.locator('[aria-haspopup]').all()) {              // who answers, what about, which language
+            await opener.click();
+            await expect(talk.getByRole('menu')).toBeInViewport({ ratio: 1 });
+            await inReach(page, talk.getByRole('menu'));
+            await page.keyboard.press('Escape');
+            await expect(talk.getByRole('menu')).toHaveCount(0);
         }
-        return far;
+        await audit(page, 'main');
+
+        // The first words fold it away, and the reply has the screen.
+        await page.evaluate(() => window.say());
+        await expect(places).toHaveCount(0);
+        await expect(says).toHaveText('Speaking', { timeout: 15_000 });
+        await inReach(page, talk);
+        await audit(page, behind ? 'main' : '.talk-phone');
+        const list = page.getByRole('region', { name: 'Conversation' });
+        const covered = await talk.evaluate(el => el.getBoundingClientRect().height);
+        expect(covered).toBeLessThan(behind ? 60 : 72);
+        const last = list.getByText('The keeper checks the weather every hour.').last();
+        await expect(last).toBeInViewport({ ratio: 1 });                                 // the end of the text is clear of the controls
+        const end = await last.boundingBox();
+        expect(end.y + end.height).toBeLessThanOrEqual((await talk.boundingBox()).y);
+
+        // Reading back: the drawing behind the text goes, and the two buttons that come up lie beside the controls.
+        await list.evaluate(el => { el.scrollTop = 100; });
+        const latest = page.getByRole('button', { name: 'Latest message ↓' });
+        const [a, b] = [await latest.boundingBox(), await talk.boundingBox()];
+        expect(a.x + a.width <= b.x || a.y + a.height <= b.y).toBe(true);
+        if (behind) await expect(page.locator('.talk-glow')).toHaveCSS('opacity', '0');
+        await latest.click();
+        if (behind) await expect(page.locator('.talk-glow')).toHaveCSS('opacity', '0.3');
+
+        // One tap each: interrupt it, mute, and end.
+        await talk.getByRole('button', { name: 'Interrupt' }).first().click();
+        await expect(says).toHaveText('Listening');
+        const pictures = () => (behind ? page.locator('.talk-glow canvas') : talk.locator('.talk-row canvas')).evaluate(async canvas => {
+            const seen = new Set();
+            for (let i = 0; i < 10; i++) { seen.add(canvas.toDataURL()); await new Promise(done => setTimeout(done, 50)); }
+            return seen.size;
+        });
+        await page.evaluate(() => window.hum());
+        await expect.poll(pictures).toBeGreaterThan(5);
+        await talk.getByRole('button', { name: 'Mute' }).click();
+        await expect(says).toHaveText('Muted');
+        await expect.poll(pictures).toBe(1);
+
+        // A reply read aloud meanwhile: its button, "Latest message" and Talk's controls keep clear of one another.
+        await page.getByTitle('Read aloud', { exact: true }).click();
+        await list.evaluate(el => { el.scrollTop = 100; });
+        await expect(latest).toBeVisible();
+        const boxes = await Promise.all([latest, page.getByRole('group', { name: 'Reply being read aloud' }), talk].map(l => l.boundingBox()));
+        for (const [i, p] of boxes.entries()) for (const q of boxes.slice(i + 1)) {
+            expect(p.x + p.width <= q.x || q.x + q.width <= p.x || p.y + p.height <= q.y || q.y + q.height <= p.y).toBe(true);
+        }
+        await page.getByRole('button', { name: 'Stop the read-aloud' }).click();
+
+        // Off to the Library and back: still folded, still the same place.
+        await go('Library');
+        await expect(says).toHaveText('Muted');
+        await go('Chat');
+        await expect(places).toHaveCount(0);
+        await talk.getByRole('button', { name: /Talk controls$/ }).click();
+        await expect(places.getByRole('radio', { name: place })).toBeChecked();
+        await page.keyboard.press('Escape');
+        await expect(places).toHaveCount(0);
+        await expect(talk.getByRole('button', { name: /Talk controls$/ })).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
+
+        await page.reload();
+        await go('Chat');
+        await page.getByRole('button', { name: 'Talk', exact: true }).click();
+        await expect(places.getByRole('radio', { name: place })).toBeChecked();
     });
-    await expect.poll(reach).toBe(0);
-    await page.evaluate(() => window.hum());
-    await expect.poll(reach).toBeGreaterThan(50);
-    await talk.getByRole('button', { name: 'Mute' }).click();
-    await expect(talk.getByRole('status')).toHaveText('Muted');
-    await expect.poll(reach).toBe(0);
-    await talk.getByRole('button', { name: 'End' }).click();
-    await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
-});
+}
 
 for (const [width, height] of [[1280, 800], [360, 640]]) {
     test(`Talk goes on in the Library and the Reader, and closes its microphone with the session, at ${width}px`, async ({ page }) => {
@@ -810,6 +895,72 @@ for (const [what, act] of [
         await page.evaluate(() => window.arrive());
         await expect.poll(() => page.evaluate(() => window.mics.map(track => track.readyState))).toEqual(['ended', 'ended']);
         await expect(says).toHaveText(what === 'End' ? [] : ['Muted']);
+    });
+}
+
+// The window for choosing projects opens from Talk's controls, which fold away by themselves: never with it open.
+test('choosing projects during Talk on a phone outlasts talking, the clock and Escape', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await start(page);
+    await mayTalk(page);
+    await page.reload();
+    await page.getByRole('button', { name: /^View:/ }).click();
+    await page.getByRole('menu').getByText('Chat', { exact: true }).click();
+    await page.getByRole('button', { name: 'Talk', exact: true }).click();
+    const talk = page.getByRole('group', { name: 'Talk', exact: true }), says = talk.getByRole('status').first();       // the window has its own
+    await expect(says).toHaveText('Listening', { timeout: 20_000 });
+    const picker = page.getByRole('dialog', { name: 'Projects for this chat' });
+    const open = async () => {
+        await talk.getByRole('button', { name: 'No document' }).click();
+        await page.getByRole('menuitem', { name: /^Choose projects/ }).click();
+        await expect(picker).toBeVisible();
+    };
+    // Nothing said yet: Escape closes the window, not the conversation.
+    await open();
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+    await expect(says).toHaveText('Listening');
+
+    await open();
+    await picker.getByRole('checkbox', { name: 'Hill', exact: true }).click();
+    await page.evaluate(() => window.say());
+    await expect(says).toHaveText('Hearing you', { timeout: 8000 });
+    await expect(says).toHaveText('Speaking', { timeout: 15_000 });
+    await page.waitForTimeout(9000);                                                 // longer than the controls stay by themselves
+    await expect(picker.getByRole('checkbox', { name: 'Hill', exact: true })).toBeChecked();
+    await picker.getByRole('button', { name: /^Use/ }).click();
+    await expect(talk.getByRole('button', { name: 'Project: Hill' })).toBeVisible();
+});
+
+// The Reader's own play button on a phone is the look picked in Settings, and moves to the voice that reads the page.
+for (const [look, width, height] of [['rings', 320, 640], ['grid', 320, 640], ['silk', 390, 844]]) {
+    test(`the page is read from the ${look} button at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await trackPlayback(page);
+        await start(page);
+        await page.route('**/v1/synthesize', route => route.fulfill({ json: { audio_base64: wav(true) } }));
+        await page.evaluate(id => localStorage.setItem('neural-pdf-readAloudButton', JSON.stringify(id)), look);
+        await page.reload();
+        await page.locator('input[type=file]').first().setInputFiles({
+            name: 'log.md', mimeType: 'text/markdown', buffer: Buffer.from('The keeper writes the log.\n\n'.repeat(30)),
+        });
+        await expect(page.getByLabel('Page number', { exact: true })).toBeVisible();
+        const bar = page.locator('.mobile-playback');
+        await inReach(page, bar);
+        const pictures = () => bar.locator('canvas').evaluate(async canvas => {
+            const seen = new Set();
+            for (let i = 0; i < 10; i++) { seen.add(canvas.toDataURL()); await new Promise(done => setTimeout(done, 50)); }
+            return seen.size;
+        });
+        await expect.poll(pictures).toBe(1);                                             // still until it reads
+        await page.getByRole('button', { name: 'Read aloud', exact: true }).click();
+        await page.waitForFunction(() => window.clip?.currentTime > 0.1);
+        await expect.poll(pictures).toBeGreaterThan(5);
+        await inReach(page, bar);
+        await audit(page);
+        await page.getByRole('button', { name: 'Pause reading' }).click();
+        await page.waitForFunction(() => window.clip.paused);
+        await expect.poll(pictures).toBe(1);
     });
 }
 

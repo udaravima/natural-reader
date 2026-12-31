@@ -15,17 +15,20 @@ const sharpness = () => Math.min(2, window.devicePixelRatio || 1);
  * device that asks for less motion. Once paused and settled it draws nothing until something changes.
  * `talk`: { phase, muted, ear, player } in Talk (useSpeechWindow): refs to the microphone's readings and to the element
  * that plays the reply.
+ * `alone`: no stop button follows it, in the Reader's bar. A narration can last as long as a conversation, so it is
+ * drawn as seldom. `loose`: the voice only, large, behind a text. `hidden`: nobody sees it now, so it stops drawing.
  */
-export default function VoiceCanvas({ design, colours, movement = 1, paused = false, player = null, scale = 1, talk = null }) {
+export default function VoiceCanvas({ design, colours, movement = 1, paused = false, player = null, scale = 1, talk = null,
+    alone = false, loose = false, hidden = false }) {
     const canvas = useRef(null);
-    const latest = useLatest({ colours, movement, paused, player, talk });
+    const latest = useLatest({ colours, movement, paused, player, talk, hidden });
     const wake = useRef(null);
 
     useEffect(() => {
         const c = canvas.current.getContext('2d');
         if (!c) return undefined;
-        const sharp = sharpness() * scale;
-        const voice = createSignal(), draw = design.make(), less = window.matchMedia?.(LESS_MOTION);
+        const sharp = (loose ? 1 : sharpness()) * scale;
+        const voice = Object.assign(createSignal(), { alone, loose }), draw = design.make(), less = window.matchMedia?.(LESS_MOTION);
         let frame = 0, last = 0, rest = 0, clip = { url: null, readings: null };
 
         // The clip on the player, read the first time it is seen. Unreadable: the made-up voice stands in for it.
@@ -49,19 +52,19 @@ export default function VoiceCanvas({ design, colours, movement = 1, paused = fa
         const tick = (ms) => {
             const now = latest.current, turn = now.talk, still = !now.movement || Boolean(less?.matches);
             const speaking = turn ? turn.phase === 'speaking' : !now.paused;
-            if (turn && last && ms - last < (turn.phase === 'listening' && voice.level < .04 ? CALM_MS : LIVELY_MS)) {
+            if ((turn || alone) && last && ms - last < (turn?.phase === 'listening' && voice.level < .04 ? CALM_MS : LIVELY_MS)) {
                 frame = requestAnimationFrame(tick);
                 return;
             }
-            const dt = Math.min(turn ? .1 : .05, (ms - last) / 1000 || .016);
+            const dt = Math.min(turn || alone ? .1 : .05, (ms - last) / 1000 || .016);
             last = ms;
             if (turn) stepTalk(voice, dt, { ...turn, still, ear: turn.ear.current, reply: speaking ? reply(turn.player.current) : { now: null } });
             else voice.step(dt, { speaking, still, ...reply(now.player?.current) });
             c.setTransform(1, 0, 0, 1, 0, 0);
             c.clearRect(0, 0, c.canvas.width, c.canvas.height);
-            c.setTransform(sharp, 0, 0, sharp, c.canvas.width / 2, c.canvas.height / 2);
+            c.setTransform(sharp, 0, 0, sharp, c.canvas.width / 2 - (loose ? design.loose.x * sharp : 0), c.canvas.height / 2);
             draw(c, voice, turn ? talkColours(now.colours, voice.you) : now.colours, still ? 0 : now.movement);
-            const asleep = turn ? voice.sign === 'off' : !speaking;       // muted, or paused
+            const asleep = now.hidden || (turn ? voice.sign === 'off' : !speaking);       // muted, or paused
             rest = still || asleep ? rest + dt : 0;
             frame = rest < (still ? .1 : 2.5) ? requestAnimationFrame(tick) : 0;
         };
@@ -69,15 +72,15 @@ export default function VoiceCanvas({ design, colours, movement = 1, paused = fa
         wake.current();
         less?.addEventListener?.('change', wake.current);
         return () => { cancelAnimationFrame(frame); less?.removeEventListener?.('change', wake.current); wake.current = null; };
-    }, [design, scale, latest]);
+    }, [design, scale, alone, loose, latest]);
 
-    useEffect(() => { wake.current?.(); }, [colours, movement, paused, player, talk?.phase, talk?.muted]);
+    useEffect(() => { wake.current?.(); }, [colours, movement, paused, player, hidden, talk?.phase, talk?.muted]);
 
-    const sharp = sharpness() * scale;
+    const sharp = (loose ? 1 : sharpness()) * scale;
     const width = design.width + 2 * design.room, height = design.height + 2 * design.room;
     return (
         <canvas ref={canvas} aria-hidden="true" width={Math.round(width * sharp)} height={Math.round(height * sharp)}
             className="pointer-events-none absolute left-1/2 top-1/2 max-w-none -translate-x-1/2 -translate-y-1/2"
-            style={{ width: width * scale, height: height * scale, marginLeft: talk ? -(design.end ?? 0) / 2 * scale : undefined }} />
+            style={{ width: width * scale, height: height * scale, marginLeft: (talk || alone) && !loose ? -(design.end ?? 0) / 2 * scale : undefined }} />
     );
 }

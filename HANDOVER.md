@@ -72,6 +72,34 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · Talk on a phone, with room to read (branch `feat/talk-phone`)
+
+Asked for: on a phone, Talk's buttons out of the way of the text once the conversation has started. Two layouts chosen
+from a design page: the voices faint behind the text (the default) or in a slim row. The Reader's play button on a phone
+becomes the live drawing too. Web app only.
+
+- **`TalkPhone`** replaces `TalkPanel` when the app is in its phone layout, or on a screen 500 px high or less.
+  `ChatView` gives both the same props. What the two and `FloatingTalk` share is in `TalkParts.jsx`. The place of the
+  voices is `talkPlace` in this browser's storage; the choice is in the controls, not in Settings.
+- **When the controls fold:** on the first words, a tap elsewhere, or after 8 seconds untouched. An open menu, the window
+  for choosing projects or **What it heard** holds them open; keyboard focus holds them against the clock but not against
+  talking. Whatever opens from the controls must count in `hasOpened` (`talkControls.js`): the project window is a child of
+  the controls, and before it counted, a cough closed it with its ticks and Escape in it ended the conversation.
+- **Text over the drawing.** It is drawn at 30%. `[data-over-voices]` gives links, quotes and coloured print the text's own
+  colour and makes your own message solid. Measured in the web app against a mocked server: 6.1:1 at worst, in all six
+  themes by day and night, over the brightest dot. Before that rule links fell to 2.9:1. axe can't judge text over a canvas, so measure again when changing either.
+- **`VoiceCanvas` has three new modes:** `alone` (no stop button follows, the Reader's bar), `loose` (the voice only, one
+  colour, behind the text), `hidden` (nobody sees it, so it stops drawing).
+- What a tap on the animation does is called **Interrupt** everywhere now, as the hint beside it says. It was "Cut in".
+- **Checked:** 3,021 app tests, the build and 64 browser journeys, which run the web app against a mocked server. Eight are
+  new, with a recorded question as the voice: behind the text at 360×640 and 844×390, the slim row at 360×640 and 390×844,
+  choosing projects while talking, and the Reader's bar at 320 px (two looks) and 390 px. All eight looks were looked at in the bar
+  and behind the text.
+- **Not checked:** a real microphone, a real phone and its battery, Safari.
+- **Left as it was:** the play button in distraction-free reading and the **Read** button on a computer.
+- **Seen on the way, older:** two labels are a little too pale in Classic by day, the view name in the header between
+  768 px and the desktop layout (4.24:1) and the details line under a reply.
+
 ## 2026-12-31 · v2.31.0 release
 
 The entry below on top of v2.30.0. Only the web app changes: no server code, migration or environment variable, and the

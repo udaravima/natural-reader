@@ -59,9 +59,10 @@ screen, in an empty chat and behind the sign-in card. Turn off **Forest on start
 screens** to hide it and keep the colours. Opening a document removes the scene.
 With reduced motion the scene stays still. Without WebGL the colours still work.
 
-Under **Settings → Appearance → Voice animation in the chat**, pick one of eight
-looks. It is used for the floating button that pauses a reply being read aloud
-and for [Talk](#talking-with-the-assistant). The first four take the colours of
+Under **Settings → Appearance → Voice animation**, pick one of eight
+looks. It is used for the floating button that pauses a reply being read aloud,
+for [Talk](#talking-with-the-assistant), and for the play button under a page on
+a phone, which moves to the voice that reads the page. The first four take the colours of
 your theme; the last four keep their own. **Movement** sets how much it moves
 with the voice, from **Still** to 150%. If your device asks for less motion, it
 stays still. Both choices are saved in this browser.
@@ -2065,8 +2066,7 @@ hearing you.
 3. Speak, with no buttons. Your voice flows inward, in one colour. The reply's voice flows
    outward, in another. While it works something out, a light goes round. The words under
    it say the same: **Listening**, **Hearing you**, **Checking**, **Preparing reply** or
-   **Speaking**. To change how it looks, see **Settings → Appearance → Voice animation in
-   the chat**.
+   **Speaking**. To change how it looks, see **Settings → Appearance → Voice animation**.
 4. **To cut in, just speak, or tap the animation.** Speaking pauses the reply at once. If you
    were really talking, it stops, and your words join the conversation; if it was a cough
    or a knock, the reply carries on from the same word. Tapping the animation stops the reply
@@ -2079,6 +2079,19 @@ hearing you.
    floating control with the same animation, a word for what it is doing, **Mute** and
    **End**. The word is always there, so you can see that the microphone is open. What
    you both say still goes into the chat you started in; choose **Chat** to read it.
+
+**On a phone** the text gets the whole screen. The controls stand open when you start and
+fold away with your first words. What stays is a small button group in the corner: **Mute**,
+a word for what it is doing, and **Interrupt** or **Send now** while there is something to
+interrupt or send. The disc behind the microphone grows with your voice, so you can see that it
+hears you. Tap the word to bring back the rest: **End**, the **Speaking** chip, **Talk
+settings**, who answers, what the chat is about and **What it heard**. They fold away when you
+talk, tap the text, or leave them alone for eight seconds.
+
+There you also choose where the voices show. **Behind the text** draws both voices large and
+faint behind the messages; while you scroll back to read, they disappear. **In a slim row** keeps
+the text plain and puts a small animation in one row under it, with **Mute** and **End** always in
+view. The choice is saved in this browser. A phone held sideways works the same way.
 
 **Talking about what you read.** If the chat is about the open document, it follows the
 document you open next. To hear the page itself, press **Read**: Talk is muted, so it

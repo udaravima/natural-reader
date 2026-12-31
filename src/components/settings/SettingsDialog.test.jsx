@@ -170,7 +170,7 @@ describe('SettingsDialog — a dialog over the current view', () => {
     Object.assign(b.appearanceSettings, { readAloudButton: 'globe', setReadAloudButton: vi.fn(), readAloudMovement: 1, setReadAloudMovement: vi.fn() });
     render(<SettingsDialog {...b} />);
     const looks = within(screen.getByRole('radiogroup', { name: 'Voice animation' }));
-    expect(screen.getByText(/reply being read aloud, and in Talk/)).toBeInTheDocument();
+    expect(screen.getByText(/in Talk, and on the Reader.s play button on a phone/)).toBeInTheDocument();
     expect(looks.getAllByRole('radio')).toHaveLength(8);
     expect(looks.getByRole('radio', { name: 'Globe of dots' })).toBeChecked();
     fireEvent.click(looks.getByRole('radio', { name: 'Silk wave' }));
