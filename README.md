@@ -7,7 +7,7 @@
 
 **Listen to a PDF, follow the highlighted sentences, and ask questions about what you’re reading.** Natural Reader is a self-hosted reader for PDF, Markdown and plain text. You can also ask about a whole project and follow citations back to the page.
 
-**[Quickstart](#quickstart-linux)** · [User guide](docs/USER_GUIDE.md) · [Deployment](docs/DEPLOYMENT.md) · [Releases](https://github.com/udaravima/natural-reader/releases) · [Contributing](CONTRIBUTING.md) · [Sponsor](https://github.com/sponsors/udaravima)
+**[Quickstart](#quickstart-linux)** · [User guide](docs/USER_GUIDE.md) · [Deployment](docs/DEPLOYMENT.md) · [Self-hosting checks](docs/SELF_HOSTING_CHECKS.md) · [Releases](https://github.com/udaravima/natural-reader/releases) · [Contributing](CONTRIBUTING.md) · [Sponsor](https://github.com/sponsors/udaravima)
 
 ## Try the lighthouse story
 

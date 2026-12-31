@@ -344,6 +344,22 @@ describe('useChatEngine — models and reload', () => {
         expect(result.current.reachable).toBe(true);
     });
 
+    it('distinguishes expired sessions, missing access and server failures from offline chat', async () => {
+        const props = baseProps();
+        const { result } = renderHook(() => useChatEngine(props));
+        await waitFor(() => expect(result.current.reachable).toBe(true));
+        const store = storeOpts.current;
+        for (const status of [401, 403, 403, 503]) store.onBackendOffline({ status });
+        expect(props.showToast.mock.calls.map(([message]) => message)).toEqual([
+            'Your session expired. Please sign in again.',
+            'Chat access is not enabled for your account.',
+            'Chat request failed (HTTP 503). Please try again.',
+        ]);
+        store.onBackendOnline();
+        store.onBackendOffline({ status: 503 });
+        expect(props.showToast).toHaveBeenCalledTimes(4);
+    });
+
     it('warns once per offline streak, and again after the server is back', async () => {
         const props = baseProps();
         const { result } = renderHook(() => useChatEngine(props));

@@ -1,5 +1,8 @@
 # Identity & Roles — how Keycloak users map to natural_reader users
 
+If sign-in works but an administrator cannot save a permission change,
+[check the backend connection to Keycloak](SELF_HOSTING_CHECKS.md#permissions-will-not-save).
+
 A deep-dive companion to [ARCHITECTURE.md](ARCHITECTURE.md) § "Auth subsystem". Read that
 first for the login round-trip shape; this document is the full map of the identity
 layer: which system owns which fact, how the two user stores are joined, and what

@@ -32,6 +32,7 @@ class AuthConfig:
     bootstrap_admin_email: str | None
     kc_admin_client_id: str | None
     kc_admin_client_secret: str | None
+    kc_admin_base_url: str | None = None
 
 
 def load_auth_config(env: Mapping[str, str]) -> AuthConfig:
@@ -53,6 +54,7 @@ def load_auth_config(env: Mapping[str, str]) -> AuthConfig:
         bootstrap_admin_email=env.get("BOOTSTRAP_ADMIN_EMAIL"),
         kc_admin_client_id=env.get("KC_ADMIN_CLIENT_ID"),
         kc_admin_client_secret=env.get("KC_ADMIN_CLIENT_SECRET"),
+        kc_admin_base_url=(env.get("KC_ADMIN_BASE_URL") or "").strip() or None,
     )
 
 

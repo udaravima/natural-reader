@@ -9,6 +9,19 @@ describe('updateSessionPins', () => {
     });
     afterEach(() => vi.unstubAllGlobals());
 
+    it('reports HTTP status changes and recovery even after a failed session list', async () => {
+        const onBackendOffline = vi.fn();
+        const onBackendOnline = vi.fn();
+        const store = makeSessionStore({ apiHost: '', apiPort: '', onBackendOffline, onBackendOnline });
+        for (const status of [403, 401]) {
+            fetchMock.mockResolvedValueOnce({ ok: false, status });
+            await store.getRecentSessions();
+            expect(onBackendOffline).toHaveBeenLastCalledWith(expect.objectContaining({ status }));
+        }
+        await store.getRecentSessions();
+        expect(onBackendOnline).toHaveBeenCalledOnce();
+    });
+
     it('PATCHes the session with a pins body and resolves true', async () => {
         const store = makeSessionStore({ apiHost: '', apiPort: '', onBackendOffline: () => {} });
         const pins = [{ id: 'p1', doc_id: 'd', fileName: 'f', page: 1, kind: 'selection', text: 't' }];

@@ -6,6 +6,9 @@ Keycloak as the OIDC identity provider. This is the **production** counterpart t
 (all `localhost`, no TLS). Read that one first if you just want login working on
 your laptop.
 
+For a home network, start with the [self-hosting checks](SELF_HOSTING_CHECKS.md)
+to verify local DNS, certificates, account permissions and phone connectivity.
+
 Worked example uses two hostnames:
 
 | Hostname | Serves | nginx sample |
@@ -212,6 +215,32 @@ work at all:
 
 Plus two nginx vhosts (the two `.sample` files) and the DNS + TLS certs for both
 hostnames.
+
+### Keep Keycloak administration private
+
+When the public proxy restricts the Keycloak admin API, set the backend's
+`KC_ADMIN_BASE_URL` in `.env`. Keep `OIDC_ISSUER` and browser redirects on the
+public HTTPS address. Remote administrators still use Admin → People with
+the same permission checks. The backend obtains its service token and performs
+role and user operations through the configured origin.
+
+| Backend network | Example setting |
+|---|---|
+| Bundled host network with local Keycloak | `KC_ADMIN_BASE_URL=http://127.0.0.1:18080` |
+| Private container network with a Keycloak service named keycloak | `KC_ADMIN_BASE_URL=http://keycloak:8080` |
+| Separate server | `KC_ADMIN_BASE_URL=https://identity.example.com` |
+
+Use a trusted origin with no credentials, path, query or fragment. The backend
+adds the realm from `OIDC_ISSUER`. Use HTTP only on loopback or a trusted isolated
+network. The explicit connection ignores environment proxy settings. A blank
+or omitted value restores the issuer-derived URLs. An invalid override blocks
+admin operations before sending credentials.
+
+Recreate the backend with the updated environment. In Admin → Overview,
+check **Keycloak administration**. The check requests a service token and reads
+the chat role without changing any user. It cannot verify write access.
+Retry any failed permissions update in Admin → People and confirm the saved
+permissions after reloading the account.
 
 The traps below are ordered by *when they bite you* as you walk the login flow.
 
