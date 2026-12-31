@@ -690,7 +690,7 @@ that allows only the phone system), and publish the port on the LAN interface on
 inside the container. With the project's own compose file the backend uses the host's
 network, so it sees the real address, and should listen on the LAN address itself.
 
-**The PBX can't connect at all.** The listen address must be this machine's own, fixed (a
+**The PBX can't connect at all.** See the [listener checks and a PBX-only Ubuntu firewall rule](SELF_HOSTING_CHECKS.md#phone-extensions-stop-working). The listen address must be this machine's own, fixed (a
 static address or a DHCP reservation) and already up when the backend starts: if it isn't
 (yet), the backend logs `The phone listener is off: it can't listen on <address> (...)`
 and the listener stays off until the next restart. Check the listener: the console says
