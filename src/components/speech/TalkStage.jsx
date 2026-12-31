@@ -18,7 +18,7 @@ export default function TalkStage({ theme, look = {}, speech, scale = 1, height 
       <VoiceCanvas design={design} colours={theme.voice} movement={look.movement} scale={scale}
         talk={{ phase: speech.phase, muted: speech.muted, ear: speech.ear, player: speech.player }} />
       {action && (
-        <button type="button" onClick={action === 'Cut in' ? speech.cutIn : speech.send} aria-label={action} title={action}
+        <button type="button" onClick={action === 'Interrupt' ? speech.cutIn : speech.send} aria-label={action} title={action}
           className="absolute -inset-2 rounded-full" />
       )}
     </div>

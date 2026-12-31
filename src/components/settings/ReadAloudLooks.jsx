@@ -10,7 +10,7 @@ export function ReadAloudLooks({ theme, button, onButton, movement = 1, onMoveme
     const chosen = voiceButton(button).id;
     return (
         <div className="flex flex-col gap-3">
-            <p className={`text-xs ${theme.textSecondary}`}>On the button that pauses a reply being read aloud, and in Talk.</p>
+            <p className={`text-xs ${theme.textSecondary}`}>On the button that pauses a reply being read aloud, in Talk, and on the Reader’s play button on a phone.</p>
             <div role="radiogroup" aria-label="Voice animation" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {VOICE_BUTTONS.map((design) => {
                     const inside = design.stop === 'in', scale = Math.min(.62, TILE / (design.width + (inside ? STOP : 0)));

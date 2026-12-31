@@ -59,20 +59,20 @@ describe('TalkPanel', () => {
     const cutIn = vi.fn();
     draw({ speech: speech({ phase: 'speaking', cutIn }) });
     expect(screen.getByText('Speak or tap to interrupt.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cut in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Interrupt' }));
     expect(cutIn).toHaveBeenCalled();
   });
 
   it('while it thinks, a tap stops that too', () => {
     draw({ speech: speech({ phase: 'thinking' }) });
-    expect(screen.getByRole('button', { name: 'Cut in' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Interrupt' })).toBeInTheDocument();
   });
 
   it('keeps reply status and interruption available while the microphone is muted', () => {
     const cutIn = vi.fn();
     draw({ speech: speech({ phase: 'speaking', muted: true, cutIn }) });
     expect(screen.getByRole('status')).toHaveTextContent('Speaking · Muted');
-    fireEvent.click(screen.getByRole('button', { name: 'Cut in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Interrupt' }));
     expect(cutIn).toHaveBeenCalledOnce();
     expect(screen.queryByText(/speak or tap/i)).toBeNull();
     expect(screen.getByText(/^Tap to interrupt\. It can't hear you/)).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe('TalkPanel', () => {
 
   it('while it listens, there is nothing to cut', () => {
     draw();
-    expect(screen.queryByRole('button', { name: 'Cut in' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Interrupt' })).not.toBeInTheDocument();
   });
 
   // The way out when a room's noise holds a turn open: the animation, so nothing moves under a thumb mid-sentence.

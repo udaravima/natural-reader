@@ -11,6 +11,10 @@ import { BANDS } from './voiceSignal';
  *
  * In Talk the voice also says whose turn it is (createSignal): the person's voice comes in, in the second colour, the
  * assistant's goes out. `sign`: the picture in the middle, in place of pause and play.
+ *
+ * Two more flags on the voice: `alone`, no stop button follows the pill, so it ends at `end`; and `loose`, the voice
+ * by itself behind a text (TalkPhone), with no sign, disc or pill, all of it in the theme's `out`. `loose` on a design
+ * says where that is: `x`, the middle of its moving part, and `scale`, the size that fills a phone.
  */
 const TAU = Math.PI * 2;
 export const STOP = 44;       // the stop button's place at the end of a pill
@@ -72,6 +76,7 @@ function talkSign(c, voice, colour, edge) {
 
 /** Pause while it speaks, play while it is paused, growing into each other. `edge`: an outline, for a sign on nothing. */
 function sign(c, voice, colour, x = 0, size = 1, edge = null) {
+    if (voice.loose) return;
     c.save(); c.translate(x, 0); c.scale(size, size);
     if (voice.sign) { talkSign(c, voice, colour, edge); c.restore(); return; }
     c.fillStyle = colour; c.beginPath();
@@ -86,10 +91,11 @@ function sign(c, voice, colour, x = 0, size = 1, edge = null) {
     c.fill(); c.restore();
 }
 
-/** The pill has room for the stop button at its end. In Talk, which has none, `end` rounds it off. */
+/** The pill has room for the stop button at its end. Where none follows, `end` rounds it off. */
 function pill(c, voice, { width, height, end = 0 }, colour) {
+    if (voice.loose) return;
     c.fillStyle = colour; c.beginPath();
-    c.roundRect(-width / 2, -height / 2, width + (voice.sign ? end : STOP), height, height / 2); c.fill();
+    c.roundRect(-width / 2, -height / 2, width + (voice.sign || voice.alone ? end : STOP), height, height / 2); c.fill();
 }
 
 /**
@@ -112,7 +118,7 @@ function bars(c, voice, lively, { x, count, gap, thick, tall, colours }) {
     }
 }
 
-const rings = { id: 'rings', name: 'Rings of light', width: 68, height: 68, room: 62, stop: 'out', make() {
+const rings = { id: 'rings', name: 'Rings of light', width: 68, height: 68, room: 62, stop: 'out', loose: { x: 0, scale: 2.4 }, make() {
     const DOTS = 44, EDGE = 60, REACH = 44, sent = [];
     const band = (j, of) => Math.floor(Math.abs(j - of / 2) * (BANDS - 1) / (of / 2));
     return (c, voice, col, lively) => {
@@ -133,7 +139,7 @@ const rings = { id: 'rings', name: 'Rings of light', width: 68, height: 68, room
             }
         }
         const calm = 1.6 * voice.breath - 1.2 * voice.wait;       // breathing while it listens, gathered while it works
-        dot(c, 0, 0, 28 + calm, 1, col.disc);
+        if (!voice.loose) dot(c, 0, 0, 28 + calm, 1, col.disc);
         for (let j = 0; j < EDGE; j++) {
             const b = voice.bands[band(j, EDGE)] * lively, a = j / EDGE * TAU - Math.PI / 2, r = 30.5 + b * 7 + calm * 1.4;
             const lit = voice.wait * passing(voice, j / EDGE);
@@ -158,7 +164,7 @@ function inSigns(i, n) {
 }
 
 // Dots only, with nothing behind them: `bare` puts the text under the button out of focus, so the sign stays readable.
-const fireflies = { id: 'fireflies', name: 'Fireflies', width: 68, height: 68, room: 72, stop: 'out', bare: true, make() {
+const fireflies = { id: 'fireflies', name: 'Fireflies', width: 68, height: 68, room: 72, stop: 'out', bare: true, loose: { x: 0, scale: 2.5 }, make() {
     // Some hold the shape of the sign, the others fly around it. The play sign is 12 columns of 1 to 12: 78 dots.
     const play = Array.from({ length: 12 }, (_, col) => Array.from({ length: col + 1 }, (_, j) => [11 - col * 1.7, (j - col / 2) * 2])).flat();
     const HOLD = play.length, FLY = 54;
@@ -172,8 +178,9 @@ const fireflies = { id: 'fireflies', name: 'Fireflies', width: 68, height: 68, r
     });
     return (c, voice, col, lively) => {
         const loud = voice.level * lively, speaking = voice.on > .5, way = voice.inward ? -1 : 1;
-        for (const p of flies) if (p.hold) dot(c, p.x, p.y, 3.2, 1, col.page);      // the sign's edge, under all of it
-        for (const p of flies) {
+        const flying = voice.loose ? flies.slice(HOLD) : flies;
+        for (const p of flying) if (p.hold) dot(c, p.x, p.y, 3.2, 1, col.page);      // the sign's edge, under all of it
+        for (const p of flying) {
             let x = Math.cos(p.rim) * 26, y = Math.sin(p.rim) * 26;      // paused: the free ones rest on the rim
             if (p.hold) [x, y] = voice.sign ? p[voice.sign] : speaking ? p.pause : p.play;
             else if (voice.wait > .5 && lively) {                        // working: one ring, all turning the same way
@@ -201,7 +208,7 @@ const fireflies = { id: 'fireflies', name: 'Fireflies', width: 68, height: 68, r
     };
 } };
 
-const globe = { id: 'globe', name: 'Globe of dots', width: 68, height: 68, room: 30, stop: 'out', bare: true, make() {
+const globe = { id: 'globe', name: 'Globe of dots', width: 68, height: 68, room: 30, stop: 'out', bare: true, loose: { x: 0, scale: 3 }, make() {
     const N = 320;
     const dots = Array.from({ length: N }, (_, i) => {
         const y = 1 - 2 * (i + .5) / N, r = Math.sqrt(1 - y * y), a = i * 2.39996;
@@ -224,7 +231,7 @@ const globe = { id: 'globe', name: 'Globe of dots', width: 68, height: 68, room:
     };
 } };
 
-const line = { id: 'line', name: 'Line of speech', width: 178, height: 60, room: STOP, stop: 'in', make() {
+const line = { id: 'line', name: 'Line of speech', width: 178, height: 60, room: STOP, stop: 'in', loose: { x: 22, scale: 2.5 }, make() {
     const STEP = 4.2, SECONDS = .055, NOW = 6, sparks = [];
     let run = 0;                    // seconds spoken, so the dots move on instead of flickering in place
     return (c, voice, col, lively) => {
@@ -240,7 +247,7 @@ const line = { id: 'line', name: 'Line of speech', width: 178, height: 60, room:
                 const tall = Math.max(voice.ahead(-ago), voice.ahead(-ago - .025)) * 4.4 * Math.min(1.2, lively ? .55 + .45 * lively : 1);
                 const rows = Math.round(tall), lit = voice.wait * passing(voice, i / 31);
                 for (let r = -rows; r <= rows; r++) {
-                    dot(c, x, r * 4.1, 1.25 + .7 * lit + .3 * voice.breath, (rows ? .85 : .4 + .25 * voice.breath + .6 * lit) * edge, col.dot);
+                    dot(c, x, r * 4.1, 1.25 + .7 * lit + .3 * voice.breath, (rows ? .85 : .4 + .25 * voice.breath + .6 * lit) * edge, voice.loose ? col.out : col.dot);
                 }
             }
             return;
@@ -268,25 +275,25 @@ const line = { id: 'line', name: 'Line of speech', width: 178, height: 60, room:
     };
 } };
 
-const pulse = { id: 'pulse', name: 'Blue pulse', width: 110, height: 56, room: STOP, end: 12, stop: 'in', own: { icon: '#ffffff' }, make: () => (c, voice, _, lively) => {
+const pulse = { id: 'pulse', name: 'Blue pulse', width: 110, height: 56, room: STOP, end: 12, stop: 'in', own: { icon: '#ffffff' }, loose: { x: 29, scale: 3 }, make: () => (c, voice, col, lively) => {
     pill(c, voice, pulse, '#214edc');
-    dot(c, -27, 0, 23, 1, '#ffffff');
+    if (!voice.loose) dot(c, -27, 0, 23, 1, '#ffffff');
     sign(c, voice, '#214edc', -27, .9);
-    bars(c, voice, lively, { x: 8, count: 9, gap: 5.2, thick: 3.3, tall: 32, colours: [mix('#9ad2f9', '#ffd27a', voice.you), '#ffffff'] });
+    bars(c, voice, lively, { x: 8, count: 9, gap: 5.2, thick: 3.3, tall: 32, colours: voice.loose ? [col.out] : [mix('#9ad2f9', '#ffd27a', voice.you), '#ffffff'] });
 } };
 
-const silk = { id: 'silk', name: 'Silk wave', width: 136, height: 56, room: STOP, end: 10, stop: 'in', own: { icon: '#83fced' }, make() {
+const silk = { id: 'silk', name: 'Silk wave', width: 136, height: 56, room: STOP, end: 10, stop: 'in', own: { icon: '#83fced' }, loose: { x: 26, scale: 3.4 }, make() {
     const LINES = [['#8f96d8', 1.5, 2.1, 9, '#c98bb0'], ['#4ba1d7', 1.9, 1.3, 4, '#e08a4f'], ['#83fced', 1.7, 0, 0, '#ffd38a']];     // colour, waves, start, band, the person's colour
     let drift = 0;
-    return (c, voice, _, lively) => {
+    return (c, voice, col, lively) => {
         if (lively) drift += voice.dt * voice.on * (1.6 + 4 * voice.level * lively) * (voice.inward ? -1 : 1);
         pill(c, voice, silk, '#1a2946');
-        dot(c, -40, 0, 23, 1, '#28415a');
+        if (!voice.loose) dot(c, -40, 0, 23, 1, '#28415a');
         sign(c, voice, mix('#83fced', '#ffd38a', voice.you), -40, .9);
         c.lineWidth = 1.8; c.lineCap = 'round';
         for (const [colour, waves, start, b, yours] of LINES) {
             const high = Math.min(17, Math.max((voice.level * .5 + voice.bands[b] * .5) * 17 * lively, 2.4 * voice.breath, 3.2 * voice.wait));
-            c.strokeStyle = mix(colour, yours, voice.you); c.beginPath();
+            c.strokeStyle = voice.loose ? col.out : mix(colour, yours, voice.you); c.beginPath();
             for (let i = 0; i <= 36; i++) {
                 const u = i / 36, y = Math.sin(u * waves * TAU + start - drift) * Math.pow(Math.sin(u * Math.PI), 1.6) * high;
                 c[i ? 'lineTo' : 'moveTo'](-10 + u * 72, y);
@@ -296,24 +303,24 @@ const silk = { id: 'silk', name: 'Silk wave', width: 136, height: 56, room: STOP
     };
 } };
 
-const grid = { id: 'grid', name: 'Firefly grid', width: 112, height: 56, room: STOP, end: 16, stop: 'in', own: { icon: '#ffbf81' }, make: () => (c, voice, _, lively) => {
+const grid = { id: 'grid', name: 'Firefly grid', width: 112, height: 56, room: STOP, end: 16, stop: 'in', own: { icon: '#ffbf81' }, loose: { x: 30, scale: 3.4 }, make: () => (c, voice, col, lively) => {
     pill(c, voice, grid, '#30283a');
-    dot(c, -28, 0, 23, 1, mix('#ffb468', '#8fc4ff', voice.you));
+    if (!voice.loose) dot(c, -28, 0, 23, 1, mix('#ffb468', '#8fc4ff', voice.you));
     sign(c, voice, '#362228', -28, .9);
     for (let i = 0; i < 9; i++) {
         const lit = Math.min(3, column(voice, i, 9) * lively * 3.6);
         for (let r = -3; r <= 3; r++) {
             const on = r === 0 ? 1 : Math.min(1, Math.max(0, lit - Math.abs(r) + 1));
-            dot(c, 7 + i * 5.7, r * 5.7, 1.75, 1, '#563e45');
-            dot(c, 7 + i * 5.7, r * 5.7, 1.75 + on * .2, on, r === 0 ? mix('#ffc49e', '#c3defc', voice.you) : mix('#fdaa67', '#74b4fb', voice.you));
+            if (!voice.loose) dot(c, 7 + i * 5.7, r * 5.7, 1.75, 1, '#563e45');
+            dot(c, 7 + i * 5.7, r * 5.7, 1.75 + on * .2, on, voice.loose ? col.out : r === 0 ? mix('#ffc49e', '#c3defc', voice.you) : mix('#fdaa67', '#74b4fb', voice.you));
         }
     }
 } };
 
-const echo = { id: 'echo', name: 'Echo rings', width: 98, height: 56, room: STOP, end: 12, stop: 'in', own: { icon: '#ffffff' }, make() {
+const echo = { id: 'echo', name: 'Echo rings', width: 98, height: 56, room: STOP, end: 12, stop: 'in', own: { icon: '#ffffff' }, loose: { x: -21, scale: 3 }, make() {
     const sent = [];
-    return (c, voice, _, lively) => {
-        const { inward } = voice, red = mix('#ff9a7d', '#7dbcff', voice.you);
+    return (c, voice, col, lively) => {
+        const { inward, loose } = voice, red = loose ? col.out : mix('#ff9a7d', '#7dbcff', voice.you);
         if (voice.beat && lively) { sent.push({ r: inward ? 50 : 27, inward, alpha: .55 }); if (sent.length > 3) sent.shift(); }
         for (let i = sent.length - 1; i >= 0; i--) {
             const ring = sent[i], over = ring.inward !== inward || voice.wait > .5;
@@ -322,9 +329,9 @@ const echo = { id: 'echo', name: 'Echo rings', width: 98, height: 56, room: STOP
             if (ring.alpha <= 0 || ring.r < 24) sent.splice(i, 1); else dot(c, -21, 0, ring.r, ring.alpha, red);
         }
         pill(c, voice, echo, '#423137');
-        dot(c, -21, 0, 23 + voice.breath - voice.wait, 1, mix('#f96349', '#2f7de0', voice.you));
+        if (!loose) dot(c, -21, 0, 23 + voice.breath - voice.wait, 1, mix('#f96349', '#2f7de0', voice.you));
         sign(c, voice, '#ffffff', -21, .9);
-        bars(c, voice, lively, { x: 14, count: 7, gap: 5.2, thick: 3.3, tall: 32, colours: ['#ffffff'] });
+        bars(c, voice, lively, { x: loose ? -36.6 : 14, count: 7, gap: 5.2, thick: 3.3, tall: 32, colours: [loose ? col.out : '#ffffff'] });
     };
 } };
 

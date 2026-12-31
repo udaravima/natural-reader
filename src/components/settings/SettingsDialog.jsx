@@ -479,7 +479,7 @@ function AppearancePanel({ theme, a }) {
                     <span>{a.darkMode ? 'On' : 'Off'}</span>
                 </button>
 
-                <Field theme={theme} label="Voice animation in the chat">
+                <Field theme={theme} label="Voice animation">
                     <ReadAloudLooks theme={theme} button={a.readAloudButton} onButton={a.setReadAloudButton}
                         movement={a.readAloudMovement} onMovement={a.setReadAloudMovement} sliderClass={SLIDER} />
                 </Field>

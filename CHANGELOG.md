@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.31.1] — 2026-12-31
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.31.1.md)
+
+- On a phone, Talk leaves the screen to the text. Its controls fold away with your first words, and a small group stays in the corner: **Mute**, what it is doing, and **Interrupt** or **Send now**. Tap the word for the rest. Before, the controls took about a third of the screen.
+- Choose there where the voices show: **Behind the text**, large and faint behind the messages, or **In a slim row** under them.
+- On a phone, the Reader's play button is the look you picked under **Settings → Appearance → Voice animation**, and moves with the voice that reads the page.
+- **Esc** with a menu open in Talk closes the menu. Before, it ended the conversation.
+
 ## [2.31.0] — 2026-12-31
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.31.0.md)

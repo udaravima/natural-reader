@@ -50,10 +50,10 @@ const HINTS = {
 };
 const MUTED_HINT = "It can't hear you until you unmute.";
 
-/** What Talk says it is doing, and what a tap on the drawing does now: 'Cut in', 'Send now' or null. */
+/** What Talk says it is doing, and what a tap on the drawing does now: 'Interrupt', 'Send now' or null. */
 export function talkWords({ phase, muted }) {
     const replying = phase === 'speaking' || phase === 'thinking';
-    const action = replying ? 'Cut in' : phase === 'hearing' && !muted ? 'Send now' : null;
+    const action = replying ? 'Interrupt' : phase === 'hearing' && !muted ? 'Send now' : null;
     if (!muted) return { status: WORDS[phase], hint: HINTS[phase], action };
     return replying ? { status: `${WORDS[phase]} · Muted`, hint: `Tap to interrupt. ${MUTED_HINT}`, action }
         : { status: 'Muted', hint: MUTED_HINT, action };

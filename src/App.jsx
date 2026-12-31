@@ -241,6 +241,7 @@ export default function App() {
   const theme = useTheme(darkMode, look, showForest);
   const [readAloudButton, setReadAloudButton] = usePersistedState('readAloudButton', 'rings');
   const [readAloudMovement, setReadAloudMovement] = usePersistedState('readAloudMovement', 1);
+  const [talkPlace, setTalkPlace] = usePersistedState('talkPlace', 'behind');      // on a phone (TalkPhone)
 
   const { effectiveIsMobile, sidebarOpen, setSidebarOpen } = useMobileDetect(mobileBreakpoint, layoutMode);
 
@@ -1284,7 +1285,8 @@ export default function App() {
 
   // --- RENDER ---
   // The chat, as the Chat view and as the column beside the page.
-  const readAloudLook = { button: readAloudButton, movement: readAloudMovement, player: ttsEngine.chatAudioRef };
+  const voiceLook = { button: readAloudButton, movement: readAloudMovement };
+  const readAloudLook = { ...voiceLook, player: ttsEngine.chatAudioRef };
   const chatViewProps = {
     // Who answers: the chip beside the message box and the cards in an empty chat (character profiles spec).
     profiles: chatProfiles,
@@ -1311,6 +1313,8 @@ export default function App() {
     chatPaused: ttsEngine.chatPaused,
     toggleChatPause: ttsEngine.toggleChatPause,
     readAloudLook,
+    talkPlace,
+    onTalkPlace: setTalkPlace,
     downloadingMessageId,
     downloadMessageAudio: isLocalhost ? handleDownloadMessageAudio : null,
     showToast,
@@ -1692,6 +1696,7 @@ export default function App() {
           currentSentenceIndex={currentSentenceIndex}
           textItems={textItems}
           isPlaying={isPlaying}
+          look={{ ...voiceLook, player: ttsEngine.audioRef }}
           handlePlayPause={narrationPlayPause}
           skipToNextSentence={skipToNextSentence}
           skipToPrevSentence={skipToPrevSentence}

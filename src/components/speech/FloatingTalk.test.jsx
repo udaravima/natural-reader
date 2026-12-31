@@ -30,7 +30,7 @@ describe('FloatingTalk', () => {
   it('cuts in while muted too, and offers Unmute', () => {
     const speech = draw({ phase: 'speaking', muted: true });
     expect(screen.getByRole('status')).toHaveTextContent('Speaking · Muted');
-    press('Cut in');
+    press('Interrupt');
     press('Unmute');
     expect(speech.cutIn).toHaveBeenCalledTimes(1);
     expect(speech.toggleMute).toHaveBeenCalledTimes(1);
