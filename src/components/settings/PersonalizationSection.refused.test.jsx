@@ -30,7 +30,7 @@ describe('memory notes the server refused to save', () => {
     fireEvent.change(box, { target: { value: 'Metric units' } });
     press('Add');
     expect(await screen.findByText(WHY)).toBeInTheDocument();
-    expect(shown.at(-1)).toBe(screen.getByText(WHY));
+    await waitFor(() => expect(shown.at(-1)).toBe(screen.getByText(WHY)));
     expect(box).toHaveValue('Metric units');
   });
 
