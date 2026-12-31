@@ -112,8 +112,11 @@ round it, its buttons in one row under it, a lighter Black Forest at night, and 
   stayed silent. `listen.js` reports that turn as failed.
 - **Checked** in the real app with a recorded voice, at 1280×800 and 390×844: talk, Library, Reader, a second question,
   the page read aloud, unmute, back to the chat, End. One microphone from the start until the page was read. A document
-  opened from the Library mid-conversation, against a mocked server: same chat, and the next question is about it. 2,972 app tests, the build and
-  55 browser journeys (two are new).
+  opened from the Library mid-conversation, against a mocked server: same chat, and the next question is about it. 2,979 app tests, the build and
+  57 browser journeys (four are new).
+- **The microphone is closed by `listen.js`**, not only by the VAD library, which loses one that is still opening when Talk is muted or ended:
+  it arrived later and stayed on. Older than this release, found by a review of it. Two browser journeys hold the microphone back to
+  check this.
 - **Limits:** where web search asks first, a spoken turn has none (`clamp_web_mode`), so the floating Talk needs no way to
   answer it. The Google voice sample under **Settings → Chat** plays on its own and doesn't mute Talk.
 

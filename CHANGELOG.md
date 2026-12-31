@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 
 - Talk goes on when you open the Reader or the Library. It comes along as a small floating control with the same animation, a word for what it is doing, **Mute** and **End**. Before, leaving the chat ended the conversation.
 - Press **Read** while you talk and Talk is muted, so it doesn't answer the page's voice. **Unmute** stops the reading and goes on with the conversation. The same happens when you play a selection, another reply or a voice under **Voice & reading**.
+- The microphone could stay on if you ended Talk, or muted it again, in the moment after pressing **Unmute**. It is closed as soon as it opens now.
 - Muting in the middle of a word no longer leaves a paused reply silent for good. It carries on.
 - On a phone, the floating read-aloud button sits lower, just above the page controls. It moves up while text is selected.
 - Talk shows both voices. Your voice flows in, in one colour, and the reply flows out, in another. While it prepares a reply a light goes round. Tap the animation to send what you said or to cut in. Muted, it turns grey and still.

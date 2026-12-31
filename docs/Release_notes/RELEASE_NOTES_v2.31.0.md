@@ -11,6 +11,7 @@ read-aloud button, and no longer ends when you leave the chat.
 - **More room.** Talk no longer sits in a box, and its buttons are in one row under the animation.
 - **One choice of look** for Talk and the read-aloud button: **Settings → Appearance → Voice animation in the chat**. **Fireflies** no longer has a disc behind it.
 - **Lighter nights.** Black Forest and Polar Bear were nearly black at night. They are now about as light as Classic.
+- **Fixed:** the microphone could stay on if you ended Talk, or muted it again, in the moment after pressing **Unmute**.
 - **Fixed:** muting in the middle of a word could leave a paused reply silent for good.
 
 ## Upgrade from v2.30.0

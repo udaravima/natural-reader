@@ -778,6 +778,41 @@ for (const [width, height] of [[1280, 800], [360, 640]]) {
     });
 }
 
+// Unmute asks the browser for a new microphone, and the answer can take a while: whatever happens meanwhile wins.
+for (const [what, act] of [
+    ['End', page => page.getByRole('button', { name: 'End', exact: true }).click()],
+    ['reading the page', page => page.getByRole('button', { name: 'Read', exact: true }).click()],
+]) {
+    test(`a microphone that arrives after ${what} is closed at once`, async ({ page }) => {
+        await start(page);
+        await mayTalk(page);
+        await page.addInitScript(() => {
+            const open = navigator.mediaDevices.getUserMedia;
+            navigator.mediaDevices.getUserMedia = async () => {
+                if (window.mics) { window.asked = true; await new Promise(done => { window.arrive = done; }); }
+                return open();
+            };
+        });
+        await page.reload();
+        await page.locator('input[type=file]').first().setInputFiles({
+            name: 'log.md', mimeType: 'text/markdown', buffer: Buffer.from('The keeper writes the log.\n\n'.repeat(30)),
+        });
+        await expect(page.getByLabel('Page number', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Chat', exact: true }).click();
+        await page.getByRole('button', { name: 'Talk', exact: true }).click();
+        const says = page.getByRole('group', { name: 'Talk', exact: true }).getByRole('status');
+        await expect(says).toHaveText('Listening', { timeout: 20_000 });
+        await page.getByRole('button', { name: 'Reader', exact: true }).click();
+        await page.getByRole('button', { name: 'Mute', exact: true }).click();
+        await page.getByRole('button', { name: 'Unmute' }).click();
+        await page.waitForFunction(() => window.asked);
+        await act(page);
+        await page.evaluate(() => window.arrive());
+        await expect.poll(() => page.evaluate(() => window.mics.map(track => track.readyState))).toEqual(['ended', 'ended']);
+        await expect(says).toHaveText(what === 'End' ? [] : ['Muted']);
+    });
+}
+
 test('the read-aloud button is picked in Settings and moves to the voice until it is paused', async ({ page }) => {
     await trackPlayback(page);
     await start(page);
