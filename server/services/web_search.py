@@ -234,6 +234,8 @@ async def _hop(current: str, addresses: list[str], file_cap: int | None = None) 
     shown = _for_log(current, file_cap)
     for n, ip in enumerate(addresses, start=1):
         target, headers, extensions = _pinned(current, ip)
+        if file_cap is not None:
+            headers["Accept-Encoding"] = "identity"
         try:
             async with client.stream(
                 "GET", target, headers=headers, extensions=extensions,
@@ -247,6 +249,15 @@ async def _hop(current: str, addresses: list[str], file_cap: int | None = None) 
                     return None
                 if file_cap is None and not _looks_like_text(resp.headers.get("content-type", "")):
                     return None
+                if file_cap is not None:
+                    # A picture gains nothing from compression, and `file_cap` counts what is sent.
+                    if resp.headers.get("content-encoding", "identity").strip().lower() != "identity":
+                        logger.warning("Refused a compressed file from %s", shown)
+                        return None
+                    length = resp.headers.get("content-length", "")
+                    if length.isdecimal() and int(length) > file_cap:
+                        logger.warning("Refused a file over %d bytes from %s", file_cap, shown)
+                        return None
                 content = bytearray()
                 async for chunk in resp.aiter_bytes():
                     content.extend(chunk)

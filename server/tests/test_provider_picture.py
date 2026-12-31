@@ -1,6 +1,7 @@
 """The picture of the sign-in account (the OIDC `picture` claim): copied at sign-in without holding it up, and never
 over a picture the person chose or after they removed one."""
 import asyncio
+import gzip
 import logging
 import socket
 from contextlib import asynccontextmanager
@@ -63,6 +64,26 @@ async def test_a_small_file_is_fetched_whole_whatever_its_type(web):
 async def test_a_file_over_the_cap_is_refused_not_cut(web):
     web.answers(lambda r: httpx.Response(200, content=PNG, headers={"content-type": "image/png"}))
     assert await ws.fetch_file(URL, cap=len(PNG) - 1) is None
+
+
+async def test_a_compressed_file_is_refused(web, monkeypatch):
+    """Asked for as it is; a server that compresses it anyway is refused."""
+    unpacked = []
+    monkeypatch.setattr(httpx.Response, "aiter_bytes", lambda self, *a: unpacked.append(self))
+    packed = gzip.compress(b"\0" * 5_000_000)
+    web.answers(lambda r: httpx.Response(200, headers={"content-encoding": "gzip"}, stream=httpx.ByteStream(packed)))
+    assert len(packed) < 10_000 and await ws.fetch_file(URL, cap=10_000) is None
+    assert unpacked == [] and web.seen[0].headers["accept-encoding"] == "identity"
+
+
+async def test_a_file_that_says_it_is_too_big_is_not_read(web):
+    read = []
+
+    async def body():
+        read.append(1)
+        yield PNG
+    web.answers(lambda r: httpx.Response(200, headers={"content-length": "5000"}, content=body()))
+    assert await ws.fetch_file(URL, cap=1000) is None and read == []
 
 
 @pytest.mark.parametrize("url", ["http://pictures.test/ada.png", "https://127.0.0.1/ada.png", "https://10.0.0.5/ada.png"])
