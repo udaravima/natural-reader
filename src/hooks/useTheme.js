@@ -6,16 +6,22 @@ import { useLayoutEffect, useMemo } from 'react';
  */
 const VOICE = {
     classic: [
-        { disc: '#005d55', dot: '#abe8da', icon: '#ffffff', out: '#087f73', ink: '#13232e', page: '#f4f8f8' },
-        { disc: '#114f48', dot: '#abe8da', icon: '#ffffff', out: '#47c6b4', ink: '#eaf0f2', page: '#13232e' },
+        { disc: '#005d55', dot: '#abe8da', icon: '#ffffff', out: '#087f73', ink: '#13232e', page: '#f4f8f8',
+            you: { disc: '#27408f', dot: '#c3d0ff', out: '#3b5bd0' } },
+        { disc: '#114f48', dot: '#abe8da', icon: '#ffffff', out: '#47c6b4', ink: '#eaf0f2', page: '#13232e',
+            you: { disc: '#2c3f86', dot: '#c3d0ff', out: '#93a9ff' } },
     ],
     polarbear: [
-        { disc: '#0e2a35', dot: '#f3b566', icon: '#fafbf8', out: '#b9650f', ink: '#0e2a35', page: '#cbdade' },
-        { disc: '#1a3741', dot: '#f0a850', icon: '#fafbf8', out: '#f0a850', ink: '#e4edec', page: '#06151b' },
+        { disc: '#0e2a35', dot: '#f3b566', icon: '#fafbf8', out: '#b9650f', ink: '#0e2a35', page: '#cbdade',
+            you: { disc: '#17566b', dot: '#bfe6f2', out: '#17728f' } },
+        { disc: '#2f5362', dot: '#f3b264', icon: '#fafbf8', out: '#f3b264', ink: '#ebf2f1', page: '#152b34',
+            you: { disc: '#23647b', dot: '#bfe6f2', out: '#8fd3e8' } },
     ],
     blackforest: [
-        { disc: '#13282a', dot: '#ffc37a', icon: '#fff0d9', out: '#a84f0c', ink: '#13282a', page: '#d5e0dd' },
-        { disc: '#14302b', dot: '#ffc37a', icon: '#fff0d9', out: '#ffc37a', ink: '#fff0d9', page: '#050c0c' },
+        { disc: '#13282a', dot: '#ffc37a', icon: '#fff0d9', out: '#a84f0c', ink: '#13282a', page: '#d5e0dd',
+            you: { disc: '#1f4d35', dot: '#b6ecc4', out: '#23744a' } },
+        { disc: '#33574e', dot: '#ffc37a', icon: '#fff0d9', out: '#ffc37a', ink: '#fff0d9', page: '#172a27',
+            you: { disc: '#2a6547', dot: '#b6ecc4', out: '#8fe3ab' } },
     ],
 };
 

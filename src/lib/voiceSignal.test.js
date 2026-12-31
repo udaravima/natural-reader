@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BANDS, HZ, createSignal, measure } from './voiceSignal';
+import { BANDS, HZ, createEar, createSignal, measure } from './voiceSignal';
 
 const RATE = 24000;
 /** Seconds of a tone; `from`..`to` is where it sounds, the rest is silence. */
@@ -63,5 +63,36 @@ describe('createSignal: what the button draws from', () => {
         expect(most).toBeGreaterThan(.5);
         run(still, 60, (t) => ({ speaking: true, still: true, readings, now: t }));
         expect([still.level, still.beat, still.on]).toEqual([0, 0, 1]);
+    });
+});
+
+describe('createEar: the microphone while a person speaks', () => {
+    /** One of the microphone's frames: 512 samples at 16 kHz of a tone, `loud` at its peak. */
+    const frame = (loud, hz = 300) => Float32Array.from({ length: 512 }, (_, i) => loud * Math.sin(2 * Math.PI * hz * i / 16000));
+    const hear = (ear, count, loud, hz) => { for (let i = 0; i < count; i++) ear.hear(frame(loud, hz)); };
+
+    it('is still in a quiet room and lively for a voice near the microphone', () => {
+        const ear = createEar();
+        hear(ear, 5, .002);                              // about -57 dBFS
+        expect(ear.level).toBe(0);
+        hear(ear, 5, .3);
+        expect(ear.level).toBeGreaterThan(.9);
+        expect(ear.bands.indexOf(Math.max(...ear.bands))).toBeLessThan(5);
+    });
+
+    it('gets used to a soft voice, so it moves the drawing too', () => {
+        const soft = createEar(), loud = createEar();
+        hear(soft, 30, .03);
+        hear(loud, 30, .3); hear(loud, 1, .03);
+        expect(soft.level).toBeGreaterThan(loud.level * 1.5);
+    });
+
+    it('marks the start of a syllable once and remembers the last moments, never the future', () => {
+        const ear = createEar(), beats = [];
+        for (let i = 0; i < 20; i++) { ear.hear(frame(i < 10 ? 0 : .3)); if (ear.beat) beats.push(i); }
+        expect(beats).toEqual([10]);
+        expect(ear.ahead(-.1)).toBeGreaterThan(.9);
+        expect(ear.ahead(-.5)).toBe(0);
+        expect(ear.ahead(.1)).toBe(0);
     });
 });

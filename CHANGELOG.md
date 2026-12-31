@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.31.0] — 2026-12-31
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.31.0.md)
+
+- Talk goes on when you open the Reader or the Library. It comes along as a small floating control with the same animation, a word for what it is doing, **Mute** and **End**. Before, leaving the chat ended the conversation.
+- Press **Read** while you talk and Talk is muted, so it doesn't answer the page's voice. **Unmute** stops the reading and goes on with the conversation. The same happens when you play a selection, another reply or a voice under **Voice & reading**.
+- Muting in the middle of a word no longer leaves a paused reply silent for good. It carries on.
+- On a phone, the floating read-aloud button sits lower, just above the page controls. It moves up while text is selected.
+- Talk shows both voices. Your voice flows in, in one colour, and the reply flows out, in another. While it prepares a reply a light goes round. Tap the animation to send what you said or to cut in. Muted, it turns grey and still.
+- The look you pick under **Settings → Appearance → Voice animation in the chat** now applies to Talk as well as to the read-aloud button.
+- Talk no longer sits in a box. Its buttons are in one row under the animation, and the messages fade out above it.
+- Black Forest and Polar Bear are lighter at night, about as light as Classic. Before, their page was nearly black.
+- The **Fireflies** look has no disc behind it any more, only the fireflies.
+
 ## [2.30.0] — 2026-12-31
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.30.0.md)

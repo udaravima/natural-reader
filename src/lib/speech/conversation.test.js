@@ -222,6 +222,56 @@ describe('createConversation', () => {
     expect(h.phase()).toBe('listening');
   });
 
+  // Another voice in the app has the floor (the page read aloud): Talk's own goes quiet, and nothing asked is lost.
+  it('while something else is read aloud, a reply goes on being written but not spoken', async () => {
+    const h = harness();
+    await h.speak(SPEECH);
+    await h.reply('One is here. Two is here. ');
+    h.conversation.rest();
+    expect(h.audio.paused).toBe(true);
+    expect(h.abort).not.toHaveBeenCalled();
+    expect(h.phase()).toBe('listening');
+    const { src } = h.audio;
+    await h.reply('Three is here. ');
+    expect(h.audio.src).toBe(src);
+  });
+
+  it('a question still being worked out then is answered in writing', async () => {
+    const h = harness();
+    h.conversation.rest();
+    await h.speak(SPEECH);
+    await h.reply('One is here. ');
+    expect(h.sends).toHaveLength(1);
+    expect(h.audio.src).toBeFalsy();
+    expect(h.phase()).toBe('listening');
+  });
+
+  it('afterwards the next thing said stops a reply still being written, and is answered aloud', async () => {
+    const h = harness();
+    await h.speak(SPEECH);
+    await h.reply('One is here. ');
+    h.conversation.rest();
+    h.conversation.wake();
+    await h.speak(SPEECH);
+    expect(h.abort).toHaveBeenCalledTimes(1);
+    expect(h.sends).toHaveLength(2);
+    expect(h.sends[1].options.heard).toBeUndefined();     // the rest of it is there to read
+    await h.reply('Again. ', 'a-2');
+    expect(h.phase()).toBe('speaking');
+  });
+
+  it('a reply written to its end meanwhile has nothing left to stop', async () => {
+    const h = harness();
+    await h.speak(SPEECH);
+    await h.reply('One is here. ');
+    h.conversation.rest();
+    await h.finishReply();
+    h.conversation.wake();
+    await h.speak(SPEECH);
+    expect(h.abort).not.toHaveBeenCalled();
+    expect(h.sends).toHaveLength(2);
+  });
+
   it('words that arrive together become one message', async () => {
     const h = harness();
     h.results.push({ ...SPEECH, text: 'First words' }, { ...SPEECH, text: 'and the rest' });

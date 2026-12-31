@@ -43,8 +43,6 @@ import { estimateTokens } from "../hooks/inference";
 import { buildPinPreamble } from "../hooks/pins";
 import MicButton from "./chat/MicButton";
 import { useVoiceInput } from "../hooks/useVoiceInput";
-import { useSpeechWindow } from "../hooks/useSpeechWindow";
-import { talkSettings } from '../lib/speech/talkSettings';
 import TalkPanel, { TalkButton } from "./speech/TalkPanel";
 import { SpeakingSwitch } from "./speech/SpeakingSwitch";
 import { speakingOptions } from "../lib/speech/speaking";
@@ -140,7 +138,7 @@ export default function ChatView({
   // How much the model thinks (ThinkingSwitch): { levels, fallback, choice, onChange }. Null hides it.
   thinking = null,
   // Talk, the spoken conversation in this chat, for someone who may use it (App's canTalk), else null:
-  // { status, synthesizeText, voice, speed, volume, requestTimeout, onStarted, sessionId }.
+  // useTalk's { speech, status, settings, onOpenSettings }. App holds it, so it goes on when the chat is left.
   talk = null,
   // Who answers (character profiles spec, "Choosing in the chat"), from useChatEngine: the profiles an admin left
   // on, what the next message uses, a pick, a fresh read of the list, the chat's own and a deleted one's name.
@@ -251,19 +249,10 @@ export default function ChatView({
   }, [voice.phase]);
   // ------ Talk ------
   // The conversation runs in this chat: what is said goes in as messages, and the panel takes the typing box's
-  // place until End. The halo is moved straight from the microphone's frames, 31 a second, never through a render.
-  const orbRef = useRef(null);
-  // The server's window settings with the person's own on top (Settings, Talk; lib/speech/talkSettings.js).
-  const talkWindow = talk?.status?.window;
-  const talkLanguage = talkWindow?.language || null;   // what Talk sends on Auto (SPEECH_WINDOW_LANGUAGE)
-  const talkChoices = talk?.choices;
-  const listening = useMemo(() => (talkWindow ? talkSettings(talkWindow, talkChoices) : undefined),
-    [talkWindow, talkChoices]);
-  const speech = useSpeechWindow({
-    apiHost, apiPort, sendMessage, stopStream, showToast, ...talk, settings: listening,
-    onLevel: (level) => orbRef.current?.style.setProperty('--level', String(level)),
-  });
-  const talking = speech.phase !== 'off';
+  // place until End. Its drawing reads both voices for itself, never through a render.
+  const speech = talk?.speech;
+  const talkLanguage = talk?.status?.window?.language || null;   // what Talk sends on Auto (SPEECH_WINDOW_LANGUAGE)
+  const talking = Boolean(speech) && speech.phase !== 'off';
   // The Speaking switch for the message box (spec 2026-11-04-speech-choices): beside the microphone, or on a phone and
   // in the narrow column beside the page, in the row of chips above the message box, where it doesn't squeeze it.
   const narrowComposer = effectiveIsMobile || compact;
@@ -271,16 +260,6 @@ export default function ChatView({
     <SpeakingSwitch theme={theme} value={speechLanguage} onChange={setSpeechLanguage} onMore={onOpenSpeechSettings}
       options={speakingOptions(voice.status, speechLanguage, voice.status?.window?.language ?? null)} />
   ) : null;
-  const { end: endTalk } = speech;
-  // Another chat opened, or the right to talk gone: the conversation belongs to the chat it began in. A new chat
-  // getting its id from the first thing said is that same chat.
-  const talkChatRef = useRef(talk?.sessionId ?? null);
-  const talkSessionId = talk ? talk.sessionId ?? null : undefined;
-  useEffect(() => {
-    const before = talkChatRef.current;
-    talkChatRef.current = talkSessionId ?? null;
-    if (talkSessionId === undefined || (before !== null && talkSessionId !== before)) endTalk();
-  }, [talkSessionId, endTalk]);
   const wasTalkingRef = useRef(false);
   useEffect(() => {
     if (wasTalkingRef.current && !talking && mayTakeFocus()) textareaRef.current?.focus();
@@ -690,9 +669,9 @@ export default function ChatView({
 
       {/* INPUT BAR */}
       <div
-        className={`chat-input max-h-[55%] overflow-y-auto ${theme.bg} ${compact ? "px-3 py-2" : "px-4 py-3"}`}
+        className={`chat-input ${talking ? "chat-talk" : "max-h-[55%] overflow-y-auto"} ${theme.bg} ${compact ? "px-3 py-2" : "px-4 py-3"}`}
       >
-        <div className={`chat-box max-w-3xl mx-auto flex flex-col gap-2 p-3 rounded-2xl border ${theme.border} ${theme.bgSecondary} focus-within:border-blue-400`}>
+        <div className={`chat-box max-w-3xl mx-auto flex gap-2 ${talking ? "flex-wrap items-center justify-center" : `flex-col p-3 rounded-2xl border ${theme.border} ${theme.bgSecondary} focus-within:border-blue-400`}`}>
           {ctxTokens > 0 && (
             <div
               data-testid="context-meter"
@@ -733,7 +712,7 @@ export default function ChatView({
                         "Ask AI" on a selection. Persist across sends until
                         explicitly removed. */}
           {pins.length > 0 && (
-            <div className="flex flex-col gap-1.5">
+            <div className={`flex flex-col gap-1.5 ${talking ? "w-full max-h-24 overflow-y-auto" : ""}`}>
               {pins.map((p) => (
                 <DocContextChip
                   key={p.id}
@@ -746,12 +725,12 @@ export default function ChatView({
             </div>
           )}
           {talking ? (
-            <TalkPanel theme={theme} speech={speech} silenceMs={listening?.silence_ms ?? 0} orbRef={orbRef}
-              heardBy={talk?.status?.heard_by} settings={listening ?? null} onSettings={talk?.onOpenSettings ?? null}
+            <TalkPanel theme={theme} speech={speech} silenceMs={talk.settings?.silence_ms ?? 0} look={readAloudLook}
+              heardBy={talk.status?.heard_by} settings={talk.settings ?? null} onSettings={talk.onOpenSettings}
               speaking={setSpeechLanguage ? {
                 value: speechLanguage, onChange: setSpeechLanguage, onMore: onOpenSpeechSettings,
-                options: speakingOptions(talk?.status, speechLanguage, talkLanguage),
-                autoMeans: talk?.status?.languages?.find((l) => l.code === talkLanguage)?.name ?? talkLanguage,
+                options: speakingOptions(talk.status, speechLanguage, talkLanguage),
+                autoMeans: talk.status?.languages?.find((l) => l.code === talkLanguage)?.name ?? talkLanguage,
               } : null} />
           ) : (
             <>

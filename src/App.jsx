@@ -15,6 +15,7 @@ import { useChatEngine } from './hooks/useChatEngine';
 import { useAuth } from './hooks/useAuth';
 import { useViewModeGuard } from './hooks/useViewModeGuard';
 import { useSpeechStatus } from './hooks/useSpeechWindow';
+import { useTalk } from './hooks/useTalk';
 import { useDocMetaPicker } from './hooks/useDocMetaPicker';
 import { makePin } from './hooks/pins';
 import { migrateModelId } from './lib/modelIds';
@@ -61,6 +62,7 @@ import { useNotifications } from './hooks/useNotifications';
 import SettingsDialog from './components/settings/SettingsDialog';
 import ChatSidePanel from './components/chat/ChatSidePanel';
 import ReadAloudBubble from './components/chat/ReadAloudBubble';
+import FloatingTalk from './components/speech/FloatingTalk';
 import { ProfilePanel } from './components/account/ProfilePanel';
 import MobileBottomNav from './components/MobileBottomNav';
 import DoclingConvertDialog from './components/DoclingConvertDialog';
@@ -446,6 +448,26 @@ export default function App() {
     removePin: chatRemovePin,
   } = chatEngine;
 
+  const talk = useTalk({
+    allowed: auth.state === 'active' && canTalk,
+    status: speechStatus,
+    choices: talkChoices,
+    sessionId: chatActiveSessionId,
+    otherVoice: isPlaying || isReadingSelection || isPreviewingVoice || Boolean(speakingMessageId),
+    onListening: () => {
+      if (isPlaying) pauseNarration();
+      if (isReadingSelection) stopSelectionRead();
+      if (isPreviewingVoice) stopVoicePreview();
+      if (speakingMessageId) stopSpeaking();
+    },
+    onOpenSettings: () => openSettings('talk'),
+    apiHost, apiPort, showToast,
+    sendMessage: chatSendMessage, stopStream: chatStopStream,
+    synthesizeText: synthesizeChat, voice: selectedVoice, speed: playbackSpeed, volume, requestTimeout,
+    language: speechLanguage === 'auto' ? null : speechLanguage,
+  });
+  const endTalk = talk?.speech.end;
+
   const debugBlocked = chatDraft || chatPendingAttachments.length
     ? 'There is already a draft or attachment in Chat. Finish or clear it first.'
     : chatIsStreaming || chatFollowUp?.item ? 'Wait for the current chat to finish first.' : '';
@@ -453,6 +475,7 @@ export default function App() {
     blocked: debugBlocked,
     open(text) {
       if (debugBlocked) return;
+      endTalk?.();   // the draft is for the typing box
       chatNewSession();
       chatEngine.docUse.setEnabledFor(null, false);
       setChatDraft(text);
@@ -462,9 +485,10 @@ export default function App() {
 
   // Library → a project → "Ask about this project": a new chat about it, in the Chat view.
   const handleAskProject = useCallback((project) => {
+    endTalk?.();     // said in another chat, even one with nothing in it yet
     chatStartProjectChat(project);
     setViewMode('chat');
-  }, [chatStartProjectChat, setViewMode]);
+  }, [chatStartProjectChat, setViewMode, endTalk]);
 
   const modelContext = serverContextSize(availableModels.find((model) => model.id === selectedModel));
 
@@ -1313,20 +1337,9 @@ export default function App() {
     setScope: chatSetScope,
     loadProjects: projectApi.list,
     loadProjectFiles: projectApi.documents,
-    talk: canTalk ? {
-      status: speechStatus,
-      synthesizeText: synthesizeChat,
-      language: speechLanguage === 'auto' ? null : speechLanguage,
-      voice: selectedVoice,
-      speed: playbackSpeed,
-      volume,
-      requestTimeout,
-      sessionId: chatActiveSessionId,
-      onStarted: () => { if (isPlaying) pauseNarration(); },
-      choices: talkChoices,
-      onOpenSettings: () => openSettings('talk'),
-    } : null,
+    talk,
   };
+  const chatHidden = !inChat && !showChatPanel;
 
   return (
     <div
@@ -1359,10 +1372,16 @@ export default function App() {
         onClose={() => setContextMenu(null)}
       />
 
-      {/* A reply keeps being read aloud with the chat off screen: its pause goes along, above Read Selection. */}
-      {speakingMessageId && !inChat && !showChatPanel && (
-        <ReadAloudBubble theme={theme} look={readAloudLook} paused={ttsEngine.chatPaused} onToggle={ttsEngine.toggleChatPause} onStop={stopSpeaking}
-          className="fixed bottom-48 md:bottom-24 right-4 md:right-6 z-[150]" />
+      {/* A reply keeps being read aloud with the chat off screen, and Talk goes on: their controls go along. */}
+      {chatHidden && (
+        <div className="floating-voices fixed bottom-24 right-4 md:right-6 z-[150] flex flex-col items-end gap-3">
+          {speakingMessageId && (
+            <ReadAloudBubble theme={theme} look={readAloudLook} paused={ttsEngine.chatPaused} onToggle={ttsEngine.toggleChatPause} onStop={stopSpeaking} />
+          )}
+          {talk && talk.speech.phase !== 'off' && (
+            <FloatingTalk theme={theme} look={readAloudLook} speech={talk.speech} />
+          )}
+        </div>
       )}
 
       <ReadSelectionButton
