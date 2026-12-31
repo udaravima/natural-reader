@@ -27,13 +27,13 @@ describe('useSpeechWindow', () => {
   it('opens the microphone with the server\'s settings and starts listening', async () => {
     const opened = mic();
     listen.mockResolvedValue(opened);
-    const onStarted = vi.fn();
-    const { result } = renderHook(() => useSpeechWindow(baseProps({ onStarted })));
+    const onListening = vi.fn();
+    const { result } = renderHook(() => useSpeechWindow(baseProps({ onListening })));
     expect(result.current.phase).toBe('off');
     await act(async () => { await result.current.start(); });
     expect(listen.mock.calls[0][0].settings).toBe(SETTINGS);
     expect(result.current.phase).toBe('listening');
-    expect(onStarted).toHaveBeenCalled();
+    expect(onListening).toHaveBeenCalled();
   });
 
   it('a clip goes to Whisper as WAV in the window\'s language, and speech becomes a turn', async () => {
@@ -162,6 +162,49 @@ describe('useSpeechWindow', () => {
     expect(result.current.muted).toBe(false);
   });
 
+  it('gives way to another voice: the microphone closes, and unmuting asks that voice to stop first', async () => {
+    const opened = mic();
+    listen.mockResolvedValue(opened);
+    const onListening = vi.fn(() => expect(opened.start).not.toHaveBeenCalled());
+    const { result } = renderHook(() => useSpeechWindow(baseProps({ onListening })));
+    await act(async () => { await result.current.start(); });
+    onListening.mockClear();
+    await act(async () => { await result.current.giveWay(); });
+    expect(opened.pause).toHaveBeenCalled();
+    expect(result.current.muted).toBe(true);
+    expect(opened.destroy).not.toHaveBeenCalled();
+    await act(async () => { await result.current.toggleMute(); });
+    expect(onListening).toHaveBeenCalledTimes(1);
+    expect(opened.start).toHaveBeenCalled();
+    expect(result.current.muted).toBe(false);
+  });
+
+  // Unmute waits for the browser. Whatever the person, or another voice, does meanwhile is what counts.
+  it.each([['giveWay', true], ['end', false]])('an unmute overtaken by %s doesn\'t say it is listening', async (what, muted) => {
+    let arrive;
+    const opened = { ...mic(), start: vi.fn(() => new Promise((done) => { arrive = done; })) };
+    listen.mockResolvedValue(opened);
+    const { result } = renderHook(() => useSpeechWindow(baseProps()));
+    await act(async () => { await result.current.start(); });
+    await act(async () => { await result.current.toggleMute(); });
+    act(() => { result.current.toggleMute(); });
+    await act(async () => { await result.current[what](); });
+    await act(async () => { arrive(); });
+    expect(result.current.muted).toBe(muted);
+  });
+
+  it('an unmute the browser refuses stays muted and says why', async () => {
+    const opened = { ...mic(), start: vi.fn(async () => { throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); }) };
+    listen.mockResolvedValue(opened);
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useSpeechWindow(baseProps({ showToast })));
+    await act(async () => { await result.current.start(); });
+    await act(async () => { await result.current.toggleMute(); });
+    await act(async () => { await result.current.toggleMute(); });
+    expect(result.current.muted).toBe(true);
+    expect(showToast).toHaveBeenCalledWith(MIC_BLOCKED, 5000);
+  });
+
   it('Send ends the turn now, and leaves the microphone open', async () => {
     const opened = { ...mic(), endTurn: vi.fn() };
     listen.mockResolvedValue(opened);
@@ -180,13 +223,14 @@ describe('useSpeechWindow', () => {
     expect(result.current.microphone).toEqual({ autoGainControl: true });
   });
 
-  it('passes the voice level on, for the circle', async () => {
+  it('gives the drawing both voices: the microphone\'s readings and the element that plays the reply', async () => {
     listen.mockResolvedValue(mic());
-    const onLevel = vi.fn();
-    const { result } = renderHook(() => useSpeechWindow(baseProps({ onLevel })));
+    const { result } = renderHook(() => useSpeechWindow(baseProps()));
     await act(async () => { await result.current.start(); });
-    listen.mock.calls[0][0].onLevel(0.4);
-    expect(onLevel).toHaveBeenCalledWith(0.4);
+    expect(result.current.ear.current.level).toBe(0);
+    listen.mock.calls[0][0].onSound(Float32Array.from({ length: 512 }, (_, i) => 0.3 * Math.sin(i / 3)));
+    expect(result.current.ear.current.level).toBeGreaterThan(0.5);
+    expect(result.current.player.current).toBeInstanceOf(Audio);
   });
 
   it('a tap on the circle stops the reply but keeps listening', async () => {

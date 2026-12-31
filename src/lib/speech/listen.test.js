@@ -1,12 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { listen, levelOf } from './listen';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { listen } from './listen';
 
 const made = vi.hoisted(() => ({ options: null, vad: null, hook: true, silero: 0.9 }));
 vi.mock('@ricky0123/vad-web', () => ({
   MicVAD: {
     new: vi.fn(async (options) => {
       made.options = options;
-      made.vad = { model: { reset_state: vi.fn() } };
+      made.vad = { model: { reset_state: vi.fn() }, pause: made.pause ?? vi.fn(async () => {}), start: made.start ?? vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
       if (made.hook) {
         // vad-web 0.0.31: MicVAD keeps its FrameProcessor here, which asks this function for every frame's score
         made.vad.frameProcessor = { modelProcessFunc: vi.fn(async () => ({ isSpeech: made.silero, notSpeech: 0.1 })) };
@@ -32,15 +32,15 @@ const scored = async (db, count = 3) => {
   return probs.isSpeech;
 };
 
-const onLevel = vi.fn();
+const onSound = vi.fn();
 const onSpeechEnded = vi.fn();
 let mic;
 beforeEach(async () => {
   made.hook = true;
   made.silero = 0.9;
-  onLevel.mockClear();
+  onSound.mockClear();
   onSpeechEnded.mockClear();
-  mic = await listen({ settings: SETTINGS, onLevel, onSpeechEnded });
+  mic = await listen({ settings: SETTINGS, onSound, onSpeechEnded });
 });
 
 describe('listen', () => {
@@ -81,10 +81,65 @@ describe('listen', () => {
     expect(made.vad.model.reset_state).not.toHaveBeenCalled();
   });
 
-  it('reports how loud each frame is, for the circle to move with', () => {
-    made.options.onFrameProcessed({ isSpeech: 0.9 }, new Float32Array(512).fill(0.5));
-    made.options.onFrameProcessed({ isSpeech: 0.1 }, new Float32Array(512));
-    expect(onLevel.mock.calls).toEqual([[1], [0]]);
+  // The library forgets a half-heard turn when it is muted and says nothing: a reply paused for it would stay silent.
+  it('muting in the middle of a turn says that turn came to nothing', async () => {
+    const onSpeechFailed = vi.fn();
+    const pause = vi.fn(async () => {});
+    made.pause = pause;
+    mic = await listen({ settings: SETTINGS, onSpeechFailed });
+    await mic.pause();
+    expect(pause).toHaveBeenCalledTimes(1);              // the library still closes the microphone
+    expect(onSpeechFailed).not.toHaveBeenCalled();       // nobody was speaking
+    made.options.onSpeechRealStart();
+    await mic.pause();
+    expect(onSpeechFailed).toHaveBeenCalledTimes(1);
+    await mic.pause();
+    expect(onSpeechFailed).toHaveBeenCalledTimes(1);
+  });
+
+  // The library stops only the microphone it already has: one still opening would stay on, muted or ended or not.
+  describe('a microphone that is still opening', () => {
+    const track = () => ({ stop: vi.fn(), getSettings: () => ({}) });
+    const streamOf = (one) => ({ getTracks: () => [one], getAudioTracks: () => [one] });
+    const opening = () => {
+      let arrive;
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise((done) => { arrive = done; }) } });
+      const asked = made.options.resumeStream();
+      return async (one) => { arrive(streamOf(one)); await asked; };
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each(['pause', 'destroy'])('is closed as it arrives after %s', async (way) => {
+      const arrive = opening(), late = track();
+      await mic[way]();
+      await arrive(late);
+      expect(late.stop).toHaveBeenCalled();
+    });
+
+    it('stays open when nothing happened meanwhile, and is closed by the next mute', async () => {
+      const arrive = opening(), one = track();
+      await arrive(one);
+      expect(one.stop).not.toHaveBeenCalled();
+      await mic.pause();
+      expect(one.stop).toHaveBeenCalled();
+    });
+
+    it('refused, leaves the library muted, so the next Unmute asks again', async () => {
+      const refusal = new Error('no');
+      made.start = vi.fn(async () => { throw refusal; });
+      const libraryPause = vi.fn(async () => {});
+      made.pause = libraryPause;
+      mic = await listen({ settings: SETTINGS });
+      await expect(mic.start()).rejects.toBe(refusal);
+      expect(libraryPause).toHaveBeenCalled();
+      made.start = null;
+    });
+  });
+
+  it('hands over every frame of sound, for the drawing to move with', () => {
+    const frame = new Float32Array(512).fill(0.5);
+    made.options.onFrameProcessed({ isSpeech: 0.9 }, frame);
+    expect(onSound.mock.calls).toEqual([[frame]]);
   });
 });
 
@@ -208,23 +263,5 @@ describe('endTurn: Send, while the person is talking', () => {
     mic.endTurn();
     expect(made.vad.setOptions).not.toHaveBeenCalled();
     expect(await scored(-22)).toBe(0.9);
-  });
-});
-
-describe('levelOf', () => {
-  const tone = (amplitude) => Float32Array.from({ length: 512 }, (_, i) => amplitude * Math.sin(i / 3));
-
-  it('is 0 in silence and 1 for loud speech, near the microphone', () => {
-    expect(levelOf(new Float32Array(512))).toBe(0);
-    expect(levelOf(tone(0.003))).toBe(0);   // about -54 dBFS, a quiet room
-    expect(levelOf(tone(0.5))).toBe(1);     // about -9 dBFS
-  });
-
-  it('grows with the loudness in between', () => {
-    const soft = levelOf(tone(0.02));
-    const louder = levelOf(tone(0.1));
-    expect(soft).toBeGreaterThan(0);
-    expect(louder).toBeGreaterThan(soft);
-    expect(louder).toBeLessThan(1);
   });
 });

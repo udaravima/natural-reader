@@ -17,6 +17,8 @@ Contributors with their own fork follow [CONTRIBUTING.md](CONTRIBUTING.md).
 - Every commit, push, merge, tag, release, deploy and post on GitHub needs the owner's word, each time. A yes covers the
   one action it answered. Approving a plan approves the work in it, not its commits.
 - Do the work, show the result, then ask. Stage files by name.
+- Commit and tag with the git identity already configured here. Don't pass another name or address with `-c user.name`,
+  `-c user.email` or `GIT_AUTHOR_*`: GitHub credits commits from a made-up address to nobody.
 
 **Where to work**
 
@@ -69,6 +71,54 @@ the procedure. The commands in old entries are history.
 # Dated entries
 
 Newest first. Records, not instructions.
+
+## 2026-12-31 · v2.31.0 release
+
+The entry below on top of v2.30.0. Only the web app changes: no server code, migration or environment variable, and the
+backend needs no restart. [Upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.31.0.md). Deployment remains separate. Next:
+try Talk with a real microphone and on a phone's battery; then the small orange and green print in Classic by day.
+
+## 2026-12-31 · Talk shows both voices, lighter nights (branch `feat/talk-stage`)
+
+Asked for: Talk moves with the voice as the read-aloud button does, no box
+round it, its buttons in one row under it, a lighter Black Forest at night, and no disc in **Fireflies**.
+
+- **One look for both.** `VoiceCanvas` draws the read-aloud button and Talk (`talk` prop). `src/lib/talkStage.js` turns a
+  phase of Talk into what the looks draw: the person's voice inward in `voice.you` (`useTheme.js`), the reply's outward,
+  a passing light in between. A look that ignores `voice.sign` is the read-aloud button and must not change.
+- **The microphone** comes from the frames the VAD already hands over (`createEar` in `voiceSignal.js`). It keeps
+  readings, not sound, and sends nothing. Talk draws about 30 times a second, about 15 while only breathing.
+- **Night colours** are in two places that must agree: the block at the end of `public/appearance/looks.css` (the app and
+  the forest's own page) and the slate scale in `src/index.css`. A browser journey checks the page against the forest.
+- **Checked** for this first part: 2,954 app tests, the build, 53 browser journeys (one is new, one expected the old night colour and was changed), text
+  contrast on 20 screens in each of the two themes by day and night, and a spoken conversation in the real app with a
+  recorded voice at four screen sizes.
+- **Short screens** (500 px high or less): the animation and its buttons come first and the chips and pins follow, a
+  scroll away, so **End** never leaves the screen however much is pinned.
+- **Not checked:** a real microphone, battery use on a phone, Safari.
+
+**Second part, the same day: Talk goes on when the chat is left.**
+
+- **App holds Talk now** (`src/hooks/useTalk.js`), as it holds the chat and the read-aloud. It used to belong to the chat
+  screen and died with it. No screen closes the microphone by going away any more, so `useTalk` does: when the session ends, when the
+  right to talk is lost, and when another chat is opened. A browser journey checks that the microphone's track has ended behind the
+  sign-in page; it fails without that rule.
+- **One voice at a time.** Anything read aloud mutes Talk (`giveWay`), and unmuting stops what is read (`onListening`).
+  While muted that way, a reply is written and not spoken (`rest` in `conversation.js`), a question still being worked
+  out included. Nothing unmutes by itself.
+- `FloatingTalk` shows wherever `TalkPanel` doesn't. Its button shows the state of the microphone, crossed out when closed,
+  because there is no word beside it.
+- **An older fault, fixed:** the VAD library drops a half-heard turn on mute and sends no event, so a reply paused for it
+  stayed silent. `listen.js` reports that turn as failed.
+- **Checked** in the real app with a recorded voice, at 1280×800 and 390×844: talk, Library, Reader, a second question,
+  the page read aloud, unmute, back to the chat, End. One microphone from the start until the page was read. A document
+  opened from the Library mid-conversation, against a mocked server: same chat, and the next question is about it. 2,979 app tests, the build and
+  57 browser journeys (four are new).
+- **The microphone is closed by `listen.js`**, not only by the VAD library, which loses one that is still opening when Talk is muted or ended:
+  it arrived later and stayed on. Older than this release, found by a review of it. Two browser journeys hold the microphone back to
+  check this.
+- **Limits:** where web search asks first, a spoken turn has none (`clamp_web_mode`), so the floating Talk needs no way to
+  answer it. The Google voice sample under **Settings → Chat** plays on its own and doesn't mute Talk.
 
 ## 2026-12-31 · v2.30.0 release
 

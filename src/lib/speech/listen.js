@@ -7,8 +7,6 @@ import { createGate } from './gate';
 
 const ASSETS = `${import.meta.env.BASE_URL}vad/`;
 const FRAME_MS = 32;   // Silero v5 takes 512 samples at 16 kHz
-const QUIET_DB = -50;   // dBFS that shows as still: a quiet room is about -57
-const LOUD_DB = -10;    // dBFS that shows as full: speech close to the microphone
 /**
  * The browser's own processing, all on as Talk always had it, unless the person changed it (Settings, Talk). Automatic
  * gain turns a far voice up whenever the person goes quiet, the moment a turn should end, so with the voice gate it is
@@ -22,15 +20,7 @@ const microphoneFor = (settings) => ({
   autoGainControl: settings.auto_gain ?? true,
 });
 
-/** How loud a frame is, 0 to 1 on a decibel scale, so a soft voice still shows. */
-export function levelOf(frame) {
-  let sum = 0;
-  for (const sample of frame) sum += sample * sample;
-  const db = 10 * Math.log10(sum / frame.length || 1e-12);
-  return Math.min(1, Math.max(0, (db - QUIET_DB) / (LOUD_DB - QUIET_DB)));
-}
-
-export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpeechEnded, onLevel }) {
+export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpeechEnded, onSound }) {
   const { MicVAD } = await import('@ricky0123/vad-web');
   // Silero's memory runs on from whatever it last heard, and that dulls it to the next short word. In a continuous
   // stream a real "stop" fired 8 times in 25; with the memory cleared after a silence, 24 (docs/DEPLOYMENT.md).
@@ -41,8 +31,17 @@ export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpee
   let applied = null;    // what the browser did with the microphone asked for: a phone may keep its own gain
   let started = false;   // the turn has really started: the gate learns this turn's level
   let sending = false;   // Send was pressed: silence until the turn has ended
+  // The microphone is closed here and not only by the library, which loses one that is still opening: muted or ended
+  // meanwhile, it stops the stream it had, and the new one arrives with nobody to close it.
+  let microphone = null;
+  let closings = 0;      // every mute and end: a microphone asked for before the latest of them is not wanted any more
+  const stop = (stream) => stream?.getTracks?.().forEach((track) => track.stop());
+  const shut = () => { closings += 1; stop(microphone); microphone = null; };
   const open = async () => {
+    const asked = closings;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: microphoneFor(settings) });
+    if (asked !== closings) { stop(stream); return stream; }   // the library needs one to go on with: this one is silent
+    microphone = stream;
     applied = stream.getAudioTracks?.()[0]?.getSettings?.() ?? null;
     return stream;
   };
@@ -68,7 +67,7 @@ export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpee
       ort.env.wasm.numThreads = 1;   // it takes a tiny share of one core, and more needs cross-origin isolation
     },
     onFrameProcessed: ({ isSpeech }, frame) => {
-      if (frame) onLevel?.(levelOf(frame));
+      if (frame) onSound?.(frame);
       quiet = isSpeech < settings.vad_stay ? quiet + 1 : 0;
       if (quiet === quietFrames) vad?.model.reset_state();
     },
@@ -109,5 +108,20 @@ export async function listen({ settings, onSpeechStarted, onSpeechFailed, onSpee
     sending = true;
     vad.setOptions({ redemptionMs: FRAME_MS });
   };
-  return Object.assign(vad, { endTurn, applied: () => applied });
+  /** Mute. The library drops a half-heard turn without a word, and a reply paused for it would never go on. */
+  const { pause: libraryPause, start: libraryStart, destroy: libraryDestroy } = vad;
+  const pause = async () => {
+    shut();
+    await libraryPause();
+    if (!started) return;
+    gate.endTurn();
+    settle();
+    onSpeechFailed?.();
+  };
+  /** Unmute. Refused the microphone, the library would think it is listening: it is muted again, to be asked once more. */
+  const start = async () => {
+    try { await libraryStart(); } catch (e) { await pause(); throw e; }
+  };
+  const destroy = () => { shut(); return libraryDestroy(); };
+  return Object.assign(vad, { pause, start, destroy, endTurn, applied: () => applied });
 }

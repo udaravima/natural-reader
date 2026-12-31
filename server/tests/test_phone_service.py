@@ -1137,13 +1137,14 @@ async def test_a_call_still_at_the_gate_when_the_app_stops_is_hung_up_not_refuse
     # Final fix F14. The line takes one call; the first is still ending (its last turn closing) when the second
     # call's gate returns, after stop() began. That call is hung up and recorded as nothing, not refused `busy`.
     line = await make_line(pool, max_calls=1)
-    ended = asyncio.Event()
+    talking, ended = asyncio.Event(), asyncio.Event()
 
     class SlowToEnd:
         def __init__(self, media, *args) -> None:
             self.media = media
 
         async def run(self) -> CallOutcome:
+            talking.set()
             async for event in self.media.events():
                 if isinstance(event, HungUp):
                     break
@@ -1168,7 +1169,8 @@ async def test_a_call_still_at_the_gate_when_the_app_stops_is_hung_up_not_refuse
     svc = service.PhoneService(CFG)
     first, second = FakeMedia(line.id), FakeMedia(line.id)
     running = [asyncio.create_task(svc.handle(first))]
-    await until(lambda: svc.status()["active"] == 1)
+    # Not `active`: that counts the call before its row is written, and a stop() then ends it without a conversation.
+    await asyncio.wait_for(talking.wait(), 10)
     running.append(asyncio.create_task(svc.handle(second)))
     await asyncio.wait_for(at_gate.wait(), 5)
     stopping = asyncio.create_task(svc.stop())

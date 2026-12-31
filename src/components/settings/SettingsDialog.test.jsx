@@ -165,16 +165,17 @@ describe('SettingsDialog — a dialog over the current view', () => {
     expect(setDarkMode).toHaveBeenCalled();
   });
 
-  it('picks the read-aloud button and how much it moves', () => {
+  it('picks how a voice looks, for the read-aloud and for Talk, and how much it moves', () => {
     const b = bags({ tab: 'appearance' });
     Object.assign(b.appearanceSettings, { readAloudButton: 'globe', setReadAloudButton: vi.fn(), readAloudMovement: 1, setReadAloudMovement: vi.fn() });
     render(<SettingsDialog {...b} />);
-    const looks = within(screen.getByRole('radiogroup', { name: 'Read-aloud button' }));
+    const looks = within(screen.getByRole('radiogroup', { name: 'Voice animation' }));
+    expect(screen.getByText(/reply being read aloud, and in Talk/)).toBeInTheDocument();
     expect(looks.getAllByRole('radio')).toHaveLength(8);
     expect(looks.getByRole('radio', { name: 'Globe of dots' })).toBeChecked();
     fireEvent.click(looks.getByRole('radio', { name: 'Silk wave' }));
     expect(b.appearanceSettings.setReadAloudButton).toHaveBeenCalledWith('silk');
-    const movement = screen.getByRole('slider', { name: 'Movement of the read-aloud button' });
+    const movement = screen.getByRole('slider', { name: 'Movement of the voice animation' });
     expect(movement).toHaveAttribute('aria-valuetext', '100%');
     fireEvent.keyDown(movement, { key: 'Home' });
     expect(b.appearanceSettings.setReadAloudMovement).toHaveBeenCalledWith(0);

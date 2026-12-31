@@ -58,7 +58,7 @@ export default function ReadSelectionButton({
     if (isReadingSelection) {
         const place = chat ? `top-20 ${right}` : `bottom-24 md:bottom-6 ${right}`;
         return (
-            <div className={`fixed ${place} z-[150] flex items-center gap-3`}>
+            <div className={`read-selection fixed ${place} z-[150] flex items-center gap-3`}>
                 <div className={`px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 ${darkMode ? 'bg-green-700' : 'bg-green-500'} text-white`}>
                     <Loader2 size={18} className="animate-spin" />
                     <span className="text-sm font-bold">Reading...</span>
@@ -78,7 +78,7 @@ export default function ReadSelectionButton({
 
     // Read Selection (TTS) + optional Ask AI (chat) — paired floating actions.
     return (
-        <div className={`fixed bottom-32 md:bottom-6 ${right} z-[150] flex items-center gap-2`}>
+        <div className={`read-selection fixed bottom-32 md:bottom-6 ${right} z-[150] flex items-center gap-2`}>
             <button
                 onClick={onReadSelection}
                 className={`px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 transition-colors hover:underline bg-blue-600 text-white`}
