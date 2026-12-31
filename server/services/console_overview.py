@@ -26,6 +26,8 @@ from typing import Awaitable, Callable, Mapping
 
 import httpx
 
+from ..auth.config import load_auth_config
+from ..auth.kc_admin import KCAdminConfigError, KCAdminError, KCRoleMissing, build_kc_admin
 from ..chat import context as chat_context
 from ..chat.config import ChatConfig, get_chat_config
 from ..chat.project_scope import ProjectScope, ScopeDoc
@@ -59,6 +61,7 @@ _TITLES = {   # id -> (title, section), in the order the Overview shows them
     "web_search": ("Web search", "chat"),
     "voice_input": ("Voice input", "chat"),
     "chat_voice": ("Chat voice", "chat"),
+    "keycloak_admin": ("Keycloak administration", "people"),
 }
 
 
@@ -411,6 +414,30 @@ async def _chat_voice(options, env: Mapping[str, str] = os.environ) -> Check:
                                       "replies and Talk are sent to Google Cloud to be spoken.")
 
 
+async def _keycloak_admin(env, http=None) -> Check:
+    cfg = load_auth_config(env)
+    key = "keycloak_admin"
+    if not cfg.kc_admin_client_id and not cfg.kc_admin_client_secret:
+        return _check(key, "off", "No Keycloak service account configured.")
+    owned = http is None
+    client = http or httpx.AsyncClient(trust_env=not cfg.kc_admin_base_url)
+    try:
+        kc = build_kc_admin(cfg, http=client)
+        if kc is None:
+            return _check(key, "error", "Check the issuer and both service account settings.")
+        await kc.check_role_access()
+    except KCAdminConfigError:
+        return _check(key, "error", "Set KC_ADMIN_BASE_URL to an HTTP or HTTPS origin without a path.")
+    except KCRoleMissing:
+        return _check(key, "error", "The Keycloak realm is missing the chat role.")
+    except KCAdminError:
+        return _check(key, "error", "Cannot read the chat role. Check KC_ADMIN_BASE_URL, proxy rules and service account access.")
+    finally:
+        if owned:
+            await client.aclose()
+    return _check(key, "ok", "The service account can read the chat role.")
+
+
 async def _bounded(id: str, run: Callable[[], Awaitable[Check]]) -> Check:
     try:
         return await asyncio.wait_for(run(), timeout=CHECK_TIMEOUT_S)
@@ -455,6 +482,7 @@ async def run_checks(conn, llm, env: Mapping[str, str] = os.environ,
             _bounded("web_search", lambda: _web_search(client, web_mode)),
             _bounded("voice_input", lambda: _voice_input(options, env)),
             _bounded("chat_voice", lambda: _chat_voice(options, env)),
+            _bounded("keycloak_admin", lambda: _keycloak_admin(env, http)),
         ))
     finally:
         if owned:

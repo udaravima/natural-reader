@@ -204,7 +204,7 @@ async def patch_user(
                 logger.warning("KC role reconcile failed for %s: %s", sub, e)
                 raise HTTPException(
                     status_code=502,
-                    detail="Keycloak role sync failed; capabilities unchanged",
+                    detail={"reason": "kc_role_sync_failed", "message": "Keycloak role sync failed. Capabilities unchanged."},
                 )
         await users.set_capabilities(conn, user_id, caps)
     if "inference_daily_token_budget" in data:

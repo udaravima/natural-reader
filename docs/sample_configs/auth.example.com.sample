@@ -59,10 +59,9 @@ server {
     # closed except to the addresses listed. People signing in to the app need only the rest of /realms/ and
     # /resources/.
     #
-    # The app's backend must be on the list: Admin → People calls the admin API at this public address, which it
-    # builds from OIDC_ISSUER. Leave it out and enrolling or changing a role fails with "Keycloak lookup failed".
-    # With "127.0.0.1 auth.example.com" in this server's /etc/hosts, a backend on the same machine arrives as
-    # 127.0.0.1. Otherwise allow the address this site's access log shows for its requests.
+    # With the bundled host-network backend, set KC_ADMIN_BASE_URL=http://127.0.0.1:18080 in .env
+    # so Admin → People uses Keycloak directly. Keep OIDC_ISSUER on the public HTTPS address.
+    # Without the override, the backend uses this proxy and must be allowed to reach the admin API.
     # If visitors reach nginx through a tunnel or another proxy on this machine, they ALL arrive as 127.0.0.1:
     # set up real_ip first, or the list keeps nobody out. For a Cloudflare tunnel, uncomment these two lines
     # (another proxy: the header it puts the visitor's address in):

@@ -1,6 +1,6 @@
 """Keycloak Admin REST client (service-account, client-credentials grant).
 
-Derives all URLs from OIDC_ISSUER (`{base}/realms/{realm}`): the token endpoint
+By default derives URLs from OIDC_ISSUER (`{base}/realms/{realm}`): the token endpoint
 is `{issuer}/protocol/openid-connect/token`, the admin base is
 `{base}/admin/realms/{realm}`. Caches the admin access token. All unexpected
 responses raise KCAdminError so callers map them to a clear HTTP error."""
@@ -16,6 +16,22 @@ class KCAdminError(RuntimeError):
     pass
 
 
+class KCAdminConfigError(KCAdminError):
+    """An invalid override must never send credentials or disable role synchronization."""
+
+
+def _admin_origin(value: str) -> str | None:
+    try:
+        url = httpx.URL(value)
+        if (url.scheme in ("http", "https") and url.host and urlsplit(value).path in ("", "/")
+                and not any(c in value for c in "@?#\\%") and not any(c.isspace() for c in value)
+                and (url.port is None or 0 < url.port <= 65535)):
+            return str(url).rstrip("/")
+    except (httpx.InvalidURL, ValueError):
+        pass
+    return None
+
+
 class KCRoleMissing(KCAdminError):
     """The realm has no role by this name: a realm imported before the role
     was added to the export. The service account can't create roles (no
@@ -27,21 +43,27 @@ class KCRoleMissing(KCAdminError):
 
 class KeycloakAdmin:
     def __init__(self, issuer: str, client_id: str, client_secret: str,
-                 *, http: httpx.AsyncClient | None = None):
+                 *, base_url: str | None = None, http: httpx.AsyncClient | None = None):
         issuer = issuer.rstrip("/")
-        self._issuer = issuer
         parts = urlsplit(issuer)
         base = f"{parts.scheme}://{parts.netloc}"
         realm = issuer.rsplit("/realms/", 1)[-1]
-        self._token_url = f"{issuer}/protocol/openid-connect/token"
+        if base_url:
+            base = _admin_origin(base_url)
+            issuer = f"{base}/realms/{realm}"
+        # The sign-in callback constructs this client too. Reject malformed
+        # overrides on admin use only, before sending any credentials.
+        self._token_url = f"{issuer}/protocol/openid-connect/token" if base else None
         self._admin = f"{base}/admin/realms/{realm}"
         self._client_id = client_id
         self._client_secret = client_secret
-        self._http = http or httpx.AsyncClient(timeout=15.0)
+        self._http = http or httpx.AsyncClient(timeout=15.0, trust_env=not base_url)
         self._tok: str | None = None
         self._tok_exp: float = 0.0
 
     async def _token(self) -> str:
+        if self._token_url is None:
+            raise KCAdminConfigError("KC_ADMIN_BASE_URL must be an HTTP(S) origin")
         if self._tok and time.monotonic() < self._tok_exp:
             return self._tok
         try:
@@ -156,6 +178,9 @@ class KeycloakAdmin:
             raise KCAdminError(f"get_user_realm_roles {r.status_code}")
         return [x["name"] for x in r.json()]
 
+    async def check_role_access(self) -> None:
+        await self._role("chat")
+
     async def realm_smtp_configured(self) -> bool:
         r = await self._req("GET", "")
         if r.status_code != 200:
@@ -163,9 +188,9 @@ class KeycloakAdmin:
         return bool((r.json().get("smtpServer") or {}).get("host"))
 
 
-def build_kc_admin(cfg) -> "KeycloakAdmin | None":
+def build_kc_admin(cfg, *, http: httpx.AsyncClient | None = None) -> "KeycloakAdmin | None":
     from .config import kc_admin_available
     if not (cfg.oidc_issuer and kc_admin_available(cfg)):
         return None
     return KeycloakAdmin(cfg.oidc_issuer, cfg.kc_admin_client_id,
-                         cfg.kc_admin_client_secret)
+                         cfg.kc_admin_client_secret, base_url=cfg.kc_admin_base_url, http=http)

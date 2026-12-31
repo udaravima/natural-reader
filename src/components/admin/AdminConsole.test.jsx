@@ -124,6 +124,20 @@ describe('AdminConsole — users', () => {
   const roleMissing = () => json(409, { detail: { reason: 'kc_role_missing', role: 'docling' } });
   const ROLE_MISSING_MSG = 'Keycloak has no “docling” role yet. Create it in the Keycloak admin console (Realm roles → Create role, name: docling), then try again.';
 
+  it('explains a failed Keycloak permission sync and keeps the change available for retry', async () => {
+    const showToast = vi.fn();
+    mount({
+      users: [user({ capabilities: ['reader'] })], showToast,
+      extra: (path, opts) => path.startsWith('/v1/admin/users/') && opts?.method === 'PATCH'
+        ? json(502, { detail: { reason: 'kc_role_sync_failed' } }) : undefined,
+    });
+    const row = await screen.findByTestId('user-row-u1');
+    fireEvent.click(within(row).getByRole('button', { name: 'chat' }));
+    fireEvent.click(within(row).getByText('Confirm permissions'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Keycloak administration'), 8000));
+    expect(within(row).getByText('Confirm permissions')).toBeTruthy();
+  });
+
   it('says which Keycloak role to create when ticking a capability the realm lacks', async () => {
     const showToast = vi.fn();
     mount({
