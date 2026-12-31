@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../utils/apiFetch';
+import { reveal } from '../../lib/reveal';
 import { firstLocal, modelLabel } from './useChatModels';
 
 const QUESTION_MAX = 500;   // characters
@@ -14,6 +15,14 @@ export function TryProfile({ theme, apiHost, apiPort, showToast, models, name, b
   const [model, setModel] = useState(null);
   const [asking, setAsking] = useState(false);
   const [reply, setReply] = useState(null);
+  const boxRef = useRef(null);
+  const replyRef = useRef(null);
+  // An answer can take a minute. Someone who went back to the rules meanwhile isn't pulled away from them.
+  useEffect(() => {
+    if (reply === null) return;
+    const { top, bottom } = boxRef.current.getBoundingClientRect();
+    if (bottom >= 0 && top <= window.innerHeight) reveal(replyRef.current);
+  }, [reply]);
   const remembered = (() => {
     try { return JSON.parse(localStorage.getItem('neural-pdf-selectedModel') || 'null'); } catch { return null; }
   })();
@@ -44,7 +53,7 @@ export function TryProfile({ theme, apiHost, apiPort, showToast, models, name, b
   };
 
   return (
-    <div className={`flex flex-col gap-2 p-2 rounded border ${theme.border}`}>
+    <div ref={boxRef} className={`flex flex-col gap-2 p-2 rounded border ${theme.border}`}>
       <span className={`text-xs font-bold ${theme.textSecondary}`}>Try it</span>
       <div className="flex flex-col md:flex-row gap-2">
         <input aria-label="Question" value={question} maxLength={QUESTION_MAX}
@@ -59,7 +68,7 @@ export function TryProfile({ theme, apiHost, apiPort, showToast, models, name, b
         </button>
       </div>
       {reply !== null && (
-        <p aria-label="Sample reply" className={`text-xs whitespace-pre-wrap p-2 rounded ${theme.bgSecondary} ${theme.text}`}>
+        <p ref={replyRef} aria-label="Sample reply" className={`text-xs whitespace-pre-wrap p-2 rounded ${theme.bgSecondary} ${theme.text}`}>
           {reply}
         </p>
       )}

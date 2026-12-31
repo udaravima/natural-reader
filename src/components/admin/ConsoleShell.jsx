@@ -4,6 +4,7 @@ import {
   MessagesSquare, SlidersHorizontal, ChartColumn, Server,
 } from 'lucide-react';
 import './console.css';
+import { useRevealFoldOuts } from '../../hooks/useReveal';
 
 const icons = {
   overview: Activity, people: Users, projects: Folders, phone: Phone, calls: PhoneCall,
@@ -37,6 +38,7 @@ export function ConsoleShell({ theme, sections, active, onSelect, onBack, dirty 
   const rootRef = useRef(null);
   const keepRef = useRef(null);
   const scrollRef = useRef(null);
+  useRevealFoldOuts(scrollRef);
   useEffect(() => { scrollRef.current.scrollTop = 0; }, [active]);
   // What the admin tried to do while dirty: { go: 'tab', id }, { go: 'back' } or { go: 'leave', run }.
   const [pending, setPending] = useState(null);

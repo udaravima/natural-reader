@@ -217,7 +217,7 @@ export function ModelsSection({ theme, apiHost, apiPort, showToast, onDirtyChang
           {catalogNote}
           <div className={`flex flex-col gap-3 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary}`}>
             <SettingRow {...row('reader', 'models-reader', 'Reader', {
-              help: 'The model that reads documents and web pages for the chat model.',
+              help: 'The model that reads documents and web pages for the chat model.', check: 'reader',
             })}>
               <SearchableSelect
                 theme={theme} findLabel="Find a reader model"
@@ -249,6 +249,7 @@ export function ModelsSection({ theme, apiHost, apiPort, showToast, onDirtyChang
 
             <SettingRow {...row('context_size', 'models-context-size', 'Context size for local Ollama models', {
               help: `Applies to chat, reader and helper calls unless a per-model size is set. With no configured size, the helper can reuse a loaded context. Chat defaults to ${fmt(usedDefault)}.`,
+              check: 'context',
             })}>
               <input
                 id="models-context-size" type="number" step={1} inputMode="numeric" disabled={s.saving}

@@ -470,7 +470,8 @@ Notes:
     characters), for example "- Answer warmly and briefly.
     Ask one question at a time." The backstory goes to the model after the house rules, under a
     line that says it is the character's own life and never a source of facts
-    about documents or the world; the rules follow it. **Add profile** starts one; each row has **Edit**, **Make
+    about documents or the world; the rules follow it. **Add profile** starts one,
+    right under the button; **Edit** opens a profile in its place in the list. Each row also has **Make
     default**, **Turn off** / **Turn on**, **Up** / **Down** (the order people
     see) and **Delete**.
   - One profile is the **Default**: a chat nobody picked a profile for gets it.
@@ -1736,8 +1737,8 @@ profile. Phone calls and chats where you sent a text file's
 [real values](#attaching-a-text-file) never read or write notes.
 
 Turning **Learn from my conversations** off stops new notes and stops sending
-saved ones. It doesn't delete them. **Clear all saved memory** deletes every
-card, including pinned and inactive notes.
+saved ones. It doesn't delete them. **Clear all saved memory** asks
+first, then deletes every card, including pinned and inactive notes.
 
 **How notes get written.** In a chat with an adaptive profile, the assistant
 can save a note itself. Every few messages (four by default), a background

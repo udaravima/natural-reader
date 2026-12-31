@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { X } from 'lucide-react';
 import { apiFetch } from '../../utils/apiFetch';
+import { useEditorInView } from '../../hooks/useReveal';
 import { phoneApi } from '../../lib/phoneApi';
 import { projectsApi } from '../../lib/projectsApi';
 import { formatMoment } from '../../lib/zoneFormat';
 import { CLOSED_WORDS, limitsProblem, minutesText, plural, profileLabel, secondsOf } from '../../lib/phoneCalls';
 import { AttachmentLine, HearWelcome, LineCalls } from './PhoneCallParts';
 import PeoplePicker from '../people/PeoplePicker';
+import { Refusal } from '../Refusal';
 import { SearchableSelect } from '../SearchableList';
 import { firstLocal, modelLabel, useChatModels } from './useChatModels';
 
@@ -144,6 +146,7 @@ export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyC
   }, [api, apiHost, apiPort]);
 
   const saved = editing?.line ?? null;
+  const { ref } = useEditorInView(editing && (saved?.id ?? 'new'));
   const dirty = form !== null && (saved ? Object.keys(patchBody(form, saved)).length > 0 : form.name.trim() !== '');
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
@@ -291,7 +294,7 @@ export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyC
     <div className="flex items-center justify-between">
       <h2 className="text-xs font-bold uppercase tracking-wider text-blue-500">Phone lines</h2>
       {!editing && (
-        <button type="button" onClick={() => open(null)} disabled={lines === null || opening}
+        <button type="button" data-opens="new" onClick={() => open(null)} disabled={lines === null || opening}
           className="min-h-11 md:min-h-0 px-3 py-1 text-xs rounded border border-blue-500 text-blue-500 disabled:opacity-40">
           New line
         </button>
@@ -300,7 +303,7 @@ export function PhoneLinesSection({ theme, apiHost, apiPort, showToast, onDirtyC
   );
 
   return (
-    <section className="flex flex-col gap-3" aria-label="Phone lines">
+    <section ref={ref} className="flex flex-col gap-3" aria-label="Phone lines">
       {heading}
       {editing ? (
         <LineEditor
@@ -339,7 +342,7 @@ function LineList({ theme, lines, status, loadError, zone, onRetry, onEdit, open
         </p>
       )}
       {opening && <p role="status" className={`text-xs ${theme.textMuted}`}>Opening…</p>}
-      {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
+      {error && <Refusal message={error} />}
       {loadError && (
         <p role="alert" className="text-xs text-red-500 flex items-center gap-2">
           Could not load the phone lines: {loadError}
@@ -353,7 +356,7 @@ function LineList({ theme, lines, status, loadError, zone, onRetry, onEdit, open
       ) : lines.map((l) => {
         const state = lineState(l, status, theme);
         return (
-          <div key={l.id} data-line={l.id} className={`flex items-center justify-between gap-2 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary} text-xs`}>
+          <div key={l.id} data-line={l.id} data-card className={`flex items-center justify-between gap-2 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary} text-xs`}>
             <span className="flex flex-col gap-0.5 min-w-0">
               <span className="flex flex-wrap items-center gap-x-2">
                 <span className="font-bold truncate">{l.name}</span>
@@ -366,7 +369,7 @@ function LineList({ theme, lines, status, loadError, zone, onRetry, onEdit, open
                 {plural(l.callsToday, 'call')} today{l.lastCallAt ? ` · last ${formatMoment(l.lastCallAt, zone)}` : ''}
               </span>
             </span>
-            <button type="button" onClick={() => onEdit(l)} disabled={opening} aria-label={`Edit ${l.name}`} className="min-h-11 md:min-h-0 underline shrink-0">
+            <button type="button" data-opens={l.id} onClick={() => onEdit(l)} disabled={opening} aria-label={`Edit ${l.name}`} className="min-h-11 md:min-h-0 underline shrink-0">
               Edit
             </button>
           </div>
@@ -409,15 +412,8 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
   const canSave = !busy && form.name.trim() !== '' && form.greeting.trim() !== '' && form.model !== '' && (saved ? dirty : true) && invalid === null;
 
   return (
-    <div className="flex flex-col gap-3">
-      <h3 className={`text-xs font-bold ${theme.text}`}>{saved ? 'Edit line' : 'New line'}</h3>
-      {error && (
-        <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-500">
-          {error}
-          {changed && <button type="button" onClick={onReload} disabled={busy} className="min-h-11 md:min-h-0 underline">Load it again</button>}
-        </p>
-      )}
-
+    <div data-editor className="flex flex-col gap-3">
+      <h3 tabIndex={-1} className={`text-xs font-bold outline-none ${theme.text}`}>{saved ? 'Edit line' : 'New line'}</h3>
       <Field theme={theme} label="Name">
         <input aria-label="Name" value={form.name} maxLength={60} onChange={(e) => setName(e.target.value)} className={input} />
       </Field>
@@ -492,6 +488,11 @@ function LineEditor({ theme, api, saved, form, set, setName, setEngine, voices, 
         {!saved?.project && !form.enabled && <span className={`text-[10px] ${theme.textSecondary}`}>A project must be on the line to switch it on.</span>}
       </label>
 
+      {error && (
+        <Refusal message={error} className="flex flex-wrap items-center gap-2 text-xs text-red-500">
+          {changed && <button type="button" onClick={onReload} disabled={busy} className="min-h-11 md:min-h-0 underline">Load it again</button>}
+        </Refusal>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={onSave} disabled={!canSave}
           className="min-h-11 md:min-h-0 px-3 py-1 text-xs rounded border border-blue-500 text-blue-500 disabled:opacity-40">

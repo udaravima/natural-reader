@@ -616,6 +616,54 @@ test('admin reviews access, cancels promotion and checks activity on mobile', as
 });
 
 for (const [width, height] of [[1280, 800], [390, 844]]) {
+    test(`Add profile, Edit and an Overview link open where they can be seen, at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await start(page, true, 2, true);
+        const profiles = ['Tutor', 'Critic', 'Storyteller', 'Reviewer', 'Coach', 'Cook'].map((name, i) => ({ id: `p${i}`, name,
+            description: 'Explains step by step', backstory: '', text: '- Be brief.', enabled: true, isDefault: !i, chats: 0, warnings: [] }));
+        const responses = {
+            '/v1/admin/overview': { totals: null, checks: [{ id: 'voice_input', state: 'off', title: 'Voice input', summary: 'Off.', section: 'chat' }] },
+            '/v1/admin/assistant/profiles': { houseRules: { text: 'Be kind.', maxChars: 2000, warnings: [] }, profiles, file: {},
+                maxChars: 8000, backstoryMaxChars: 6000, nameMaxChars: 60, descriptionMaxChars: 200 },
+            '/v1/admin/chat-options': { web_search: 'ask', source: 'default', searxng: true, voice_input: false, voice_source: 'default' },
+        };
+        await page.route('**/v1/admin/**', async route => {
+            const path = new URL(route.request().url()).pathname;
+            // The profiles come last, above the setting the link goes to, and must not push it away.
+            if (path === '/v1/admin/assistant/profiles') await new Promise(done => setTimeout(done, 600));
+            return route.fulfill({ json: responses[path] ?? {} });
+        });
+        if (width > 600) await page.getByRole('button', { name: 'Admin', exact: true }).click();
+        else {
+            await page.getByRole('button', { name: /^View:/ }).click();
+            await page.getByRole('menu').getByText('Admin', { exact: true }).click();
+        }
+        await page.getByRole('button', { name: 'Open Chat' }).click();
+        await expect(page.getByRole('button', { name: 'Add profile' })).toBeAttached();
+        await expect(page.getByRole('group', { name: 'Voice input' })).toBeInViewport({ ratio: 1 });
+
+        await page.getByRole('button', { name: 'Add profile' }).click();
+        const name = page.getByLabel('Profile name');
+        await expect(name).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole('heading', { name: 'New profile' })).toBeInViewport({ ratio: 1 });
+        await name.fill('Gardener');
+        await page.getByRole('button', { name: 'Add profile' }).click();     // pressed again: nothing is asked or lost
+        await expect(name).toHaveValue('Gardener');
+        await expect(name).toBeInViewport({ ratio: 1 });
+        page.once('dialog', dialog => dialog.accept());
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Add profile' })).toBeFocused();
+        await expect(page.getByRole('button', { name: 'Add profile' })).toBeInViewport({ ratio: 1 });
+
+        await page.getByRole('button', { name: 'Edit Cook' }).click();
+        await expect(page.getByRole('heading', { name: 'Edit Cook' })).toBeFocused();
+        await expect(page.getByRole('heading', { name: 'Edit Cook' })).toBeInViewport({ ratio: 1 });
+        await expect(name).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+}
+
+for (const [width, height] of [[1280, 800], [390, 844]]) {
     test(`a long reply is paused from where it is being read, and in the Library, at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height });
         await trackPlayback(page);

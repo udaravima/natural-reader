@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../../utils/apiFetch';
+import { useEditorInView } from '../../hooks/useReveal';
 import { HouseRulesEditor } from './HouseRulesEditor';
 import { ProfileEditor } from './ProfileEditor';
 
@@ -22,6 +23,8 @@ export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, re
   const [editing, setEditing] = useState(null);    // the profile in the editor ({ id: null } for a new one), or null
   const [houseDirty, setHouseDirty] = useState(false);
   const [editorDirty, setEditorDirty] = useState(false);
+  const editingKey = editing && (editing.id ?? 'new');
+  const { ref, show, landOn } = useEditorInView(editingKey);
 
   const load = useCallback(async () => {
     try {
@@ -84,6 +87,7 @@ export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, re
   };
 
   const openEditor = (target) => {
+    if (editing && editing.id === target.id) { show(); return; }   // Add profile, pressed again
     if (editing && editorDirty && !window.confirm('Discard the unsaved changes to this profile?')) return;
     setEditorDirty(false);
     setEditing(target);
@@ -96,6 +100,8 @@ export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, re
       ? await send('PUT', `${BASE}/profiles/${editing.id}`, values, 'Saving the profile failed')
       : await send('POST', `${BASE}/profiles`, values, 'Saving the profile failed');
     if (ok) {
+      const known = new Set(profiles.map((p) => p.id));
+      landOn(editing.id ?? ok.profiles.find((p) => !known.has(p.id))?.id);
       closeEditor();
       showToast?.('Profile saved: it applies from the next message.', 4000);
     }
@@ -128,9 +134,18 @@ export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, re
   const profiles = data?.profiles ?? [];
   const own = profiles.filter((p) => !p.builtin);   // the ones an admin wrote; The Librarian is always there
   const house = data?.houseRules?.text ?? '';
+  // It opens where it was asked for: a new profile under its button, a saved one in the place of its card.
+  const editor = editing && (
+    <ProfileEditor key={editingKey} theme={theme} apiHost={apiHost} apiPort={apiPort}
+      showToast={showToast} initial={editing} houseText={house} helperOn={helperOn} busy={busy}
+      refreshKey={refreshKey} onSave={saveProfile} onCancel={closeEditor} onDirtyChange={setEditorDirty}
+      builtin={Boolean(editing.builtin)}
+      limits={{ name: data.nameMaxChars, description: data.descriptionMaxChars, text: data.maxChars,
+        backstory: data.backstoryMaxChars }} />
+  );
 
   return (
-    <section className="flex flex-col gap-4" aria-label="Assistant">
+    <section ref={ref} className="flex flex-col gap-4" aria-label="Assistant">
       <h2 className={sectionTitle}>Assistant</h2>
       {failed ? (
         <p className="text-xs text-red-500">Couldn&apos;t load the assistant profiles.</p>
@@ -149,12 +164,13 @@ export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, re
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-xs font-bold">Profiles</h3>
-              <button onClick={() => openEditor({ id: null, name: '', description: '', warnings: [],
+              <button data-opens="new" onClick={() => openEditor({ id: null, name: '', description: '', warnings: [],
                 text: !own.length && data.file.inUse ? data.file.text : '' })}
                 disabled={busy} className={`text-xs font-bold ${link}`}>
                 Add profile
               </button>
             </div>
+            {editingKey === 'new' && editor}
             {!own.length && (
               <p className={`text-xs ${theme.textMuted}`}>
                 {data.file.inUse
@@ -170,8 +186,8 @@ export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, re
             )}
             {profiles.length > 0 && (
               <ul className="flex flex-col gap-2" aria-label="Profiles">
-                {profiles.map((p, i) => (
-                  <li key={p.id} aria-label={p.name} className={`flex flex-col gap-1 p-2 rounded border ${theme.border}`}>
+                {profiles.map((p, i) => (editingKey === p.id ? <li key={p.id} aria-label={p.name}>{editor}</li> : (
+                  <li key={p.id} data-card aria-label={p.name} className={`flex flex-col gap-1 p-2 rounded border ${theme.border}`}>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-bold">{p.name}</span>
                       {p.builtin && <span className={badge}>Built in</span>}
@@ -191,7 +207,7 @@ export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, re
                     )}
                     {(p.warnings || []).map((w) => <p key={w} className="text-xs text-amber-600">{w}</p>)}
                     <div className="flex flex-wrap items-center gap-x-3 text-xs">
-                      <button onClick={() => openEditor(p)} disabled={busy} aria-label={`Edit ${p.name}`} className={link}>
+                      <button data-opens={p.id} onClick={() => openEditor(p)} disabled={busy} aria-label={`Edit ${p.name}`} className={link}>
                         Edit
                       </button>
                       {!p.isDefault && p.enabled && (
@@ -222,19 +238,10 @@ export function AssistantProfileSection({ theme, apiHost, apiPort, showToast, re
                       )}
                     </div>
                   </li>
-                ))}
+                )))}
               </ul>
             )}
           </div>
-
-          {editing && (
-            <ProfileEditor key={editing.id ?? 'new'} theme={theme} apiHost={apiHost} apiPort={apiPort}
-              showToast={showToast} initial={editing} houseText={house} helperOn={helperOn} busy={busy}
-              refreshKey={refreshKey} onSave={saveProfile} onCancel={closeEditor} onDirtyChange={setEditorDirty}
-              builtin={Boolean(editing.builtin)}
-              limits={{ name: data.nameMaxChars, description: data.descriptionMaxChars, text: data.maxChars,
-                backstory: data.backstoryMaxChars }} />
-          )}
         </>
       )}
     </section>

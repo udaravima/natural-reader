@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Refusal } from '../Refusal';
 import { apiFetch } from '../../utils/apiFetch';
 
 // What a token may do (server/auth/scopes.py). A scope narrows the account's
@@ -88,6 +89,7 @@ export function AccountPanel({ theme, apiHost, apiPort, user }) {
   };
 
   const revoke = async (id) => {
+    setError(null);   // the same refusal twice is shown twice
     const res = await apiFetch(apiHost, apiPort, `/v1/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
     // 404: already gone. Either way it leaves the list (see create on re-reading).
     if (res.ok || res.status === 404) setTokens((cur) => cur.filter((t) => t.id !== id));
@@ -147,7 +149,7 @@ export function AccountPanel({ theme, apiHost, apiPort, user }) {
           Create
         </button>
       </div>
-      {error && <p className="text-[10px] text-red-500">{error}</p>}
+      {error && <Refusal message={error} className="text-[10px] text-red-500" />}
 
       <ul className="flex flex-col gap-1">
         {tokens.map((t) => (
