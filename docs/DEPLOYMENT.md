@@ -1608,8 +1608,8 @@ things to know about fine-tunes:
 One model no longer has to hear everyone. Under **Admin → Chat → Chat options → Speech model**,
 **Offered to people** has a tick for each model made for particular languages (the
 Sinhala and Tamil fine-tunes, the English-only sizes). A ticked model hears its language
-whenever a person says they speak it: the **Speaking** chip beside the microphone and in
-Talk, or **Settings → Chat → Speech language**. The model above the ticks hears every
+whenever a person says they speak it: the **Speaking** choice in the chat's **Chat settings** row
+and in Talk, or **Settings → Chat → Speech language**. The model above the ticks hears every
 other language, and Auto. Of two ticked models for one language, the first in the list
 wins. A model that hears every language can't be ticked: the one above already does.
 
@@ -2104,7 +2104,7 @@ tells each person when Google reads the replies.
    ready while every clip fails. People see "Voice input isn't working right now"; the
    backend log has Google's own words (`Google recognize answered 403 for <id>: …`).
    Google's Chirp 3 page lists `us` and `eu` as its regions. A language no ticked
-   recognizer lists isn't on the people's **Speaking** chip, so for English on the chip,
+   recognizer lists isn't among the people's **Speaking** choices, so to offer English there,
    tick a recognizer that lists it. Check a recognizer's
    language codes in the console's list too: `sl-SI` reads "Slovenian" there, and is easy
    to pick for Sinhala.

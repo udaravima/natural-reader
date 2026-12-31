@@ -394,7 +394,8 @@ and the admin console's two-way capability editor both work — see
 
 What the frontend knows: `GET /v1/auth/me` → `{id, email, role, capabilities}`
 (plus the token's `scopes` and `read_aloud`, and the profile fields `name`,
-`first_name`, `last_name`, `username`, `avatar_url`, `account_url`),
+`first_name`, `last_name`, `username`, `avatar_url`, `account_url`, and the picture's
+state: `avatar_source` (`provider`, `own` or `none`), `provider_picture`, `avatar_pending`),
 held in `useAuth`'s `user` state (`capabilities` defaults to `[]` if the
 backend omits it). The SPA has no router — `viewMode` state *is* the routing —
 and it has five values: `'reader' | 'chat' | 'admin'`, each gated on its
