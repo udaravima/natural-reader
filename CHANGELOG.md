@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.31.2] — 2026-12-31
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.31.2.md)
+
+**If your Keycloak site is behind a Cloudflare tunnel, check it again,** even if it passed before. The command in the sample since v2.30.0 can print `403` while the admin console is open to everyone, because Cloudflare itself answers `403` to that request. The [sample](docs/sample_configs/auth.example.com.sample) now has two checks that can't be fooled that way.
+
+- Talk's **Mute** and **Unmute** do what you pressed last, also while the microphone is still opening. Before, a second press after **Unmute** was ignored and the microphone went live, and so was **Mute** while Talk said **Starting**.
+- Talk says **Listening** only once the microphone is open. Until then it says **Starting**.
+- Press **Read** while Talk is starting and Talk is muted, as it already was later on. Before, it listened to the page.
+- Start Talk in a new chat and then open another chat, and Talk ends. Before, what you said next went to the chat you had opened.
+- When Talk can't start after you allowed the microphone, the microphone is closed. Before, it stayed on until you reloaded the page.
+- **End** on a muted Talk no longer stops the page or reply that is being read aloud.
+- Choose several projects in a chat that has one, and the choice waits for your next message, also when you open another chat or reload the page first. Before, it went back to the one project.
+- On a phone, the window for choosing projects opens without the cursor in its search box, so the keyboard doesn't cover the list.
+- Untick the last file of a project and the project is unticked too, also when a file you had chosen was deleted since.
+- On a phone held sideways, the floating Talk no longer covers **New group** in the Library.
+- The sample nginx site answers `404` for an extension download that isn't there. Before, the browser saved the app's page as a broken `.zip`. Add the `/downloads/` block from the [sample](docs/sample_configs/chat.example.com.sample) to your site.
+
 ## [2.31.1] — 2026-12-31
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.31.1.md)
@@ -19,7 +37,7 @@ All notable changes to this project will be documented in this file.
 
 - Talk goes on when you open the Reader or the Library. It comes along as a small floating control with the same animation, a word for what it is doing, **Mute** and **End**. Before, leaving the chat ended the conversation.
 - Press **Read** while you talk and Talk is muted, so it doesn't answer the page's voice. **Unmute** stops the reading and goes on with the conversation. The same happens when you play a selection, another reply or a voice under **Voice & reading**.
-- The microphone could stay on if you ended Talk, or muted it again, in the moment after pressing **Unmute**. It is closed as soon as it opens now.
+- The microphone could stay on if you ended Talk, or muted it again, in the moment after pressing **Unmute**. It is closed as soon as it opens now. (This release fixed it for **End** and **Read** only. For a second press of the same button, see v2.31.2.)
 - Muting in the middle of a word no longer leaves a paused reply silent for good. It carries on.
 - On a phone, the floating read-aloud button sits lower, just above the page controls. It moves up while text is selected.
 - Talk shows both voices. Your voice flows in, in one colour, and the reply flows out, in another. While it prepares a reply a light goes round. Tap the animation to send what you said or to cut in. Muted, it turns grey and still.

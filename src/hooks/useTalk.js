@@ -16,21 +16,31 @@ const GAVE_WAY = 'Talk is muted while something else is read aloud. Press Unmute
 export function useTalk({ allowed, status, choices, sessionId = null, otherVoice = false, onOpenSettings = null, ...link }) {
   const defaults = status?.window;
   const settings = useMemo(() => (defaults ? talkSettings(defaults, choices) : undefined), [defaults, choices]);
-  const speech = useSpeechWindow({ ...link, settings });
-  const { end, giveWay } = speech;
-
   // Another chat opened, or the right to talk gone: the conversation belongs to the chat it began in. A new chat
-  // getting its id from the first thing said is that same chat.
+  // getting its id from the first thing said is that same chat: `naming` while that message is on its way.
   const chat = useRef(sessionId);
+  const naming = useRef(false);
+  const sendMessage = async (...message) => {
+    naming.current = chat.current === null;
+    try {
+      return await link.sendMessage(...message);
+    } finally {
+      naming.current = false;   // refused, it made no chat
+    }
+  };
+  const speech = useSpeechWindow({ ...link, sendMessage, settings });
+  const { end, giveWay } = speech;
   useEffect(() => {
     const before = chat.current;
     chat.current = sessionId;
-    if (!allowed || (before !== null && sessionId !== before)) end();
+    const named = before === null && naming.current;
+    naming.current = false;
+    if (!allowed || (sessionId !== before && !named)) end();
   }, [allowed, sessionId, end]);
 
   // One voice at a time. Only its beginning counts: Talk started over a narration stops that narration instead.
   const quiet = useEffectEvent(() => {
-    if (speech.phase === 'off' || speech.phase === 'starting') return;
+    if (speech.phase === 'off') return;
     if (!speech.muted) link.showToast?.(GAVE_WAY, 5000);
     giveWay();
   });

@@ -439,4 +439,25 @@ describe('createConversation', () => {
     expect(h.send).toHaveBeenCalledTimes(1);
     expect(h.phase()).toBe('off');
   });
+
+  // abort() silences the whole chat: a message being read aloud, and the page with the browser's own voice.
+  describe('end leaves alone what isn\'t its own', () => {
+    it('with nothing asked', () => {
+      const h = harness();
+      h.conversation.begin();
+      h.conversation.end();
+      expect(h.abort).not.toHaveBeenCalled();
+      expect(h.phase()).toBe('off');
+    });
+
+    it('while something else is read aloud: a reply still being written is written to its end', async () => {
+      const h = harness();
+      await h.speak(SPEECH);
+      await h.reply('First part. ');
+      h.conversation.rest();
+      h.conversation.end();
+      expect(h.abort).not.toHaveBeenCalled();
+      expect(h.audio.paused).toBe(true);
+    });
+  });
 });

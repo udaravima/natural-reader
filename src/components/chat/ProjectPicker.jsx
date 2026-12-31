@@ -33,8 +33,9 @@ export default function ProjectPicker({ theme, scope, multiple = false, loadProj
     useLayoutEffect(() => {
         const node = dialog.current;
         node.showModal?.();
-        // With a mouse, type straight away. On a phone the keyboard would cover the list.
-        if (window.matchMedia?.('(pointer: fine)').matches) search.current?.focus();
+        // With a mouse, type straight away. On a phone the keyboard would cover the list, and the browser has just put
+        // the focus on the search box by itself: the window takes it.
+        (window.matchMedia?.('(pointer: fine)').matches ? search.current : node).focus();
         return () => node.close?.();
     }, []);
 
@@ -86,7 +87,8 @@ export default function ProjectPicker({ theme, scope, multiple = false, loadProj
     // All of a project's files is the whole project (files added later count too); none of them leaves it out.
     const toggleFiles = (id, ids) => {
         const every = files[id].map((d) => d.id);
-        const had = filters[id] ?? (selected.includes(id) ? every : []);
+        // Without files deleted since they were chosen: nobody can untick those.
+        const had = filters[id]?.filter((f) => every.includes(f)) ?? (selected.includes(id) ? every : []);
         const next = ids.every((f) => had.includes(f)) ? had.filter((f) => !ids.includes(f)) : [...new Set([...had, ...ids])];
         const { [id]: _, ...rest } = filters;
         setFilters(next.length && !every.every((f) => next.includes(f)) ? { ...rest, [id]: next } : rest);
@@ -106,7 +108,7 @@ export default function ProjectPicker({ theme, scope, multiple = false, loadProj
 
     const row = `flex min-h-11 w-full min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm ${theme.hover}`;
     return (
-        <dialog ref={dialog} data-own-keys aria-label="Projects for this chat"
+        <dialog ref={dialog} tabIndex={-1} data-own-keys aria-label="Projects for this chat"
             onCancel={(e) => { e.preventDefault(); onClose(); }}
             className={`m-auto w-[min(34rem,94vw)] rounded-2xl border p-0 backdrop:bg-black/50 ${theme.border} ${theme.bg} ${theme.text}`}>
             <div className="flex max-h-[min(85dvh,42rem)] flex-col">

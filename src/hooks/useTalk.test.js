@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useTalk } from './useTalk';
 import { listen } from '../lib/speech/listen';
+import { apiFetch } from '../utils/apiFetch';
 
 vi.mock('../lib/speech/listen', () => ({ listen: vi.fn() }));
 vi.mock('../utils/apiFetch', () => ({ apiFetch: vi.fn() }));
 
-const STATUS = { enabled: true, ready: true, window: { silence_ms: 700, language: 'en' } };
+const STATUS = { enabled: true, ready: true, window: { silence_ms: 700, language: 'en', max_no_speech: 0.4, min_logprob: -1 } };
 const mic = () => ({ destroy: vi.fn(), pause: vi.fn(async () => {}), start: vi.fn(async () => {}) });
 const props = (over = {}) => ({
   allowed: true, status: STATUS, sessionId: 's-1', apiHost: '', apiPort: '', sendMessage: vi.fn(), stopStream: vi.fn(),
@@ -75,6 +76,56 @@ describe('useTalk', () => {
     expect(onListening).toHaveBeenCalled();
     expect(opened.pause).not.toHaveBeenCalled();
     expect(speech().phase).toBe('listening');
+  });
+
+  it('goes quiet for it even while still starting, and leaves it reading', async () => {
+    let arrive;
+    const opened = { ...mic(), start: vi.fn(() => new Promise((done) => { arrive = done; })) };
+    listen.mockResolvedValue(opened);
+    const first = props({ onListening: vi.fn() });
+    const { result, rerender } = renderHook((given) => useTalk(given), { initialProps: first });
+    await act(async () => { result.current.speech.start(); });
+    expect(result.current.speech.phase).toBe('starting');
+    await act(async () => { rerender({ ...first, otherVoice: true }); });
+    expect(first.showToast).toHaveBeenCalledWith(expect.stringContaining('Press Unmute'), 5000);
+    await act(async () => { arrive(); });
+    expect(result.current.speech.muted).toBe(true);
+    expect(first.onListening).not.toHaveBeenCalled();
+  });
+
+  // The conversation belongs to the chat it began in. A new chat has no id until its first message, so the id that
+  // message gets is no other chat, and any other id is.
+  describe('in a new chat', () => {
+    const apiAnswer = { ok: true, status: 200, json: async () => ({ text: 'Hello there', no_speech: 0.02, avg_logprob: -0.2 }) };
+    const say = () => act(async () => { listen.mock.calls.at(-1)[0].onSpeechEnded(new Float32Array(1600)); });
+
+    it('ends when another chat is opened before anything was said', async () => {
+      const { opened, change, speech } = await talking({ sessionId: null });
+      await change({ sessionId: 's-old' });
+      expect(opened.destroy).toHaveBeenCalled();
+      expect(speech().phase).toBe('off');
+    });
+
+    it('goes on in the chat its first message makes, and ends with that one', async () => {
+      apiFetch.mockResolvedValue(apiAnswer);
+      const { opened, change, speech, first } = await talking({ sessionId: null, sendMessage: vi.fn(() => new Promise(() => {})) });
+      await say();
+      expect(first.sendMessage).toHaveBeenCalled();
+      await change({ sessionId: 's-new' });
+      expect(opened.destroy).not.toHaveBeenCalled();
+      expect(speech().phase).toBe('thinking');
+      await change({ sessionId: 's-old' });
+      expect(opened.destroy).toHaveBeenCalled();
+    });
+
+    it('a first message that was refused made no chat: the next one opened is another', async () => {
+      apiFetch.mockResolvedValue(apiAnswer);
+      const { opened, change, first } = await talking({ sessionId: null, sendMessage: vi.fn(async () => ({ sent: false, refused: true })) });
+      await say();
+      expect(first.sendMessage).toHaveBeenCalled();
+      await change({ sessionId: 's-old' });
+      expect(opened.destroy).toHaveBeenCalled();
+    });
   });
 
   it('something read aloud while Talk is off changes nothing', async () => {

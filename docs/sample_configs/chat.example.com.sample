@@ -76,6 +76,12 @@ server {
        add_header Content-Security-Policy "img-src 'self' data: blob:" always;
     }
 
+    # A download that isn't there is an error. Without this, the rule below answers with the app's page, and a browser
+    # saves that as a broken .zip: an old tab asking for the last version's file after an upgrade, for example.
+    location /downloads/ {
+       try_files $uri =404;
+    }
+
     location / {
        try_files $uri $uri/ /index.html;
     }

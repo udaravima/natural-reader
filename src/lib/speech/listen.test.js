@@ -1,21 +1,65 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { listen } from './listen';
 
-const made = vi.hoisted(() => ({ options: null, vad: null, hook: true, silero: 0.9 }));
+const made = vi.hoisted(() => ({ options: null, vad: null, hook: true, silero: 0.9, starting: null, deaf: false }));
+// As vad-web 0.0.31 does it: the first start asks for a stream and then loads its audio module, later ones take a new
+// stream, and a library that never started can't be destroyed. `made.starting` holds up, or fails, that first start.
 vi.mock('@ricky0123/vad-web', () => ({
   MicVAD: {
     new: vi.fn(async (options) => {
       made.options = options;
-      made.vad = { model: { reset_state: vi.fn() }, pause: made.pause ?? vi.fn(async () => {}), start: made.start ?? vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
+      let ready = false;
+      const vad = {
+        listening: false,
+        model: { reset_state: vi.fn(), release: vi.fn(async () => {}) },
+        setOptions: vi.fn(),
+        start: vi.fn(async () => {
+          if (made.deaf || vad.listening) return;
+          if (ready) { vad.listening = true; vad.stream = await options.resumeStream(vad.stream); return; }
+          vad.stream = await options.getStream();
+          await made.starting;
+          ready = true;
+          vad.listening = true;
+        }),
+        pause: vi.fn(async () => { vad.listening = false; }),
+        destroy: vi.fn(async () => { if (!ready) throw new Error('MicVAD has null stream'); vad.listening = false; }),
+      };
+      vad.library = { start: vad.start, pause: vad.pause, destroy: vad.destroy };   // listen() puts its own over these
       if (made.hook) {
-        // vad-web 0.0.31: MicVAD keeps its FrameProcessor here, which asks this function for every frame's score
-        made.vad.frameProcessor = { modelProcessFunc: vi.fn(async () => ({ isSpeech: made.silero, notSpeech: 0.1 })) };
+        // MicVAD keeps its FrameProcessor here, which asks this function for every frame's score
+        vad.frameProcessor = { modelProcessFunc: vi.fn(async () => ({ isSpeech: made.silero, notSpeech: 0.1 })) };
       }
-      made.vad.setOptions = vi.fn();
-      return made.vad;
+      made.vad = vad;
+      if (options.startOnLoad !== false) await vad.start();
+      return vad;
     }),
   },
 }));
+
+/** Every microphone the browser gave, and whether it is still on. */
+let given;
+const microphone = () => {
+  const track = { on: true, stop: () => { track.on = false; }, getSettings: () => ({ autoGainControl: false, echoCancellation: true }) };
+  given.push(track);
+  return { getTracks: () => [track], getAudioTracks: () => [track] };
+};
+const getUserMedia = vi.fn();
+const on = () => given.map((track) => track.on);
+/** The browser asks the person first: answer(true) allows, answer(false) refuses. */
+const asking = () => {
+  const answers = [];
+  getUserMedia.mockImplementation(() => new Promise((allow, refuse) => {
+    answers.push((yes) => (yes ? allow(microphone()) : refuse(Object.assign(new Error('no'), { name: 'NotAllowedError' }))));
+  }));
+  return async (yes = true) => { answers.shift()(yes); await new Promise((done) => { setTimeout(done); }); };
+};
+beforeEach(() => {
+  given = [];
+  made.starting = null;
+  made.deaf = false;
+  getUserMedia.mockReset().mockImplementation(async () => microphone());
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
+});
 
 const SETTINGS = {
   vad_start: 0.5, vad_stay: 0.35, min_speech_ms: 250, pre_roll_ms: 300, silence_ms: 700, gate: false, gate_db: 9,
@@ -84,12 +128,12 @@ describe('listen', () => {
   // The library forgets a half-heard turn when it is muted and says nothing: a reply paused for it would stay silent.
   it('muting in the middle of a turn says that turn came to nothing', async () => {
     const onSpeechFailed = vi.fn();
-    const pause = vi.fn(async () => {});
-    made.pause = pause;
     mic = await listen({ settings: SETTINGS, onSpeechFailed });
+    await mic.start();
     await mic.pause();
-    expect(pause).toHaveBeenCalledTimes(1);              // the library still closes the microphone
+    expect(made.vad.library.pause).toHaveBeenCalledTimes(1);
     expect(onSpeechFailed).not.toHaveBeenCalled();       // nobody was speaking
+    await mic.start();
     made.options.onSpeechRealStart();
     await mic.pause();
     expect(onSpeechFailed).toHaveBeenCalledTimes(1);
@@ -97,42 +141,90 @@ describe('listen', () => {
     expect(onSpeechFailed).toHaveBeenCalledTimes(1);
   });
 
-  // The library stops only the microphone it already has: one still opening would stay on, muted or ended or not.
-  describe('a microphone that is still opening', () => {
-    const track = () => ({ stop: vi.fn(), getSettings: () => ({}) });
-    const streamOf = (one) => ({ getTracks: () => [one], getAudioTracks: () => [one] });
-    const opening = () => {
-      let arrive;
-      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise((done) => { arrive = done; }) } });
-      const asked = made.options.resumeStream();
-      return async (one) => { arrive(streamOf(one)); await asked; };
-    };
-    afterEach(() => vi.unstubAllGlobals());
+  // A recording light left on is a privacy failure, and so is "Listening" with the microphone closed. What the person
+  // asked for last is what counts, however long the browser takes.
+  describe('the microphone', () => {
+    it('is asked for by start, not by loading the library', async () => {
+      expect(getUserMedia).not.toHaveBeenCalled();
+      await mic.start();
+      expect(on()).toEqual([true]);
+      expect(made.vad.listening).toBe(true);
+      await mic.pause();
+      expect(on()).toEqual([false]);
+      await mic.start();
+      expect(on()).toEqual([false, true]);
+      await mic.destroy();
+      expect(on()).toEqual([false, false]);
+    });
+
+    it('is closed when the library then fails to start, and the failure is told', async () => {
+      const failure = new Error('Unable to load a worklet module');
+      made.starting = Promise.reject(failure);
+      await expect(mic.start()).rejects.toBe(failure);
+      expect(on()).toEqual([false]);
+    });
 
     it.each(['pause', 'destroy'])('is closed as it arrives after %s', async (way) => {
-      const arrive = opening(), late = track();
-      await mic[way]();
-      await arrive(late);
-      expect(late.stop).toHaveBeenCalled();
+      const answer = asking();
+      const started = mic.start();
+      const left = mic[way]();
+      await answer();
+      await Promise.all([started, left]);
+      expect(on()).toEqual([false]);
+      expect(made.vad.listening).toBe(false);
     });
 
-    it('stays open when nothing happened meanwhile, and is closed by the next mute', async () => {
-      const arrive = opening(), one = track();
-      await arrive(one);
-      expect(one.stop).not.toHaveBeenCalled();
+    it('is one and the same after Unmute, Mute and Unmute while the browser asks', async () => {
+      await mic.start();
       await mic.pause();
-      expect(one.stop).toHaveBeenCalled();
+      const answer = asking();
+      const first = mic.start();
+      await mic.pause();
+      const second = mic.start();
+      await answer();
+      await Promise.all([first, second]);
+      expect(on()).toEqual([false, true]);
+      expect(made.vad.listening).toBe(true);
     });
 
-    it('refused, leaves the library muted, so the next Unmute asks again', async () => {
-      const refusal = new Error('no');
-      made.start = vi.fn(async () => { throw refusal; });
-      const libraryPause = vi.fn(async () => {});
-      made.pause = libraryPause;
-      mic = await listen({ settings: SETTINGS });
-      await expect(mic.start()).rejects.toBe(refusal);
-      expect(libraryPause).toHaveBeenCalled();
-      made.start = null;
+    it('muted and unmuted while the library starts, is a new one: the first is closed already', async () => {
+      let loaded;
+      made.starting = new Promise((done) => { loaded = done; });
+      const first = mic.start();
+      await vi.waitFor(() => expect(on()).toEqual([true]));
+      await mic.pause();
+      expect(on()).toEqual([false]);
+      const second = mic.start();
+      loaded();
+      await Promise.all([first, second]);
+      expect(on()).toEqual([false, true]);
+      expect(made.vad.listening).toBe(true);
+    });
+
+    it.each([['the first time', 0], ['on Unmute', 1]])('refused %s, is asked for again by the next Unmute', async (_, before) => {
+      if (before) { await mic.start(); await mic.pause(); }
+      const answer = asking();
+      const refused = expect(mic.start()).rejects.toMatchObject({ name: 'NotAllowedError' });
+      await answer(false);
+      await refused;
+      expect(made.vad.listening).toBe(false);
+      const again = mic.start();
+      await answer();
+      await again;
+      expect(on().at(-1)).toBe(true);
+      expect(made.vad.listening).toBe(true);
+    });
+
+    it('a library that takes the start and does nothing is a failure, not "Listening"', async () => {
+      made.deaf = true;
+      await expect(mic.start()).rejects.toThrow();
+      expect(on()).toEqual([false]);
+    });
+
+    it('never opened, leaves without the library\'s own goodbye, which needs one', async () => {
+      await mic.destroy();
+      expect(made.vad.library.destroy).not.toHaveBeenCalled();
+      expect(made.vad.model.release).toHaveBeenCalled();
     });
   });
 
@@ -144,17 +236,10 @@ describe('listen', () => {
 });
 
 describe('listen, in a room with other voices', () => {
-  const getUserMedia = vi.fn(async () => ({
-    getAudioTracks: () => [{ getSettings: () => ({ autoGainControl: false, echoCancellation: true }) }],
-  }));
-  beforeEach(() => {
-    getUserMedia.mockClear();
-    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
-  });
-
   it('asks for the microphone with the browser\'s own processing, as Talk always has, unless the person changed it', async () => {
-    await made.options.getStream();
-    await made.options.resumeStream();
+    await mic.start();
+    await mic.pause();
+    await mic.start();
     for (const [constraints] of getUserMedia.mock.calls) {
       expect(constraints.audio).toEqual({
         channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
@@ -165,8 +250,8 @@ describe('listen, in a room with other voices', () => {
 
   // Automatic gain turns a far voice up whenever the person goes quiet: the moment a turn should end.
   it('asks for what the person chose in Settings, Talk', async () => {
-    await listen({ settings: { ...SETTINGS, auto_gain: false, noise_suppression: false, echo_cancellation: false } });
-    await made.options.getStream();
+    const chosen = await listen({ settings: { ...SETTINGS, auto_gain: false, noise_suppression: false, echo_cancellation: false } });
+    await chosen.start();
     expect(getUserMedia.mock.calls.at(-1)[0].audio).toEqual({
       channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false,
     });
@@ -174,7 +259,7 @@ describe('listen, in a room with other voices', () => {
 
   it('says what the browser actually applied, which a phone may not', async () => {
     expect(mic.applied()).toBe(null);
-    await made.options.getStream();
+    await mic.start();
     expect(mic.applied()).toEqual({ autoGainControl: false, echoCancellation: true });
   });
 

@@ -7,10 +7,20 @@ import { configure } from '@testing-library/react';
 // condition holds, so a passing run is no slower; only a real failure takes the full 5 s to report.
 configure({ asyncUtilTimeout: 5000 });
 
-// jsdom has <dialog> but not its methods. (Some test files run without jsdom.)
+// jsdom has <dialog> but not its methods. (Some test files run without jsdom.) As a browser does, opening one puts the
+// focus on its first control, whether the page wants that or not, and closing it gives the focus back.
 if (typeof HTMLDialogElement !== 'undefined') {
-    HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
-    HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+    const cameFrom = new WeakMap();
+    HTMLDialogElement.prototype.showModal ??= function () {
+        cameFrom.set(this, document.activeElement);
+        this.open = true;
+        this.querySelector('button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex]:not([tabindex="-1"])')?.focus();
+    };
+    HTMLDialogElement.prototype.close ??= function () {
+        if (!this.open) return;
+        this.open = false;
+        cameFrom.get(this)?.focus?.();
+    };
 }
 
 // jsdom has <canvas> but nothing to draw with, and says so on every call.

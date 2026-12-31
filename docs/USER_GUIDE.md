@@ -2058,8 +2058,9 @@ listens for English unless you pick another language on its **Speaking** chip, a
 hears Sinhala or Tamil well when your admin offers a model for them or has Google
 hearing you.
 
-1. Choose a chat model and press **Talk**. It starts listening at once; the browser asks
-   for the microphone the first time.
+1. Choose a chat model and press **Talk**. The browser asks for the microphone the first
+   time. Talk says **Starting** until the microphone is open, then **Listening**. Press
+   **Mute** while it is starting and the microphone stays closed until you unmute.
 2. The typing box makes way for the conversation: an animation of both voices, with
    **Mute** and **End** under it. What you say and what it answers appear in the chat
    above, as ordinary messages.
@@ -2072,9 +2073,9 @@ hearing you.
    or a knock, the reply carries on from the same word. Tapping the animation stops the reply
    there and then, and it listens for what you say next.
 5. **Mute** closes the microphone, and the animation turns grey; you can still tap it
-   while a reply is coming. **End**, or **Esc**,
-   stops everything, closes the microphone and gives you the typing box back. Opening
-   another chat ends it too, and so does signing out.
+   while a reply is coming. **End**, or **Esc**, stops the reply, closes the microphone
+   and gives you the typing box back. A page or an older reply being read aloud meanwhile
+   goes on. Opening another chat ends Talk too, and so does signing out.
 6. **Open the Reader or the Library and keep talking.** Talk comes along as a small
    floating control with the same animation, a word for what it is doing, **Mute** and
    **End**. The word is always there, so you can see that the microphone is open. What

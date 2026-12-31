@@ -1,6 +1,8 @@
 # Natural Reader documentation
 
-**Published version** [v2.31.1](https://github.com/udaravima/natural-reader/releases/tag/v2.31.1) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.31.1/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.31.2](https://github.com/udaravima/natural-reader/releases/tag/v2.31.2) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.31.2/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+
+[v2.31.2 upgrade guide](Release_notes/RELEASE_NOTES_v2.31.2.md) covers Talk's microphone, choosing several projects and a better check of your Keycloak site. Only the web app and two sample nginx sites change.
 
 [v2.31.1 upgrade guide](Release_notes/RELEASE_NOTES_v2.31.1.md) covers Talk on a phone and the live play button in the Reader. Only the web app changes.
 

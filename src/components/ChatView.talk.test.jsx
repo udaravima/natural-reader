@@ -4,12 +4,13 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import ChatView from './ChatView';
 import { useTalk } from '../hooks/useTalk';
 import { listen } from '../lib/speech/listen';
+import { apiFetch } from '../utils/apiFetch';
 
 vi.mock('../lib/speech/listen', () => ({ listen: vi.fn() }));
 vi.mock('../utils/apiFetch', () => ({ apiFetch: vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })) }));
 
 const theme = { bg: '', bgSecondary: '', bgTertiary: '', border: '', borderSecondary: '', text: '', textSecondary: '', textMuted: '', hover: '' };
-const WINDOW = { vad_start: 0.5, vad_stay: 0.35, min_speech_ms: 250, pre_roll_ms: 300, silence_ms: 700, language: 'en' };
+const WINDOW = { vad_start: 0.5, vad_stay: 0.35, min_speech_ms: 250, pre_roll_ms: 300, silence_ms: 700, language: 'en', max_no_speech: 0.4, min_logprob: -1 };
 const TALK = {
   status: { enabled: true, ready: true, window: WINDOW }, synthesizeText: vi.fn(async () => null), voice: 'af_heart',
   speed: 1, volume: 1, requestTimeout: 15, onListening: vi.fn(), sessionId: 's-1',
@@ -152,10 +153,14 @@ describe('ChatView: Talk', () => {
   });
 
   it('a new chat getting its id from the first thing said is the same chat', async () => {
-    const { opened, rerender } = await startTalking({ talk: { ...TALK, sessionId: null } });
-    await act(async () => { rerender(<Harness talk={{ ...TALK, sessionId: 's-9' }} />); });
+    const fresh = { ...TALK, sessionId: null, sendMessage: vi.fn(() => new Promise(() => {})) };
+    const { opened, rerender } = await startTalking({ talk: fresh });
+    apiFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ text: 'Hello there', no_speech: 0.02, avg_logprob: -0.2 }) });
+    await act(async () => { listen.mock.calls[0][0].onSpeechEnded(new Float32Array(1600)); });
+    expect(fresh.sendMessage).toHaveBeenCalled();
+    await act(async () => { rerender(<Harness talk={{ ...fresh, sessionId: 's-9' }} />); });
     expect(opened.destroy).not.toHaveBeenCalled();
-    expect(screen.getByRole('status')).toHaveTextContent('Listening');
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing reply');
   });
 
   it('losing the right to talk ends it', async () => {

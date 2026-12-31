@@ -21,7 +21,9 @@ const readSaved = (userId) => {
  * projects are this browser's (`saved`), per user and per chat too: the server
  * takes them with each turn and stores none, so without this, opening another
  * chat and coming back showed "No document". The server checks the person's
- * membership of each one on every turn. The last piece is `held`: a choice made
+ * membership of each one on every turn. Until that turn the server still has the
+ * chat's one project, so the choice is saved with the project it replaced
+ * (`over`). The last piece is `held`: a choice made
  * for the chat on screen, or for a new chat that has no session yet. It is keyed
  * by the chat it was made in, so another chat never inherits it.
  *
@@ -37,12 +39,19 @@ export function useChatScope({ docUse, activeSessionId, activeSession, hasDoc, u
 
     const mine = held?.sessionId === activeSessionId ? held : null;
     const stored = activeSessionId ? (activeSession?.scopeProject ?? null) : null;
-    const project = mine ? mine.project : stored;
+    const single = mine ? mine.project : stored;
     // Whole-library access is explicit and session-local. Never infer it from an absent project.
     const library = mine?.library === true;
-    // A project the server has for this chat is newer than a selection saved here (another device chose it).
-    const remembered = saved.userId === userId && activeSessionId ? saved.all[activeSessionId] : null;
-    const projects = mine?.projects ?? (project || library || !remembered?.projectIds?.length ? null : remembered);
+    // A project the server has for this chat is newer than a selection saved here (another device chose it), unless it
+    // is the one that selection replaced.
+    const kept = saved.userId === userId && activeSessionId ? saved.all[activeSessionId] : null;
+    const remembered = useMemo(() => {
+        const { over: _, ...choice } = kept ?? {};
+        return choice;
+    }, [kept]);
+    const newer = single && single.id !== kept?.over;
+    const projects = mine?.projects ?? (newer || library || !remembered.projectIds?.length ? null : remembered);
+    const project = projects ? null : single;   // a message goes to several or to one, never both
     const documentOn = docUse.enabled && hasDoc;
 
     const scope = useMemo(() => {
@@ -73,14 +82,14 @@ export function useChatScope({ docUse, activeSessionId, activeSession, hasDoc, u
         const { kind, projectIds, projectNames, projectFiles } = next;
         const several = kind === 'projects'
             ? { projectIds, ...(projectNames && { projectNames }), ...(projectFiles && { projectFiles }) } : null;
-        remember(activeSessionId, several);
+        remember(activeSessionId, several && (stored ? { ...several, over: stored.id } : several));
         if (kind === 'project') {
             setHeld({ sessionId: activeSessionId, project: next.project });
             return;
         }
         setHeld({ sessionId: activeSessionId, project: null, library: kind === 'library', projects: several });
         docUse.setEnabled(kind === 'document');
-    }, [activeSessionId, docUse, remember]);
+    }, [activeSessionId, docUse, remember, stored]);
 
     // Pin a chat's project (null: none), whatever chat is on screen: a new chat
     // clearing the last one's, "Ask about this project" holding one for the new
