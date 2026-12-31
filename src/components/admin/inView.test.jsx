@@ -18,6 +18,9 @@ const theme = { bg: '', bgSecondary: '', bgTertiary: '', border: '', text: '', t
 const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
 const at = { theme, apiHost: 'h', apiPort: 1 };
 const press = (name) => fireEvent.click(screen.getByRole('button', { name }));
+/** The scroll and the focus come a moment after what they go to. */
+const cameTo = (el) => waitFor(() => expect(shown.at(-1)).toBe(el));
+const hasFocus = (role, name) => waitFor(() => expect(screen.getByRole(role, { name })).toHaveFocus());
 
 let shown, routes;
 beforeEach(() => {
@@ -88,8 +91,8 @@ describe('profiles', () => {
     fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Cook' } });
     fireEvent.change(screen.getByLabelText('Rules'), { target: { value: 'Cook.' } });
     press('Save profile');
-    expect(await screen.findByRole('button', { name: 'Edit Cook' })).toHaveFocus();
-    expect(shown.at(-1)).toBe(screen.getByRole('listitem', { name: 'Cook' }));
+    await hasFocus('button', 'Edit Cook');
+    await cameTo(screen.getByRole('listitem', { name: 'Cook' }));
   });
 
   it('What the model receives comes into view when it opens', async () => {
@@ -97,8 +100,7 @@ describe('profiles', () => {
     await open();
     press('Edit Critic');
     press(/What the model receives/);
-    const text = await screen.findByText('You are Critic.');
-    expect(shown.at(-1)).toBe(text);
+    await cameTo(await screen.findByText('You are Critic.'));
   });
 });
 
@@ -112,11 +114,13 @@ describe('the answer of Try it', () => {
   };
 
   it('comes into view', async () => {
-    expect(shown).toEqual([await ask(700)]);
+    const reply = await ask(700);
+    await waitFor(() => expect(shown).toEqual([reply]));
   });
 
   it('leaves someone alone who has gone back to the rules', async () => {
     await ask(window.innerHeight + 300);
+    await new Promise((done) => setTimeout(done, 50));
     expect(shown).toEqual([]);
   });
 });
@@ -163,12 +167,12 @@ describe('a refused save', () => {
     routes['PATCH /v1/admin/phone/lines/l1'] = refused;
     render(<PhoneLinesSection {...at} showToast={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Front desk' }));
-    expect(await screen.findByRole('heading', { name: 'Edit line' })).toHaveFocus();
+    await hasFocus('heading', 'Edit line');
     fireEvent.change(screen.getByLabelText('Welcome message'), { target: { value: 'Good day' } });
     press('Save line');
     const why = await screen.findByRole('alert');
     expect(why).toHaveTextContent('Extension 810 is taken.');
-    expect(shown.at(-1)).toBe(why);
+    await cameTo(why);
     expect(screen.getByLabelText('Line is on').compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     press('Back to the lines');
     expect(screen.getByRole('button', { name: 'Edit Front desk' })).toHaveFocus();
@@ -182,7 +186,7 @@ describe('a refused save', () => {
     fireEvent.change(await screen.findByLabelText('Welcome message'), { target: { value: 'Good day' } });
     press('Save line');
     const why = await screen.findByRole('alert');
-    expect(shown.at(-1)).toBe(why);
+    await cameTo(why);
     expect(screen.getByLabelText('Line is on').compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
