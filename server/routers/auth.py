@@ -10,6 +10,7 @@ from authlib.integrations.starlette_client import OAuthError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, field_validator
+from starlette.background import BackgroundTask
 
 from ..auth import deps, sessions, tokens as pat, users
 from ..auth.scopes import REQUIRES, SCOPES
@@ -24,6 +25,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
 _oauth = None
+
+# Characters. The ID token is kept in the OIDC-flow cookie for the logout, base64 a second time, so it grows by a
+# third. nginx gives an answer's headers 4 KB by default and refuses the whole sign-in above that ("upstream sent too
+# big header"); a browser drops a cookie over 4 KB. A long `picture` address in the token is enough to get there.
+ID_TOKEN_KEPT_MAX = 2400
 
 
 def _frontend_root() -> str:
@@ -126,16 +132,24 @@ async def callback(request: Request, conn=Depends(deps.get_conn, scope="function
             await kc.assign_realm_roles(sub, ["admin", "reader", "chat"])
         except Exception:  # noqa: BLE001 — best-effort; app row is authoritative
             pass
+    # The account's picture, if the provider gives one: copied after this response, so no sign-in waits for it.
+    picture = avatars.provider_url(claims.get("picture"))
+    copy = picture is not None and await avatars.expect_from_provider(conn, user["id"], picture)
     raw = await sessions.create_session(
         conn, user["id"], user_agent=request.headers.get("user-agent")
     )
     # Keep the raw ID token in the signed OIDC-flow cookie as the RP-initiated
-    # logout hint (see GET /logout).
+    # logout hint (see GET /logout). One too long for a cookie is left out: the
+    # logout then names the client instead, and Keycloak asks for a confirmation.
     id_token = token.get("id_token")
-    if id_token:
+    if id_token and len(id_token) <= ID_TOKEN_KEPT_MAX:
         request.session["id_token"] = id_token
+    else:
+        request.session.pop("id_token", None)
     dest = request.session.pop("post_login", "/")
-    resp = RedirectResponse(url=dest, status_code=303)
+    resp = RedirectResponse(
+        url=dest, status_code=303,
+        background=BackgroundTask(avatars.copy_from_provider, user["id"], picture) if copy else None)
     _set_cookie(resp, raw)
     return resp
 
@@ -222,7 +236,9 @@ async def me(principal: deps.Principal = Depends(deps.get_current_user),
     are already narrowed to its scopes; read_aloud says whether the TTS routes
     will accept it (the extension's Test connection asks this). `name` is the
     one label others see (people.person_label); `avatar_url` is null without
-    a picture."""
+    a picture. `avatar_source` is "provider" (it follows the sign-in account),
+    "own" or "none" (removed); `provider_picture` says whether that account
+    has one, and `avatar_pending` that it is being copied now."""
     row = await users.get_user(conn, principal.user_id) or {}
     name = people.person_label(first_name=row.get("first_name"), last_name=row.get("last_name"),
                                display_name=row.get("display_name"), username=row.get("username"),
@@ -233,7 +249,7 @@ async def me(principal: deps.Principal = Depends(deps.get_current_user),
             "read_aloud": principal.can_read_aloud,
             "name": name, "first_name": row.get("first_name"), "last_name": row.get("last_name"),
             "username": row.get("username"),
-            "avatar_url": avatars.url(principal.user_id, await avatars.updated_at(conn, principal.user_id)),
+            **await avatars.state(conn, principal.user_id),
             "account_url": account_url(),
             # whether to show the Phone lines page (spec 5.1)
             "manages_lines": await phone_store.manages_any_line(conn, principal.user_id, principal.role == "admin")}

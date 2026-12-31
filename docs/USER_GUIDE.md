@@ -250,6 +250,10 @@ Open **Profile** from the profile menu (or the Profile tab in Settings).
 - **Picture:** **Add a picture** takes any image; it is cropped to a square
   and shrunk to 256 px in your browser before upload. It shows in the header.
   **Remove** takes it away.
+- **The picture of your sign-in account** (your Google picture, for example)
+  shows by itself about a second after you sign in, if your admin has
+  [turned that on](PROFILE_PICTURES.md). It follows that account until you add
+  or remove a picture here. **Use my sign-in picture** goes back to it.
 - **Name, email, password and two-step sign-in** belong to the account you
   sign in with (Keycloak), and your name and email here follow it each time
   you sign in. **Manage your account** opens that account's own page, where
@@ -470,7 +474,8 @@ Notes:
     characters), for example "- Answer warmly and briefly.
     Ask one question at a time." The backstory goes to the model after the house rules, under a
     line that says it is the character's own life and never a source of facts
-    about documents or the world; the rules follow it. **Add profile** starts one; each row has **Edit**, **Make
+    about documents or the world; the rules follow it. **Add profile** starts one,
+    right under the button; **Edit** opens a profile in its place in the list. Each row also has **Make
     default**, **Turn off** / **Turn on**, **Up** / **Down** (the order people
     see) and **Delete**.
   - One profile is the **Default**: a chat nobody picked a profile for gets it.
@@ -1580,9 +1585,16 @@ Download any media you want to keep before replacing the reply.
 For a partial answer, **Continue** keeps the text and sends a follow-up asking
 the model to pick up where it left off. Either action starts a new model request.
 
-**Who the assistant is.** A chip beside the message box says who answers,
+**The message box** is one line, and grows as you write. The **Chat settings** button (the
+sliders beside the paperclip) says who answers and what the chat is about; on a phone the empty
+line says it. Press it for a row with everything a message goes with: who answers, what the chat
+may read, the language you speak, how much the model thinks and how much of its context is used.
+The row stays open or closed as you left it. What needs you shows
+even while it is closed: files you attached, pinned passages, and a context that is nearly full.
+
+**Who the assistant is.** A chip in the chat settings says who answers,
 for example **Talking to: The Librarian**. It is there in the chat, in the chat
-beside the page and during Talk. When an admin offers more than one profile,
+beside the page and, always in sight, during Talk. When an admin offers more than one profile,
 tap the chip to choose another (the default is marked), or, in a new chat,
 tap one of the cards under **Who would you like to talk to?**; each card shows
 the profile's description. A pick applies from your next message in the open
@@ -1594,7 +1606,7 @@ If an admin removed it, the chip says *The profile this chat used, Tutor,
 was removed.* and the chat uses the default from your next message. You see a
 profile's name and description, never its text.
 
-**What the chat is about.** A chip above the chat box says what the assistant
+**What the chat is about.** A chip in the chat settings says what the assistant
 may look at. Click it for the menu:
 
 - **No document**: the assistant doesn't search or read any document in this
@@ -1678,8 +1690,8 @@ tools, images, and so on. You can choose among the models your admin offers.
 The server sets the context size. The provider controls
 reply length and how long the model stays loaded.
 
-**How much the model thinks:** press **Thinking** in the message box, beside the
-paperclip, and pick a level (on a phone it shows a brain and the level). More
+**How much the model thinks:** press **Thinking** in the chat settings and pick a
+level (on a phone it shows a brain and the level). More
 thinking can help with hard questions and makes you wait longer. Your pick
 applies to all your chats in this browser, from the next message on. The level
 marked *(default)* follows whatever your admin sets. The list stops at the
@@ -1729,8 +1741,8 @@ profile. Phone calls and chats where you sent a text file's
 [real values](#attaching-a-text-file) never read or write notes.
 
 Turning **Learn from my conversations** off stops new notes and stops sending
-saved ones. It doesn't delete them. **Clear all saved memory** deletes every
-card, including pinned and inactive notes.
+saved ones. It doesn't delete them. **Clear all saved memory** asks
+first, then deletes every card, including pinned and inactive notes.
 
 **How notes get written.** In a chat with an adaptive profile, the assistant
 can save a note itself. Every few messages (four by default), a background
@@ -1851,7 +1863,7 @@ and still bigger than the server’s configured context window. In that case,
 the message is never shortened, so you get "*name*
 is larger than this model's context: it may read only part of it." (it may: the
 model's provider may keep only the end of a prompt that is too long), and the
-context meter above the box counts a file you've attached before you press Send.
+context meter in the chat settings counts a file you've attached before you press Send.
 
 **The chip.** The file appears above the box as a chip: its name, its size, and,
 when something was hidden, **N values masked**. **The chip's text view shows exactly
@@ -1954,9 +1966,8 @@ off."; the button disappears. If you leave the chat (to the Reader, say) while
 recording or transcribing, the recording is thrown away and a message says so: "Your
 recording was discarded: you left the chat."
 
-**Your language.** The **Speaking** chip beside the microphone (on a phone, just above
-the message box) says what you speak, and one tap changes it: it lists **Auto**, English,
-and each language your admin offers its own model for, with the model that hears it,
+**Your language.** The **Speaking** chip in the chat settings says what you speak, and one tap
+changes it: it lists **Auto**, English, and each language your admin offers its own model for, with the model that hears it,
 and **All languages…** opens **Settings → Chat → Speech language**, the same setting,
 which is **Auto (detect the language)** or one language by name. Auto is right when you speak more than one
 language; choose one when the same sentences keep being mistaken for another
@@ -2181,10 +2192,11 @@ using the summary.
 
 1. Open **Library** and its **Projects** tab, and click a project.
 2. Click **Ask about this project** in the project header.
-3. The Chat view opens with a new chat whose chip reads **Project: *name***.
+3. The Chat view opens with a new chat that asks about the project: its chip in the
+   chat settings reads **Project: *name***.
    Type your question.
 
-You can also change an existing chat: click the chip, then the project (listed
+You can also change an existing chat: open the chat settings, click the chip, then the project (listed
 when the document you have open is in it) or **Choose projects or groups…**.
 
 You need the chat permission and to be a member of the project. The button

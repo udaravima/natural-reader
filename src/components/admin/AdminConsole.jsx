@@ -1,6 +1,7 @@
 import { ActivitySection } from './ActivitySection';
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../utils/apiFetch';
+import { revealWhileLoading } from '../../lib/reveal';
 import { DeploymentSection } from './DeploymentSection';
 import { AssistantProfileSection } from './AssistantProfileSection';
 import { ChatOptionsSection } from './ChatOptionsSection';
@@ -50,6 +51,7 @@ export function AdminConsole({ theme, apiHost, apiPort, currentUserId, onBack, l
   const [profileDirty, setProfileDirty] = useState(false);
   const [defaultsDirty, setDefaultsDirty] = useState(false);
   const [openProjectId, setOpenProjectId] = useState(null);
+  const [check, setCheck] = useState(null);   // the Overview check whose Open link was pressed
   const [previewVersion, setPreviewVersion] = useState(0);  // bumped when a chat option changed what the assistant's rules say
 
   // The deployment's timezone, loaded once: People shows dates in it. A Save in Deployment updates it.
@@ -67,7 +69,15 @@ export function AdminConsole({ theme, apiHost, apiPort, currentUserId, onBack, l
     return () => { cancelled = true; };
   }, [apiHost, apiPort]);
 
-  const select = (id) => { setActive(id); setDirty(false); setProfileDirty(false); setDefaultsDirty(false); };
+  // Open goes to the setting the check is about (its data-check), which can be far down the section. The sections load
+  // on their own, so it is brought back until they are all there. After the shell's own effect, which scrolls to the top.
+  useEffect(() => {
+    if (!check) return undefined;
+    const panel = document.getElementById('admin-panel');
+    return revealWhileLoading(panel, () => panel.querySelector(`[data-check="${check}"]`), { ms: 4000, block: 'start', jump: true, focus: true });
+  }, [check]);
+
+  const select = (id) => { setCheck(null); setActive(id); setDirty(false); setProfileDirty(false); setDefaultsDirty(false); };
   const sectionLabel = (id) => SECTIONS.find((s) => s.id === id)?.label ?? id;
   const openRef = useRef(null);   // the shell's tab-click path, for Overview's Open links
 
@@ -96,7 +106,7 @@ export function AdminConsole({ theme, apiHost, apiPort, currentUserId, onBack, l
     <ConsoleShell theme={theme} sections={SECTIONS} active={active} onSelect={select} onBack={onBack} dirty={dirty || profileDirty || defaultsDirty} openRef={openRef} leaveRef={leaveRef}>
       {active === 'overview' && (
         <OverviewSection theme={theme} apiHost={apiHost} apiPort={apiPort} sectionLabel={sectionLabel}
-          onOpenSection={(id) => openRef.current(id)} />
+          onOpenSection={(id, about = null) => { openRef.current(id); setCheck(about); }} />
       )}
       {active === 'activity' && <ActivitySection apiHost={apiHost} apiPort={apiPort} zone={zone} />}
       {active === 'people' && (

@@ -75,7 +75,8 @@ describe('ProfilePanel', () => {
     render(<ProfilePanel theme={theme} apiHost="" apiPort="" user={user()} onUserChanged={onUserChanged} />);
     const file = new File(['big photo'], 'me.jpg', { type: 'image/jpeg' });
     fireEvent.change(screen.getByLabelText('Picture file'), { target: { files: [file] } });
-    await waitFor(() => expect(onUserChanged).toHaveBeenCalledWith({ avatar_url: '/v1/users/u/avatar?v=9' }));
+    await waitFor(() => expect(onUserChanged).toHaveBeenCalledWith(
+      { avatar_url: '/v1/users/u/avatar?v=9', avatar_source: 'own', avatar_pending: false }));
     expect(squareImage).toHaveBeenCalledWith(file);
     const put = apiFetch.mock.calls.find(([, , p, i]) => p === '/v1/auth/me/avatar' && i?.method === 'PUT');
     expect(put[3]).toMatchObject({ headers: { 'Content-Type': 'image/webp' }, body: blob });
@@ -98,6 +99,56 @@ describe('ProfilePanel', () => {
     render(<ProfilePanel theme={theme} apiHost="" apiPort="" user={user({ avatar_url: '/v1/users/u/avatar?v=1' })}
       onUserChanged={onUserChanged} />);
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(onUserChanged).toHaveBeenCalledWith({ avatar_url: null }));
+    await waitFor(() => expect(onUserChanged).toHaveBeenCalledWith(
+      { avatar_url: null, avatar_source: 'none', avatar_pending: false }));
+  });
+
+  describe('the picture of the sign-in account', () => {
+    const back = () => screen.queryByRole('button', { name: 'Use my sign-in picture' });
+    const show = (over, props = {}) => render(
+      <ProfilePanel theme={theme} apiHost="" apiPort="" user={user({ provider_picture: true, ...over })} {...props} />);
+
+    it('is offered back after an upload, after a removal, and when it never arrived', () => {
+      routes();
+      const { unmount } = show({ avatar_url: '/a', avatar_source: 'own' });
+      expect(back()).toBeInTheDocument();
+      unmount();
+      const second = show({ avatar_source: 'none' });
+      expect(back()).toBeInTheDocument();
+      second.unmount();
+      show({ avatar_source: 'provider', avatar_pending: false });
+      expect(back()).toBeInTheDocument();
+    });
+
+    it('is not offered when it is the one shown, on its way, or not there', () => {
+      routes();
+      const first = show({ avatar_url: '/a', avatar_source: 'provider' });
+      expect(back()).toBeNull();
+      first.unmount();
+      const second = show({ avatar_source: 'provider', avatar_pending: true });
+      expect(back()).toBeNull();
+      second.unmount();
+      show({ avatar_source: 'none', provider_picture: false });
+      expect(back()).toBeNull();
+    });
+
+    it('comes back with one press', async () => {
+      const onUserChanged = vi.fn();
+      routes({ 'POST /v1/auth/me/avatar/provider': () => ok({ avatar_url: '/theirs' }) });
+      show({ avatar_source: 'none' }, { onUserChanged });
+      fireEvent.click(back());
+      await waitFor(() => expect(onUserChanged).toHaveBeenCalledWith(
+        { avatar_url: '/theirs', avatar_source: 'provider', avatar_pending: false }));
+    });
+
+    it('says why when it cannot be had, and changes nothing', async () => {
+      const onUserChanged = vi.fn();
+      routes({ 'POST /v1/auth/me/avatar/provider': () => ({ ok: false, status: 502, json: async () => ({ detail:
+        { error: 'picture_unavailable', message: "Couldn't get the picture from your sign-in account. Nothing was changed." } }) }) });
+      show({ avatar_source: 'none' }, { onUserChanged });
+      fireEvent.click(back());
+      expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't get the picture from your sign-in account");
+      expect(onUserChanged).not.toHaveBeenCalled();
+    });
   });
 });

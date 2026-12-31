@@ -3,6 +3,7 @@ import { ArrowLeft, Loader2, Phone } from 'lucide-react';
 import { phoneLinesApi } from '../../lib/phoneLinesApi';
 import { CLOSED_WORDS, limitsProblem, minutesText, secondsOf } from '../../lib/phoneCalls';
 import { AttachmentLine, HearWelcome, LineCalls } from '../admin/PhoneCallParts';
+import { Refusal } from '../Refusal';
 import { SearchableSelect } from '../SearchableList';
 
 /**
@@ -115,7 +116,6 @@ function LineCard({ theme, api, line: initial, zone, showToast, onDirtyChange })
         <span className={`text-xs ${state.tone}`}>{state.text}</span>
       </div>
       <AttachmentLine theme={theme} line={line} />
-      {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
 
       <Field theme={theme} label="Welcome message">
         <textarea aria-label="Welcome message" rows={3} maxLength={400} value={form.greeting}
@@ -148,6 +148,7 @@ function LineCard({ theme, api, line: initial, zone, showToast, onDirtyChange })
           onChange={(e) => set({ enabled: e.target.checked })} />
         Line is on
       </label>
+      {error && <Refusal message={error} />}
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={save} disabled={!canSave}
           className="min-h-11 md:min-h-0 px-3 py-1 text-xs rounded border border-blue-500 text-blue-500 disabled:opacity-40">

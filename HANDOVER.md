@@ -72,6 +72,64 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2026-12-31 · v2.32.0 release
+
+The two entries below on top of v2.31.2. **Migration 048, a backend rebuild, and one mapper by hand in Keycloak.** No
+environment variable. [Upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.32.0.md). Deployment remains separate. Next: sign
+in with a real Google account, and use the message box on a real phone with its keyboard open.
+
+- **Rolling back** works without touching the database: v2.31.2 was started on a scratch database at schema 048. It doesn't
+  write `picture_source`, so a picture uploaded or removed there can change back to the account's own after the next upgrade.
+
+## 2026-12-31 · A one-line message box, and settings that open in sight (branch `feat/chat-box-and-settings`)
+
+Asked: make the message box one line with its configuration behind a toggle, and check every settings screen for what
+happened with **Add profile**: it opened below the edge, so it was pressed again and again. No server code.
+
+- **The message box** went from 209 to 82 px on a desktop, 174 to 66 on a phone and 179 to 82 on one held sideways. What
+  goes with a message sits in a row behind the sliders button. Closed, `goesWith` still says it in the button's name, and
+  what needs the person (files, pins, a context over three quarters full) stays in sight.
+- **A button that opens something out of sight looks dead.** Every button in Settings and Admin was pressed and measured:
+  11 openings out of sight on a desktop, 16 on a phone, none now. `lib/reveal.js`, `hooks/useReveal.js` and `Refusal.jsx`
+  do it; use them for a new editor or a new refusal.
+- **An editor opens where it was asked for:** under **Add profile**, or in the card's place for **Edit**. The focus goes to
+  the name field with a mouse, and to the heading on touch, so the keyboard doesn't cover the form.
+- **A link from the Overview waits for what loads above its target** (`revealWhileLoading`); without that, the list of
+  profiles pushed the setting away again.
+- **Found on the way:** refused memory notes lost their text, a phone line's refusal was above the screen, and a refused
+  default showed `[object Object]`. All fixed.
+- **Known limit:** a **Save** button that is disabled while it saves gives up the keyboard focus. Not new, not changed.
+- **Left for later:** the README's line on the context meter and DEPLOYMENT's on the **Speaking** chip still describe the
+  old box. Someone else had unfinished edits in both files.
+- **Not checked:** a real phone, Safari.
+
+## 2026-12-31 · The picture of the sign-in account (branch `feat/provider-picture`)
+
+Asked: does the identity provider's picture reach the app? It didn't, in two places: Keycloak doesn't pass it on by
+default, and the sign-in callback never read the `picture` claim. Built here: the server copies it after each sign-in.
+[Operator's guide](docs/PROFILE_PICTURES.md). **Migration 048, and a backend rebuild.** No environment variable.
+
+- **After the response, never before it.** The callback stores the address and answers. A background task fetches the
+  picture with no database connection held. `users.provider_picture_due` marks it as on its way for 30 s, `/v1/auth/me`
+  says `avatar_pending`, and the page asks again until it is there. A server that stops in between leaves nothing stuck.
+- **The person's choice wins,** also when it is made during the fetch: `picture_source` is read again under a row lock when
+  the copy is saved. Uploads from before the migration become `own`. Someone who had *removed* a picture before it can't
+  be told from someone who never had one, so the account's picture shows for them until they remove it once more.
+- **One guard for everything fetched from outside.** `web_search.fetch_file` goes through the same address checks as web
+  pages, over https only. Too big is refused, not cut: half a JPEG still looks like a JPEG to `sniff`.
+- **Keycloak trap:** a mapper left on **Inherit**, with the provider on **Import**, runs only at a person's first sign-in,
+  so nobody who already has an account gets a picture. It must be **Force** (measured on 26.8.4).
+- **A long address locked people out.** The ID token carries it, the callback kept the token in the session cookie, and
+  above 4 KB of headers nginx answers 502 ("upstream sent too big header"). A token over `ID_TOKEN_KEPT_MAX` characters is
+  left out now; the logout names the client instead, and Keycloak asks for a confirmation.
+- **Checked:** a real sign-in in Chromium through a throwaway Keycloak (the shipped realm file, a second realm as the outside
+  provider), nginx, the real server with its own pool, and two public pictures fetched from the internet: about 1 s after
+  the sign-in, no reload. Upload, removal, the way back, a changed picture, a dead address, an address inside the machine,
+  a plain `http` one and addresses up to 2,000 characters were walked too.
+- **Left for later:** the list of `/v1/auth/me` fields in `docs/IDENTITY_AND_ROLES.md` lacks `avatar_source`,
+  `provider_picture` and `avatar_pending`. Someone else had unfinished edits in that file.
+- **Not checked:** a real Google or Microsoft account.
+
 ## 2026-12-31 · v2.31.2 release
 
 The entry below on top of v2.31.1. Only the web app and two sample nginx sites change: no server code, migration or

@@ -519,7 +519,8 @@ test('project briefing keeps group scope, pauses, resumes and opens its evidence
     await start(page);
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
-    await page.getByRole('button', { name: 'No document' }).click();
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
+    await page.getByRole('button', { name: 'No document', exact: true }).click();
     await page.getByText('Choose projects or groups…').click();
     await page.getByRole('button', { name: 'Hill collection (1)' }).click();
     await page.getByRole('checkbox', { name: 'Harbor', exact: true }).check();
@@ -613,6 +614,54 @@ test('admin reviews access, cancels promotion and checks activity on mobile', as
     await page.getByLabel('Admin section', { exact: true }).selectOption('activity');
     await expect(page.getByText('status · pending → active')).toBeVisible();
 });
+
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+    test(`Add profile, Edit and an Overview link open where they can be seen, at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await start(page, true, 2, true);
+        const profiles = ['Tutor', 'Critic', 'Storyteller', 'Reviewer', 'Coach', 'Cook'].map((name, i) => ({ id: `p${i}`, name,
+            description: 'Explains step by step', backstory: '', text: '- Be brief.', enabled: true, isDefault: !i, chats: 0, warnings: [] }));
+        const responses = {
+            '/v1/admin/overview': { totals: null, checks: [{ id: 'voice_input', state: 'off', title: 'Voice input', summary: 'Off.', section: 'chat' }] },
+            '/v1/admin/assistant/profiles': { houseRules: { text: 'Be kind.', maxChars: 2000, warnings: [] }, profiles, file: {},
+                maxChars: 8000, backstoryMaxChars: 6000, nameMaxChars: 60, descriptionMaxChars: 200 },
+            '/v1/admin/chat-options': { web_search: 'ask', source: 'default', searxng: true, voice_input: false, voice_source: 'default' },
+        };
+        await page.route('**/v1/admin/**', async route => {
+            const path = new URL(route.request().url()).pathname;
+            // The profiles come last, above the setting the link goes to, and must not push it away.
+            if (path === '/v1/admin/assistant/profiles') await new Promise(done => setTimeout(done, 600));
+            return route.fulfill({ json: responses[path] ?? {} });
+        });
+        if (width > 600) await page.getByRole('button', { name: 'Admin', exact: true }).click();
+        else {
+            await page.getByRole('button', { name: /^View:/ }).click();
+            await page.getByRole('menu').getByText('Admin', { exact: true }).click();
+        }
+        await page.getByRole('button', { name: 'Open Chat' }).click();
+        await expect(page.getByRole('button', { name: 'Add profile' })).toBeAttached();
+        await expect(page.getByRole('group', { name: 'Voice input' })).toBeInViewport({ ratio: 1 });
+
+        await page.getByRole('button', { name: 'Add profile' }).click();
+        const name = page.getByLabel('Profile name');
+        await expect(name).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole('heading', { name: 'New profile' })).toBeInViewport({ ratio: 1 });
+        await name.fill('Gardener');
+        await page.getByRole('button', { name: 'Add profile' }).click();     // pressed again: nothing is asked or lost
+        await expect(name).toHaveValue('Gardener');
+        await expect(name).toBeInViewport({ ratio: 1 });
+        page.once('dialog', dialog => dialog.accept());
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Add profile' })).toBeFocused();
+        await expect(page.getByRole('button', { name: 'Add profile' })).toBeInViewport({ ratio: 1 });
+
+        await page.getByRole('button', { name: 'Edit Cook' }).click();
+        await expect(page.getByRole('heading', { name: 'Edit Cook' })).toBeFocused();
+        await expect(page.getByRole('heading', { name: 'Edit Cook' })).toBeInViewport({ ratio: 1 });
+        await expect(name).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+}
 
 for (const [width, height] of [[1280, 800], [390, 844]]) {
     test(`a long reply is paused from where it is being read, and in the Library, at ${width}px`, async ({ page }) => {
@@ -1075,6 +1124,7 @@ test('a choice of projects waits for its first message, through another chat and
     await page.reload();
     await press(page, 'Chat');
     await openChat(page, 'Hill chat');
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
     await press(page, 'Project: Hill');
     await page.getByRole('menuitem', { name: /^Choose projects/ }).click();
     await page.getByRole('checkbox', { name: 'Harbor', exact: true }).check();
@@ -1101,7 +1151,8 @@ test.describe('with a finger', () => {
         await start(page);
         await page.getByRole('button', { name: /^View:/ }).click();
         await page.getByRole('menu').getByText('Chat', { exact: true }).click();
-        const chip = page.getByRole('button', { name: 'No document' });
+        await page.getByRole('button', { name: /^Chat settings/ }).click();
+        const chip = page.getByRole('button', { name: 'No document', exact: true });
         await chip.click();
         await page.getByRole('menuitem', { name: /^Choose projects/ }).click();
         const picker = page.getByRole('dialog', { name: 'Projects for this chat' });
@@ -1253,6 +1304,7 @@ test('the thinking level is picked in the message box and sent with the turn', a
         return (await sent).postDataJSON();
     };
     expect(await ask('First')).not.toHaveProperty('think');                        // nobody chose: the admin's default
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
     await page.getByRole('button', { name: 'Thinking: Low' }).click();
     await expect(page.getByRole('menuitemradio')).toHaveText([/^Off/, /^Low \(default\)/, /^Medium/]);
     await page.getByRole('menuitemradio', { name: /^Medium/ }).click();
@@ -1260,6 +1312,70 @@ test('the thinking level is picked in the message box and sent with the turn', a
     await page.reload();
     await expect(page.getByRole('button', { name: 'Thinking: Medium' })).toBeVisible();
 });
+
+test('a long list of profiles stays below the top bar on a phone held sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await start(page);
+    const profiles = ['Tutor', 'Critic', 'Storyteller', 'Reviewer', 'Coach', 'Cook', 'Gardener', 'Mechanic']
+        .map((name, i) => ({ id: `p${i}`, name, description: '', isDefault: !i }));
+    await page.route('**/v1/chat/profiles', route => route.fulfill({ json: { profiles } }));
+    await page.getByRole('button', { name: /^View:/ }).click();
+    await page.getByRole('menu').getByText('Chat', { exact: true }).click();
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
+    await page.getByRole('button', { name: /^Talking to/ }).click();
+    for (const name of [/^Tutor/, 'Mechanic']) await page.getByRole('menu').getByRole('menuitemradio', { name }).click({ trial: true });   // not covered
+    const top = await page.locator('.chat-box .absolute.bottom-full').evaluate(menu => menu.getBoundingClientRect().top);
+    expect(top).toBeGreaterThanOrEqual((await page.locator('header').first().boundingBox()).height);
+});
+
+for (const [width, height, resting] of [[1280, 800, 90], [390, 844, 70], [360, 640, 70]]) {
+    test(`the message box is one line, with its settings behind one button, at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await start(page);
+        await page.route('**/v1/settings/defaults', route => route.fulfill({ json: {
+            values: { think: 'low', thinkMax: 'medium' }, epochs: {}, thinkOptions: ['off', 'low', 'medium'],
+        } }));
+        await mayTalk(page);
+        await page.reload();
+        if (width > 600) await page.getByRole('button', { name: 'Chat', exact: true }).click();
+        else {
+            await page.getByRole('button', { name: /^View:/ }).click();
+            await page.getByRole('menu').getByText('Chat', { exact: true }).click();
+        }
+        const box = page.locator('.chat-input'), input = page.getByRole('textbox', { name: 'Message' });
+        const tall = async () => (await box.boundingBox()).height;
+        const settings = page.getByRole('button', { name: /^Chat settings/ });
+        await expect(page.getByRole('button', { name: 'Speak a message' })).toBeVisible();
+        expect(await tall()).toBeLessThanOrEqual(resting);
+        await expect(page.getByRole('button', { name: 'Talk', exact: true })).toBeInViewport({ ratio: 1 });
+
+        await input.fill('Hello');                                                  // short: still one line
+        expect(await tall()).toBeLessThanOrEqual(resting);
+        await input.fill('What does the keeper check before the lamp is lit, and where is it written down? Compare both notebooks.');
+        await expect.poll(async () => (await input.boundingBox()).width).toBeGreaterThan((await box.boundingBox()).width * .8 - 80);
+        await expect(input).toBeFocused();
+        expect(await input.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);         // all of it shows
+        await expect(page.getByTitle('Send (Enter)')).toBeInViewport({ ratio: 1 });
+        await input.fill('');
+        await expect.poll(tall).toBeLessThanOrEqual(resting);
+
+        await settings.focus();
+        await page.keyboard.press('Space');
+        for (const name of ['No document', 'Thinking: Low', 'Speaking: Auto']) {
+            await page.getByRole('button', { name, exact: true }).click();
+            const menu = page.getByRole('menu');
+            await expect(menu).toBeInViewport({ ratio: 1 });
+            await page.keyboard.press('Escape');
+            await expect(menu).toHaveCount(0);
+        }
+        await audit(page);
+        await page.reload();                                                        // left open: opens open
+        await expect(page.getByRole('button', { name: 'Thinking: Low' })).toBeVisible();
+        await settings.click();
+        await expect(page.getByRole('button', { name: 'Thinking: Low' })).toHaveCount(0);
+        await audit(page);
+    });
+}
 
 test('chat limits a course to a folder and leaves solutions out', async ({ page }) => {
     await start(page);
@@ -1269,7 +1385,8 @@ test('chat limits a course to a folder and leaves solutions out', async ({ page 
     ] }));
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await page.locator('select:visible').selectOption('ollama:test');
-    await page.getByRole('button', { name: 'No document' }).click();
+    await page.getByRole('button', { name: /^Chat settings/ }).click();
+    await page.getByRole('button', { name: 'No document', exact: true }).click();
     await page.getByText('Choose projects or groups…').click();
     await page.getByRole('button', { name: 'Files in Hill' }).click();
     await page.getByRole('checkbox', { name: 'course/starter/', exact: true }).check();
@@ -1860,4 +1977,51 @@ test('Python execution replay steps through a loop, records errors and bounds la
     await panel.getByText('Clear trace').click();
     await expect(panel).toHaveCount(0);
     await expect(page.getByLabel('Python output')).toHaveText('499');
+});
+
+test('The picture of the sign-in account appears by itself, and comes back after a removal', async ({ page }) => {
+    const me = { id: 'test', role: 'member', email: 'reader@example.org', name: 'Ada Example', capabilities: ['reader', 'chat'],
+        avatar_url: null, avatar_source: 'provider', provider_picture: true, avatar_pending: true };
+    const theirs = '/v1/users/test/avatar?v=1';
+    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg==', 'base64');
+    let refused = true;
+    await start(page);
+    await page.route('**/v1/auth/me', route => route.fulfill({ json: me }));
+    await page.route('**/v1/users/test/avatar*', route => route.fulfill({ contentType: 'image/png', body: pixel }));
+    await page.route('**/v1/auth/me/avatar', route => {
+        Object.assign(me, { avatar_url: null, avatar_source: 'none' });
+        return route.fulfill({ status: 204 });
+    });
+    await page.route('**/v1/auth/me/avatar/provider', route => {
+        if (refused) return route.fulfill({ status: 502, json: { detail: { error: 'picture_unavailable', message: "Couldn't get the picture from your sign-in account. Nothing was changed." } } });
+        Object.assign(me, { avatar_url: theirs, avatar_source: 'provider' });
+        return route.fulfill({ json: { avatar_url: theirs } });
+    });
+    await page.reload();
+    const account = page.getByTitle('Account', { exact: true });
+    await expect(account).toBeVisible();
+    await expect(account.locator('img')).toHaveCount(0);
+    let loads = 0;
+    page.on('load', () => { loads += 1; });
+    Object.assign(me, { avatar_url: theirs, avatar_pending: false });      // the server has it now
+    await expect(account.locator('img')).toBeVisible();
+    expect(loads).toBe(0);
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await account.click();
+    await page.getByRole('menuitem', { name: 'Profile' }).click();
+    const picture = page.getByRole('region', { name: 'Picture' });
+    const back = picture.getByRole('button', { name: 'Use my sign-in picture' });
+    await expect(picture.locator('img')).toBeVisible();
+    await expect(back).toHaveCount(0);
+    await picture.getByRole('button', { name: 'Remove' }).click();
+    await expect(picture.locator('img')).toHaveCount(0);
+    await back.click();
+    await expect(picture.getByRole('alert')).toContainText("Couldn't get the picture from your sign-in account");
+    await expect(picture.locator('img')).toHaveCount(0);
+    refused = false;
+    await back.click();
+    await expect(picture.locator('img')).toBeVisible();
+    await expect(back).toHaveCount(0);
+    await expect(picture.getByRole('alert')).toHaveCount(0);
 });

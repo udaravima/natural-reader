@@ -202,7 +202,7 @@ export function EmbeddingPicker({ theme, apiHost, apiPort, showToast }) {
   const box = `flex flex-col gap-3 p-3 rounded-lg border ${theme.border} ${theme.bgSecondary}`;
   if (!data) {
     return (
-      <div className={box} aria-label="Embeddings">
+      <div data-check="embeddings" tabIndex={-1} className={`${box} outline-none`} aria-label="Embeddings">
         <h3 className={sectionTitle}>Embeddings</h3>
         {failed
           ? <p className="text-xs text-red-500">Couldn&apos;t load the embedding settings.</p>
@@ -222,7 +222,7 @@ export function EmbeddingPicker({ theme, apiHost, apiPort, showToast }) {
   const fromEnv = source.model === 'env' || source.model === 'default';
 
   return (
-    <div className={box} aria-label="Embeddings">
+    <div data-check="embeddings" tabIndex={-1} className={`${box} outline-none`} aria-label="Embeddings">
       <h3 className={sectionTitle}>Embeddings</h3>
       <p className={`text-[10px] ${theme.textSecondary}`}>
         The model that turns passages and questions into vectors for search. Another model re-embeds the library in

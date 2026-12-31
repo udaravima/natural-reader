@@ -110,6 +110,7 @@ describe('PersonalizationSection', () => {
     fireEvent.click(screen.getByLabelText('Learn from my conversations'));
     await waitFor(() => expect(screen.getByLabelText('Learn from my conversations')).not.toBeChecked());
 
+    window.confirm = vi.fn(() => true);
     fireEvent.click(screen.getByRole('button', { name: 'Clear all saved memory' }));
     await waitFor(() => expect(screen.queryByText(/Prefers visual Mermaid diagrams/)).toBeNull());
   });

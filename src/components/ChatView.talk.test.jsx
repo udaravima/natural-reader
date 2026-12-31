@@ -104,28 +104,18 @@ describe('ChatView: Talk', () => {
     expect(setSpeechLanguage).toHaveBeenCalledWith('si');
   });
 
-  it('the message box has the Speaking switch beside the microphone', async () => {
+  it('the Speaking switch is one press away in the chat settings, once', async () => {
     const { apiFetch } = await import('../utils/apiFetch');
     apiFetch.mockImplementation(async (h, p, path) => (path === '/v1/speech/status'
       ? { ok: true, status: 200, json: async () => SPEAKING_STATUS }
       : { ok: false, status: 404, json: async () => ({}) }));
     const setSpeechLanguage = vi.fn();
     render(<Harness talk={TALK} speechLanguage="si" setSpeechLanguage={setSpeechLanguage} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Speaking: Sinhala' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Chat settings/ }));
+    expect(screen.getAllByRole('button', { name: /^Speaking: / })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Speaking: Sinhala' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /English/ }));
     expect(setSpeechLanguage).toHaveBeenCalledWith('en');
-  });
-
-  // On a phone the message box's row has no room: the switch sits in the row of chips just above it.
-  it('on a phone the Speaking switch sits above the message box, not squeezing it', async () => {
-    const { apiFetch } = await import('../utils/apiFetch');
-    apiFetch.mockImplementation(async (h, p, path) => (path === '/v1/speech/status'
-      ? { ok: true, status: 200, json: async () => SPEAKING_STATUS }
-      : { ok: false, status: 404, json: async () => ({}) }));
-    render(<Harness talk={TALK} effectiveIsMobile speechLanguage="auto" setSpeechLanguage={vi.fn()} />);
-    const chip = await screen.findByRole('button', { name: 'Speaking: Auto' });
-    expect(chip.closest('[data-testid="composer-chips"]')).not.toBeNull();
-    expect(screen.getAllByRole('button', { name: /^Speaking: / })).toHaveLength(1);
   });
 
   it('lies on the chat itself, with no box round it and nothing that clips the drawing', async () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import ChatView from './ChatView';
 import AttachmentPreview from './AttachmentPreview';
@@ -287,6 +287,9 @@ describe('a refused send and the model', () => {
 });
 
 describe('final fix wave: staging', () => {
+    beforeEach(() => localStorage.setItem('neural-pdf-chatSettingsOpen', 'true'));      // the size is in the chat settings
+    afterEach(() => localStorage.clear());
+
     it('refuses an empty file with a toast naming it, and stages no chip', async () => {
         const props = baseProps();
         render(<Harness props={props} />);
@@ -321,9 +324,10 @@ describe('final fix wave: staging', () => {
         await waitFor(() => expect(screen.getByTestId('context-meter')).toHaveTextContent('~2.0k / 16k ctx'));
     });
 
-    it('says text files in the drop overlay and the placeholder', () => {
+    it('says so in the empty box, and which files on the paperclip', () => {
         render(<ChatView {...baseProps()} />);
-        expect(screen.getByPlaceholderText(/attach an image or a text file/)).toBeInTheDocument();
+        expect(screen.getByTitle('Attach an image or a text file')).toBeInTheDocument();
+        expect(screen.getByPlaceholderText(/attach a file/)).toBeInTheDocument();
     });
 });
 

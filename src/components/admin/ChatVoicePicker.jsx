@@ -92,7 +92,7 @@ export function ChatVoicePicker({ theme, apiHost, apiPort, showToast }) {
   };
 
   return (
-    <div className="flex flex-col gap-2 pt-2">
+    <div data-check="chat_voice" tabIndex={-1} className="flex flex-col gap-2 pt-2 outline-none">
       <div className="flex flex-col gap-1">
         <span className={`text-xs font-bold ${theme.text}`}>Voice for the chat and Talk</span>
         <SearchableSelect

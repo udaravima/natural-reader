@@ -1,6 +1,8 @@
 # Natural Reader documentation
 
-**Published version** [v2.31.2](https://github.com/udaravima/natural-reader/releases/tag/v2.31.2) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.31.2/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+**Published version** [v2.32.0](https://github.com/udaravima/natural-reader/releases/tag/v2.32.0) · [Guides for that tag](https://github.com/udaravima/natural-reader/tree/v2.32.0/docs) · [Unreleased changes](../CHANGELOG.md#unreleased)
+
+[v2.32.0 upgrade guide](Release_notes/RELEASE_NOTES_v2.32.0.md) covers pictures from the sign-in account, the one-line message box and settings that open in sight. It changes the database and the backend.
 
 [v2.31.2 upgrade guide](Release_notes/RELEASE_NOTES_v2.31.2.md) covers Talk's microphone, choosing several projects and a better check of your Keycloak site. Only the web app and two sample nginx sites change.
 
@@ -38,6 +40,7 @@ See the [v2.23.0 release notes](Release_notes/RELEASE_NOTES_v2.23.0.md) for mult
 | Set up a profile or a verified line | [Profile checklist](USER_GUIDE.md#profile-setup-checklist) · [Phone lines](PHONE_LINES.md) |
 | Configure a server | [Local sign-in](../deploy/README.md) · [Production](DEPLOYMENT.md) · [Media providers](DEPLOYMENT.md#background-media-in-chat) |
 | Upgrade, back up or restore | [Maintenance](MAINTENANCE.md) · [Release notes](Release_notes/) |
+| Show the pictures of sign-in accounts | [Pictures from the sign-in account](PROFILE_PICTURES.md) |
 | Understand access and storage | [Identity and roles](IDENTITY_AND_ROLES.md) · [Library](LIBRARY.md) · [Report a vulnerability](../SECURITY.md) |
 | Develop or test | [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) · [Contributing](../CONTRIBUTING.md) |
 | Use the browser extension | [Chrome Read Aloud](../extension/README.md) |

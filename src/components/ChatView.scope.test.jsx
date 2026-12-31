@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ChatView from './ChatView';
 
@@ -11,6 +11,10 @@ const props = (over = {}) => ({
     scope: { kind: 'none' }, setScope: vi.fn(), loadProjects: vi.fn(async () => []), ...over,
 });
 const chip = () => screen.getByRole('button', { name: /No document|This document|Project/ });
+
+// The chat settings were left open (ChatView.box.test.jsx has the button that opens them).
+beforeEach(() => localStorage.setItem('neural-pdf-chatSettingsOpen', 'true'));
+afterEach(() => localStorage.clear());
 
 describe('ChatView — the scope chip (C2.1 Task 17; was "Use this document", v2.4 Task E)', () => {
     it('shows the chip with no document open, and no switch', () => {

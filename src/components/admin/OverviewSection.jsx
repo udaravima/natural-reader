@@ -131,7 +131,7 @@ export function OverviewSection({ theme, apiHost, apiPort, sectionLabel, onOpenS
                   <h3 className="font-semibold">{c.title}</h3>
                   <p className={theme.textSecondary}>{c.summary}</p>
                   {c.section && (
-                    <button onClick={() => onOpenSection(c.section)} className="text-blue-600 font-semibold hover:underline min-h-11 text-left">
+                    <button onClick={() => onOpenSection(c.section, c.id)} className="text-blue-600 font-semibold hover:underline min-h-11 text-left">
                       Open {sectionLabel(c.section)}
                     </button>
                   )}
