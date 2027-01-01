@@ -130,3 +130,57 @@ async def test_create_user_sends_username_and_names():
     assert (seen[0]["username"], seen[0]["firstName"], seen[0]["lastName"]) == ("newbie", "New", "Person")
     assert seen[1]["username"] == "d@x.io" and seen[1]["firstName"] == "Dee"
     assert "lastName" not in seen[1]
+
+
+@pytest.mark.parametrize("origin", ["http://127.0.0.1:18080", "http://keycloak:8080", "https://internal.example.com"])
+async def test_admin_origin_routes_token_and_role_requests_only(origin):
+    from server.auth.config import load_auth_config
+    from server.auth.kc_admin import build_kc_admin
+
+    public = "https://auth.example.com/realms/nr"
+    cfg = load_auth_config({"OIDC_ISSUER": public, "KC_ADMIN_BASE_URL": origin + "/",
+                            "KC_ADMIN_CLIENT_ID": "svc", "KC_ADMIN_CLIENT_SECRET": "test"})
+    seen = []
+
+    def handler(req):
+        seen.append((req.method, str(req.url)))
+        if req.method == "POST":
+            return httpx.Response(200, json={"access_token": "test"})
+        assert req.headers["Authorization"] == "Bearer test"
+        return httpx.Response(200, json={"id": "1", "name": "chat"})
+
+    async with _client(handler) as http:
+        await build_kc_admin(cfg, http=http).check_role_access()
+    assert cfg.oidc_issuer == public
+    assert seen == [("POST", origin + "/realms/nr/protocol/openid-connect/token"),
+                    ("GET", origin + "/admin/realms/nr/roles/chat")]
+
+
+@pytest.mark.parametrize("origin", ["invalid", "ftp://host", "http://", "http://host:99999", "http://user@host",
+                                   "http://host/realms/test", "http://host/a/..", "http://host?q=x", "http://host#fragment"])
+async def test_invalid_admin_origin_never_sends_credentials(origin):
+    from server.auth.kc_admin import KCAdminConfigError
+
+    async with _client(lambda _: pytest.fail("unexpected request")) as http:
+        kc = KeycloakAdmin(ISSUER, "svc", "test", base_url=origin, http=http)
+        with pytest.raises(KCAdminConfigError):
+            await kc.check_role_access()
+
+
+async def test_blank_override_preserves_public_issuer():
+    from server.auth.config import load_auth_config
+    from server.auth.kc_admin import build_kc_admin
+
+    cfg = load_auth_config({"OIDC_ISSUER": ISSUER, "KC_ADMIN_BASE_URL": "  ",
+                            "KC_ADMIN_CLIENT_ID": "svc", "KC_ADMIN_CLIENT_SECRET": "test"})
+
+    def handler(req):
+        assert req.url.host == "kc.test"
+        if req.method == "POST":
+            assert req.url.path == "/realms/nr/protocol/openid-connect/token"
+            return httpx.Response(200, json={"access_token": "test"})
+        assert req.url.path == "/admin/realms/nr/roles/chat"
+        return httpx.Response(200, json={"id": "1"})
+
+    async with _client(handler) as http:
+        await build_kc_admin(cfg, http=http).check_role_access()

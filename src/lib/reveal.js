@@ -3,7 +3,7 @@
  * a button that did nothing, so people press it again (Add profile, December 2026).
  */
 
-const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+export const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 /** A mouse or a trackpad: putting the cursor in a field doesn't bring a keyboard up over half the screen. */
 export const finePointer = () => Boolean(window.matchMedia?.('(pointer: fine)').matches);
 

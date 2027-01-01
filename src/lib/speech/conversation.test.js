@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createConversation } from './conversation';
 import { FakeAudio } from './fakeAudio.testutil';
+import { nowSaying } from './nowSaying';
 
 const SETTINGS = { max_no_speech: 0.4, min_logprob: -1.0 };
 const SPEECH = { text: 'Hello there', no_speech: 0.05, avg_logprob: -0.3 };
@@ -24,6 +25,7 @@ function harness(over = {}) {
   h.conversation = createConversation({
     settings: SETTINGS, transcribe: h.transcribe, send: h.send, abort: h.abort, audio: h.audio,
     synthesize: over.synthesize ?? (async (text) => `blob:${text}`), revoke: () => {},
+    limitMs: () => 5, onTrouble: over.onTrouble,
     now: () => { h.time += 10; return h.time; },
     onChange: (phase) => h.phases.push(phase), onClip: (clip) => h.clips.set(clip.id, { ...clip }),
   });
@@ -57,6 +59,29 @@ describe('createConversation', () => {
     expect(h.sends.map((t) => t.text)).toEqual(['Hello there']);
     expect(h.sends[0].options.heard).toBeUndefined();
     expect(h.phase()).toBe('thinking');
+  });
+
+  it('says which sentence of the reply sounds, for the chat to follow', async () => {
+    const h = harness();
+    const saying = () => nowSaying.get()?.parts.at(-1);
+    await h.speak(SPEECH);
+    expect(nowSaying.get().parts).toEqual([]);
+    await h.reply('The first one is here. The second one is there. ');
+    expect(saying()).toBe('The first one is here.');
+    h.audio.onended();
+    await tick();
+    expect(saying()).toBe('The second one is there.');
+    await h.speak(NOISE);
+    expect(saying()).toBe('The second one is there.');
+    await h.speak(SPEECH);   // cut in: the next reply takes over, with no moment between without one
+    expect(nowSaying.get().parts).toEqual([]);
+    await h.reply('Another one. ');
+    expect(saying()).toBe('Another one.');
+    h.conversation.cutIn();
+    expect(nowSaying.get()).toBeNull();
+    await h.speak(SPEECH);
+    h.conversation.end();
+    expect(nowSaying.get()).toBeNull();
   });
 
   // The voice gate holds the person to the level of their last turn Whisper accepted (gate.js): noise teaches nothing.
@@ -142,6 +167,32 @@ describe('createConversation', () => {
     expect(h.sends[1].text).toBe('Wait a moment');
     expect(h.sends[1].options.heard).toEqual({ messageId: 'a-1', chars: 11 });
     expect(h.audio.paused).toBe(true);
+  });
+
+  it('cutting in on a list keeps the items already heard', async () => {
+    const h = harness();
+    await h.speak(SPEECH);
+    await h.reply('To do:\n- Clean the **lens**\n- Oil the hinges\n- Go home\n\nThen ');
+    for (const said of ['blob:To do:', 'blob:Clean the lens.', 'blob:Oil the hinges.']) {
+      expect(h.audio.src).toBe(said);
+      if (!said.includes('Oil')) { h.audio.finish(); await tick(); }
+    }
+    await h.speak(SPEECH);
+    expect(h.sends[1].options.heard).toEqual({ messageId: 'a-1', chars: 'To do:\n- Clean the **lens**\n'.length });
+  });
+
+  it('a voice that is gone: the reply is only written, none of it is cut, and Talk listens again', async () => {
+    const onTrouble = vi.fn();
+    const h = harness({ synthesize: async (_text, _signal, _onMeta, onRefused) => { await new Promise((r) => { setTimeout(r, 0); }); onRefused({ status: 403, reason: 'No.' }); return null; }, onTrouble });
+    await h.speak(SPEECH);
+    await h.reply('One. Two. ');
+    expect(onTrouble).toHaveBeenCalledExactlyOnceWith({ text: 'One.', reason: 'No.', goesOn: false });
+    expect(h.phase()).toBe('listening');
+    expect(h.abort).not.toHaveBeenCalled();
+    await h.reply('Three. ');
+    await h.finishReply();
+    await h.speak(SPEECH);
+    expect(h.sends[1].options.heard).toBeUndefined();
   });
 
   it('cutting in before a word has played leaves none of the reply', async () => {

@@ -687,6 +687,7 @@ async def test_capability_revoke_hard_fails_on_kc_error(db_conn):
     async with _client(_app_kc(db_conn, p, kc)) as c:
         r = await c.patch(f"/v1/admin/users/{u['id']}", json={"capabilities": ["reader"]})
     assert r.status_code == 502
+    assert r.json()["detail"]["reason"] == "kc_role_sync_failed"
     assert set((await get_user(db_conn, u["id"]))["capabilities"]) == {"reader", "chat"}
 
 

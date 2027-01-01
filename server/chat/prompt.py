@@ -351,6 +351,10 @@ DIAGRAM_RULE = (
     "underscores; put every label in double quotes, like A[\"Sign-in (Google)\"]; use <br/> for a line break in a "
     "label; never use end as an id; don't add %%{init}%% lines; keep it to about 30 nodes. Say in words what the "
     "diagram shows as well.")
+# Without it a small model asked for a drawing says it can only make Mermaid diagrams.
+DRAWING_RULE = (
+    "Asked for an SVG, an icon or a simple drawing, write one <svg> with a viewBox in a fenced block marked svg: the app "
+    "shows it.")
 
 # The app speaks in one field only, tools.with_message: a result is JSON, so text a page or a person wrote can't leave
 # its own field to reach the top level.
@@ -365,6 +369,13 @@ SPOKEN_RULE = (
     "recognition, so read past small mistakes. Answer the way a person talks: keep the first sentence to a few "
     "words, then one or two short sentences unless they ask for more, in plain words, with no markdown, lists, "
     "headings, links or symbols.")
+
+
+# Talk only. SPOKEN_RULE's short first sentence invites "Let me check.", and a small model takes that for its answer. In
+# Talk those words aren't heard before the tool's answer anyway; on the phone they are, and fill the wait.
+TALK_TOOLS_FIRST = (
+    "When an answer needs a tool, call it straight away, before any words: never say that you will check or look "
+    "something up.")
 
 
 PHONE_RULE = (
@@ -438,6 +449,7 @@ def system_rules(doc: ReadableDoc | None, tools: Iterable[_Offered], *, has_pins
         parts.append(USER_CONTEXT_RULE)
     if not spoken and not phone:   # text chat only: a voice can't read a diagram
         parts.append(DIAGRAM_RULE)
+        parts.append(DRAWING_RULE)
         if "ask_user" in offered:
             parts.append("Use ask_user for essential missing details. Include independent calls in the same batch.")
         if "show_figure" in offered:
@@ -449,7 +461,7 @@ def system_rules(doc: ReadableDoc | None, tools: Iterable[_Offered], *, has_pins
     if tools:
         parts.append(_TOOL_RESULTS_ARE_DATA)
     if spoken:
-        parts.append(SPOKEN_RULE)
+        parts.append(f"{SPOKEN_RULE} {TALK_TOOLS_FIRST}" if tools and not phone else SPOKEN_RULE)
         if not phone:
             parts.append("Reply in the language of the person's latest utterance unless they request another "
                          "language. Use natural speech in that language and its usual script, even when "

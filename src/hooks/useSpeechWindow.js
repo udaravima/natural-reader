@@ -4,6 +4,7 @@ import { refusalMessage } from '../lib/apiErrors';
 import { createConversation } from '../lib/speech/conversation';
 import { listen } from '../lib/speech/listen';
 import { encodeWav } from '../lib/speech/wav';
+import { partMissed, whySilent } from '../lib/speech/steadyVoice';
 import { createEar } from '../lib/voiceSignal';
 import { useLatest } from './useLatest';
 
@@ -80,11 +81,13 @@ export function useSpeechWindow(props) {
     return res.json();
   }, [latest]);
 
-  const synthesize = useCallback((text, signal, onMeta) => {
-    const { synthesizeText, voice, speed, requestTimeout } = latest.current;
-    return synthesizeText(text, {
-      voice, speed, onMeta, signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeout * 1000)]),
-    });
+  const synthesize = useCallback((text, signal, onMeta, onRefused) => {
+    const { synthesizeText, voice, speed } = latest.current;
+    return synthesizeText(text, { voice, speed, onMeta, onRefused, signal });
+  }, [latest]);
+
+  const tellTrouble = useCallback(({ text, reason, goesOn }) => {
+    latest.current.showToast?.(goesOn ? partMissed(text) : `${whySilent(reason)} The rest of this reply is written in the chat.`, 6000);
   }, [latest]);
 
   const close = useCallback(() => {
@@ -138,6 +141,8 @@ export function useSpeechWindow(props) {
       settings,
       transcribe,
       synthesize,
+      limitMs: () => latest.current.requestTimeout * 1000,
+      onTrouble: tellTrouble,
       audio,
       send: (text, { heard, onStart, onText }) => latest.current.sendMessage(text, [], {
         spoken: { onStart, onText }, ...(heard ? { heard } : {}),
@@ -172,7 +177,7 @@ export function useSpeechWindow(props) {
     if (!hush.current) latest.current.onListening?.();
     conversation.begin();
     keepAwake();
-  }, [latest, transcribe, synthesize, noteClip, keepAwake, mute, end]);
+  }, [latest, transcribe, synthesize, tellTrouble, noteClip, keepAwake, mute, end]);
 
   const toggleMute = useCallback(async () => {
     const current = run.current;

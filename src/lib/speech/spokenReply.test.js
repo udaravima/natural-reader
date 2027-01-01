@@ -108,12 +108,115 @@ describe('createSpokenReply', () => {
     await reply.done;
   });
 
-  it('a sentence that could not be synthesized is skipped', async () => {
-    const synthesize = vi.fn(async (text) => (text === 'One.' ? null : `blob:${text}`));
-    const { audio, reply } = make({ synthesize });
+  describe('a sentence without a sound', () => {
+    const wait = () => new Promise((resolve) => { setTimeout(resolve, 20); });
+    const failing = (over) => make({ retryMs: 1, limitMs: () => 5, onTrouble: vi.fn(), ...over });
+
+    it('is asked for again, and nothing is lost', async () => {
+      const synthesize = vi.fn(async (text) => (synthesize.mock.calls.filter((c) => c[0] === 'One.').length < 2 && text === 'One.'
+        ? null : `blob:${text}`));
+      const onTrouble = vi.fn();
+      const { audio, reply } = failing({ synthesize, onTrouble });
+      reply.add(A); reply.add(B);
+      await wait();
+      expect(audio.src).toBe('blob:One.');
+      expect(onTrouble).not.toHaveBeenCalled();
+    });
+
+    it('that the voice refuses while it says the next one is told, and the reply goes on', async () => {
+      const synthesize = vi.fn(async (text, _signal, onRefused) => {
+        if (text !== 'One.') return `blob:${text}`;
+        onRefused({ status: 500, reason: null });
+        return null;
+      });
+      const onTrouble = vi.fn();
+      const { audio, reply } = failing({ synthesize, onTrouble });
+      reply.add(A); reply.add(B);
+      await wait();
+      expect(onTrouble).toHaveBeenCalledExactlyOnceWith({ text: 'One.', reason: null, goesOn: true });
+      expect(audio.src).toBe('blob:Two.');
+    });
+
+    it('because the server restarts is not the text\'s fault, though the next one has its sound', async () => {
+      const synthesize = vi.fn(async (text, _signal, onRefused) => {
+        if (text !== 'One.') return `blob:${text}`;
+        onRefused({ status: 502, reason: null });
+        return null;
+      });
+      const onTrouble = vi.fn();
+      const { reply } = failing({ synthesize, onTrouble });
+      reply.add(A); reply.add(B);
+      await reply.done;
+      expect(onTrouble).toHaveBeenCalledExactlyOnceWith({ text: 'One.', reason: null, goesOn: false });
+    });
+
+    it('at the very end, after others were said, is only that one', async () => {
+      const synthesize = vi.fn(async (text, _signal, onRefused) => {
+        if (text !== 'Two.') return `blob:${text}`;
+        onRefused({ status: 500, reason: null });
+        return null;
+      });
+      const onTrouble = vi.fn();
+      const { audio, reply } = failing({ synthesize, onTrouble });
+      reply.add(A); reply.add(B); reply.finish();
+      await tick();
+      audio.finish();
+      await reply.done;
+      expect(onTrouble).toHaveBeenCalledExactlyOnceWith({ text: 'Two.', reason: null, goesOn: true });
+    });
+
+    it('because the voice is gone ends the speaking, says so once and asks for nothing more', async () => {
+      const synthesize = vi.fn((_text, signal) => new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve(null));
+      }));
+      const onTrouble = vi.fn();
+      const { audio, reply } = failing({ synthesize, onTrouble });
+      reply.add(A); reply.add(B);
+      await reply.done;
+      expect(onTrouble).toHaveBeenCalledExactlyOnceWith({ text: 'One.', reason: null, goesOn: false });
+      expect(audio.src).toBe('');
+      expect(reply.playedAll()).toBe(false);
+      const asked = synthesize.mock.calls.length;
+      reply.add(C);
+      await tick();
+      expect(synthesize).toHaveBeenCalledTimes(asked);
+    });
+
+    it('that was refused for good (no access, too much used) is not asked for twice', async () => {
+      const synthesize = vi.fn(async (_text, _signal, onRefused) => { await tick(); onRefused({ status: 429, reason: 'Used up.' }); return null; });
+      const onTrouble = vi.fn();
+      const { reply } = failing({ synthesize, onTrouble });
+      reply.add(A);
+      reply.finish();
+      await reply.done;
+      expect(synthesize).toHaveBeenCalledTimes(1);
+      expect(onTrouble).toHaveBeenCalledExactlyOnceWith({ text: 'One.', reason: 'Used up.', goesOn: false });
+    });
+
+    it('is not told after a stop', async () => {
+      const onTrouble = vi.fn();
+      const { reply } = failing({ synthesize: vi.fn(async () => null), onTrouble });
+      reply.add(A);
+      await tick();
+      reply.stop();
+      await wait();
+      expect(onTrouble).not.toHaveBeenCalled();
+    });
+  });
+
+  it('the time limit runs from a sentence\'s turn, not from when it was asked for ahead', async () => {
+    let give;
+    const synthesize = vi.fn((text, signal) => (text === 'One.' ? Promise.resolve('blob:One.')
+      : new Promise((resolve) => { give = () => resolve(`blob:${text}`); signal.addEventListener('abort', () => resolve(null)); })));
+    const { audio, reply } = make({ synthesize, limitMs: () => 30, retryMs: 1 });
     reply.add(A); reply.add(B);
+    await new Promise((resolve) => { setTimeout(resolve, 60); });   // longer than the limit, while the first one plays
+    audio.finish();
+    await tick();
+    give();
     await tick();
     expect(audio.src).toBe('blob:Two.');
+    expect(synthesize).toHaveBeenCalledTimes(2);
   });
 
   it('is done when everything has played and no more is coming', async () => {

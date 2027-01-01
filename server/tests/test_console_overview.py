@@ -174,7 +174,7 @@ async def test_a_check_that_raises_says_which_kind_of_failure(db_conn, monkeypat
 async def test_checks_come_in_a_fixed_order(db_conn):
     checks = await run_checks(db_conn, _router(), {}, http=_searxng_ok())
     assert [c.id for c in checks] == ["providers", "reader", "context", "embeddings", "docling", "web_search",
-                                      "voice_input", "chat_voice"]
+                                      "voice_input", "chat_voice", "keycloak_admin"]
 
 
 async def test_providers_states(db_conn):
@@ -547,7 +547,7 @@ async def test_overview_route_is_admin_only(db_conn, monkeypatch):
         r = await c.get("/v1/admin/overview")
     assert r.status_code == 200
     assert [x["id"] for x in r.json()["checks"]] == ["providers", "reader", "context", "embeddings", "docling", "web_search",
-                                      "voice_input", "chat_voice"]
+                                      "voice_input", "chat_voice", "keycloak_admin"]
 
 
 _LIMITS = InferenceLimits(num_ctx_max=32768, keep_alive_max_s=1800)
@@ -716,7 +716,7 @@ async def test_a_malformed_env_value_costs_one_line_not_the_page(db_conn, monkey
     checks = {c.id: c for c in await run_checks(db_conn, _router(), {"INFERENCE_DAILY_TOKEN_BUDGET": "lots"},
                                                 http=_searxng_ok())}
     assert list(checks) == ["providers", "reader", "context", "embeddings", "docling", "web_search",
-                                      "voice_input", "chat_voice"]
+                                      "voice_input", "chat_voice", "keycloak_admin"]
     assert (checks["context"].state, checks["context"].summary) == ("error", "The check failed: ValueError.")
     assert checks["providers"].state == "ok" and checks["web_search"].state == "ok"
 
@@ -890,3 +890,23 @@ async def test_the_overview_names_the_english_accent(db_conn, monkeypatch):
     c = await _chirp_check(db_conn, monkeypatch, {"GOOGLE_TTS_MODEL": "gemini-2.5-flash-lite-preview-tts",
                                                   "GOOGLE_TTS_LANGUAGE": "en-IN"})
     assert "Indian English" in c.summary
+
+
+@pytest.mark.parametrize("status,expected", [(200, "ok"), (403, "error"), (404, "error")])
+async def test_keycloak_check_is_read_only_and_redacts_errors(status, expected):
+    env = {"OIDC_ISSUER": "https://auth.example.com/realms/demo", "KC_ADMIN_CLIENT_ID": "svc",
+           "KC_ADMIN_CLIENT_SECRET": "private-value", "KC_ADMIN_BASE_URL": "http://keycloak:8080"}
+
+    def handler(req):
+        if req.url.path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "private-value"})
+        assert req.method == "GET" and req.url.path.endswith("/roles/chat")
+        return httpx.Response(status, json={"id": "1", "error": "private-value"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        check = await console_overview._keycloak_admin(env, http)
+        assert check.state == expected
+        assert "private-value" not in check.summary
+        assert (await console_overview._keycloak_admin({}, http)).state == "off"
+        env["KC_ADMIN_BASE_URL"] = "bad"
+        assert "KC_ADMIN_BASE_URL" in (await console_overview._keycloak_admin(env, http)).summary

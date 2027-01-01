@@ -92,7 +92,7 @@ export function useTtsEngine({
     // selection read and voice preview. `synthesizeChat` is the chat's voice, for its replies and Talk: the server
     // answers it with Kokoro, in this person's voice, or with Google, when an admin chose that.
     const voiceToastAtRef = useRef(0);
-    const synthesizeAt = useCallback(async (path, text, { voice, speed, signal, onMeta, asBlob } = {}) => {
+    const synthesizeAt = useCallback(async (path, text, { voice, speed, signal, onMeta, onRefused, asBlob } = {}) => {
         try {
             const response = await apiFetch(apiHost, apiPort, path, {
                 method: 'POST',
@@ -108,9 +108,11 @@ export function useTtsEngine({
                 signal,
             });
             if (!response.ok) {
-                // The chat voice may be Google's, which can refuse (quota, key): say why, once for a run of them.
+                // The chat voice may be Google's, which can refuse (quota, key): say why, once for a run of them. A reply
+                // read aloud (onRefused) says it itself, with what happens next.
                 const reason = path === CHAT_VOICE_PATH ? await refusalMessage(response) : null;
-                if (reason && Date.now() - voiceToastAtRef.current > VOICE_TOAST_GAP_MS) {
+                onRefused?.({ status: response.status, reason });
+                if (reason && !onRefused && Date.now() - voiceToastAtRef.current > VOICE_TOAST_GAP_MS) {
                     voiceToastAtRef.current = Date.now();
                     showToast?.(reason, 5000);
                 }
@@ -197,6 +199,21 @@ export function useTtsEngine({
         if (pausedRef.current) clipRef.current?.pause();
         else clipRef.current?.resume();
     }, []);
+
+    // Holds the reading where it is until Resume, or Stop: a part of the reply got no voice (useChatEngine.js).
+    const holdChat = useCallback(() => new Promise((resolve) => {
+        const hold = {
+            finish() {
+                if (clipRef.current === hold) clipRef.current = null;
+                resolve();
+            },
+            pause() {},
+            resume() { hold.finish(); },
+        };
+        clipRef.current = hold;
+        pausedRef.current = true;
+        setChatPaused(true);
+    }), []);
 
     const stopChatPlayback = useCallback(() => {
         chatAudioRef.current.pause();
@@ -1145,7 +1162,7 @@ export function useTtsEngine({
         playSentence,        // legacy synth+play (kept for any callers that want both in one)
         playChatUrl,         // play a pre-fetched blob URL on the chat audio channel
         playChatSpeech,      // Web Speech API fallback for !isLocalhost
-        stopChatPlayback, chatPaused, toggleChatPause,
+        stopChatPlayback, holdChat, chatPaused, toggleChatPause,
         chatAudioRef,        // plays the reply; the read-aloud button's drawing moves to it
         audioRef,            // plays the page; the Reader's play button moves to it
         isLocalhost,

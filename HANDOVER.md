@@ -72,6 +72,41 @@ the procedure. The commands in old entries are history.
 
 Newest first. Records, not instructions.
 
+## 2027-01-01 · v2.33.0 release
+
+The entries below on top of v2.32.0, with the private Keycloak admin address (`KC_ADMIN_BASE_URL`, optional), chat errors
+that say why, and the [self-hosting checks](docs/SELF_HOSTING_CHECKS.md). **A backend rebuild, no migration.**
+[Upgrade notes](docs/Release_notes/RELEASE_NOTES_v2.33.0.md). Deployment remains separate. Next: Talk on a real phone, and
+the Reader's own silence on a very long sentence.
+
+## 2027-01-01 · SVG drawings, and a chat that follows the voice (branch `feat/svg-and-talk-follow`)
+
+Asked: can the chat show an SVG, can the page scroll along in Talk, and why didn't `gemma4:e4b` call the clock?
+
+- **The clock** was our own doing. Talk asks for a first sentence of a few words, and a small model took "Let me check." for
+  its whole answer. `TALK_TOOLS_FIRST` (Talk only) says to call the tool before any words: 3 in 10 became 10 in 10. Phone
+  calls keep their rules: a caller hears the words before a tool call, and they fill the wait.
+- **Drawings** go through the sandboxed diagram frame (`kind: 'svg'`): cleaned, checked again, shown as an image only.
+  Shapes repeated by `<use>` are counted first, because the browser draws them on the page's own thread. `DRAWING_RULE`
+  tells typed chats about it (30 tokens); without it a small model says it can only make Mermaid diagrams.
+- **With picture generation on,** the drawing rule takes nothing away from it: `gemma4:e4b` offered a picture for three
+  picture requests and for an icon 10 times in 10 each, with the rule and without. Asked for an SVG, it wrote one.
+- **Following:** the player names each part as its sound begins (`nowSaying.js`), `saidPlace.js` finds those words on the
+  screen, and `useFollowReply.js` decides whether to scroll. It never fights a person who scrolled away.
+- **Code is never said.** `codeHider.js` and `CodeHider` in `server/phone/sentences.py` are twins with shared cases in
+  `sentences_cases.json`: change both.
+- **Not checked:** a real phone with a real microphone, Safari.
+
+## 2027-01-01 · A reply read aloud leaves nothing out (branch `fix/playback-skips`)
+
+Asked: why is text skipped during playback when it takes long to generate? A list without full stops was one sentence, took
+longer to voice than the browser's 15 seconds, and was passed over in silence with the sentence queued behind it.
+
+- **Pieces:** `pieces.js` cuts a reply into items, rows and parts of at most 250 characters.
+- **A part without a sound** is asked for again (`steadyVoice.js`), and passed over, with a message, only when the error can
+  be about its text and the voice works for another part. Otherwise the chat pauses there until **Resume**.
+- **Left for later:** the Reader, audio downloads and phone calls cut text their own way and weren't changed.
+
 ## 2026-12-31 · v2.32.0 release
 
 The two entries below on top of v2.31.2. **Migration 048, a backend rebuild, and one mapper by hand in Keycloak.** No

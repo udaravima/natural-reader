@@ -87,4 +87,17 @@ describe('the chat voice', () => {
         expect(showToast).toHaveBeenCalledTimes(1);
         expect(showToast).toHaveBeenCalledWith("Google's quota for voices is used up for now", 5000);
     });
+
+    it('a reply read aloud hears the refusal itself, and says it with what happens next', async () => {
+        apiFetch.mockImplementation(async () => ({
+            ok: false, status: 503, json: async () => ({ detail: { error: 'voice_failed', message: 'Used up' } }),
+        }));
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const showToast = vi.fn();
+        const onRefused = vi.fn();
+        const { result } = renderHook(() => useTtsEngine({ ...props, showToast }));
+        expect(await result.current.synthesizeChat('One.', { onRefused })).toBeNull();
+        expect(onRefused).toHaveBeenCalledExactlyOnceWith({ status: 503, reason: 'Used up' });
+        expect(showToast).not.toHaveBeenCalled();
+    });
 });

@@ -1,6 +1,8 @@
 import { createSentenceSplitter } from './sentences';
+import { speechPieces } from './pieces';
 import { createSpokenReply } from './spokenReply';
 import { heardSpeech, isEcho } from './checks';
+import { nowSaying } from './nowSaying';
 
 const SAMPLES_PER_MS = 16;   // the VAD's clips are 16 kHz
 
@@ -12,9 +14,11 @@ const SAMPLES_PER_MS = 16;   // the VAD's clips are 16 kHz
  * model with how much of the reply was heard. Anything else, and the reply carries on from the same word.
  *
  * `send(text, { heard, onStart, onText })` resolves when the turn has settled, and `abort()` ends it early.
+ * `limitMs` and `onTrouble`: a sentence the voice didn't say (spokenReply.js).
  */
 export function createConversation({
-  settings, transcribe, send, abort, synthesize, audio, revoke, onChange, onClip, now = () => performance.now(),
+  settings, transcribe, send, abort, synthesize, limitMs, audio, revoke, onChange, onClip, onTrouble,
+  now = () => performance.now(),
 }) {
   let reply = null;         // { spoken, messageId, playing, sending }
   let hearing = false;
@@ -31,6 +35,7 @@ export function createConversation({
   // A reply that lost its voice, for the person's next message: { heard, sending, written }. Stopped with a tap, it is
   // over; while resting, it goes on being written, and `written()` says whether it is done.
   let cut = null;
+  let voice = null;         // the reply under way, for the chat to follow (nowSaying.js)
 
   const phase = () => {
     if (ended) return 'off';
@@ -66,6 +71,7 @@ export function createConversation({
     reply = null;
     cut = { sending: turn.sending, written: () => turn.written };
     turn.spoken.stop();
+    voice.end();
   };
 
   const startReply = (text, clip, heard) => {
@@ -73,20 +79,27 @@ export function createConversation({
     const noteClip = () => onClip?.(clip);
     // Each sentence's fetch is timed for What it heard; the engine adds who spoke it and its own seconds.
     clip.sentences = [];
-    const timedSynthesize = (sentenceText, signal) => {
+    const timedSynthesize = (sentenceText, signal, onRefused) => {
       const entry = { startedAt: now() };
       clip.sentences.push(entry);
-      return Promise.resolve(synthesize(sentenceText, signal, (meta) => Object.assign(entry, meta)))
+      return Promise.resolve(synthesize(sentenceText, signal, (meta) => Object.assign(entry, meta), onRefused))
         .finally(() => { entry.doneAt = now(); noteClip(); });
     };
     let replyText = '';
     turn.spoken = createSpokenReply({
       synthesize: timedSynthesize,
+      limitMs,
       audio,
       revoke,
+      onTrouble: (trouble) => {
+        onTrouble?.(trouble);
+        // The voice is gone: the reply goes on being written. None of it is cut, because it is there to be read.
+        if (!trouble.goesOn && reply === turn) { silence(turn); emit(); }
+      },
       onSentence: (sentence) => {
         turn.said.push(sentence);
         lastSpoken = turn;
+        voice.say(sentence);
       },
       onPlaying: () => {
         clip.firstAudioAt = now();
@@ -95,11 +108,12 @@ export function createConversation({
         emit();
       },
     });
-    const splitter = createSentenceSplitter((sentence) => {
+    const splitter = createSentenceSplitter((sentence, raw) => {
       clip.firstSentenceAt ??= now();
-      turn.spoken.add(sentence);
+      speechPieces(raw, sentence.end - raw.length).forEach(turn.spoken.add);
     }, { firstClauseChars: settings.first_clause_chars });
     reply = turn;
+    voice = nowSaying.begin();
     emit();
     turn.sending = Promise.resolve(send(text, {
       ...(heard ? { heard } : {}),
@@ -123,7 +137,7 @@ export function createConversation({
     });
     turn.spoken.done.then(() => {
       turn.finishedAt = now();
-      if (reply === turn) { reply = null; emit(); }
+      if (reply === turn) { reply = null; voice.end(); emit(); }
     });
     if (resting) { silence(turn); emit(); }
   };
@@ -232,6 +246,7 @@ export function createConversation({
       reply = null;
       cut = { heard: heardOf(before), sending: before.sending };
       before.spoken.stop();
+      voice.end();
       abort();
       emit();
     },
@@ -252,6 +267,7 @@ export function createConversation({
       accepted.length = 0;
       reply?.spoken.stop();
       reply = null;
+      voice?.end();
       if (writing && !resting) abort();
       emit();
     },

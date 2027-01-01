@@ -5,6 +5,7 @@ import { displayName, highlightToElements, loadHighlighter, useHighlighterReady 
 import { paletteVars } from './codePalette';
 import DiffView from './DiffView';
 import MermaidDiagram from './MermaidDiagram';
+import { isSvgBlock } from '../../utils/svgBlock';
 import './code.css';
 
 // Per-surface sizing, close to what each surface used before.
@@ -14,11 +15,14 @@ const SURFACE = {
   chat: { margin: 'my-2', text: 'text-xs' },
 };
 
-export default function CodeBlock(props) {
+// `asCode`: a drawing's own source, under the drawing.
+export default function CodeBlock({ asCode = false, ...props }) {
   const { complete, onFixDiagram } = useContext(CodeBlockContext);
+  if (asCode) return <HighlightedCode {...props} />;
   if (props.language === 'mermaid') {
     return <MermaidDiagram {...props} complete={complete} onFixDiagram={onFixDiagram} />;
   }
+  if (isSvgBlock(props.language, props.code)) return <MermaidDiagram {...props} kind="svg" complete={complete} />;
   return <HighlightedCode {...props} />;
 }
 

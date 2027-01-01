@@ -185,6 +185,14 @@ export function PeopleSection({ theme, apiHost, apiPort, currentUserId, showToas
         const missing = roleMissingMessage(refusal);
         if (missing) { showToast(missing, 8000); return; }
       }
+      if (res.status === 502) {
+        const refusal = await res.json().catch(() => null);
+        if (refusal?.detail?.reason === 'kc_role_sync_failed' ||
+            refusal?.detail === 'Keycloak role sync failed; capabilities unchanged') {
+          showToast('Permissions were not saved. Check Keycloak administration in Admin → Overview.', 8000);
+          return;
+        }
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await loadUsers();
       return true;
