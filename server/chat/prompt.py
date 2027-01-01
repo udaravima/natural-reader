@@ -351,6 +351,10 @@ DIAGRAM_RULE = (
     "underscores; put every label in double quotes, like A[\"Sign-in (Google)\"]; use <br/> for a line break in a "
     "label; never use end as an id; don't add %%{init}%% lines; keep it to about 30 nodes. Say in words what the "
     "diagram shows as well.")
+# Without it a small model asked for a drawing says it can only make Mermaid diagrams.
+DRAWING_RULE = (
+    "Asked for an SVG, an icon or a simple drawing, write one <svg> with a viewBox in a fenced block marked svg: the app "
+    "shows it.")
 
 # The app speaks in one field only, tools.with_message: a result is JSON, so text a page or a person wrote can't leave
 # its own field to reach the top level.
@@ -445,6 +449,7 @@ def system_rules(doc: ReadableDoc | None, tools: Iterable[_Offered], *, has_pins
         parts.append(USER_CONTEXT_RULE)
     if not spoken and not phone:   # text chat only: a voice can't read a diagram
         parts.append(DIAGRAM_RULE)
+        parts.append(DRAWING_RULE)
         if "ask_user" in offered:
             parts.append("Use ask_user for essential missing details. Include independent calls in the same batch.")
         if "show_figure" in offered:

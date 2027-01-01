@@ -4,6 +4,7 @@ import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { toString as mdastToString } from 'mdast-util-to-string';
 import { SENTENCES_PER_TEXT_PAGE } from '../constants';
 import { detectCallout } from './callouts';
+import { isSvgBlock } from './svgBlock';
 
 // Shared sentence segmentation: same rule for PDF and .txt so the TTS engine
 // receives a consistent textItems shape regardless of source.
@@ -52,7 +53,9 @@ const endSentence = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
 // A code block is announced, not read: its source would be noise, and a long one used to be a single segment
 // longer than Kokoro renders inside the reader's request timeout.
 const announceCode = (node) => {
-    if (DIAGRAM_LANGS.has((node.lang || '').toLowerCase())) return 'A diagram.';
+    const language = (node.lang || '').toLowerCase();
+    if (DIAGRAM_LANGS.has(language)) return 'A diagram.';
+    if (isSvgBlock(language, node.value || '')) return 'A drawing.';
     const lines = node.value ? node.value.split('\n').length : 0;
     return lines === 0 ? 'A code block.' : `A code block, ${lines} ${lines === 1 ? 'line' : 'lines'}.`;
 };

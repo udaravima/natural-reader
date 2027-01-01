@@ -75,6 +75,16 @@ _CLOSE_BRACKET = re.compile(r"\]")
 _CLOSE_PAREN = re.compile(r"\)")
 
 _FENCE = re.compile(r"```[\s\S]*?```")
+
+# src/utils/codeHider.js: what may stand before a block of code on its line, what opens one, what may still open one
+# once more arrives, and what ends it.
+_LEAD = r"(?:[ \t>]|(?:[-*+•]|[0-9]{1,9}[.)])[ \t])*"
+_OPENS = re.compile(rf"({_LEAD})(?:(`{{3,}})[^`\n]*\n|<svg\s[^<>=]*=)", re.IGNORECASE | re.ASCII)
+_MAY_OPEN = re.compile(rf"{_LEAD}(?:[-*+•]|[0-9]{{1,9}}[.)]?|`{{1,2}}|`{{3,}}[^`\n]*|<(?:s(?:v(?:g(?:\s[^<>=]*)?)?)?)?)?\Z",
+                       re.IGNORECASE | re.ASCII)
+_FENCE_END = re.compile(r"[ \t>]*(`{3,})[ \t\r]*(?=\n|\Z)")
+_MAY_END = re.compile(r"[ \t>]*`*[ \t\r]*\Z")
+_SVG_END = re.compile(r"</svg>", re.IGNORECASE | re.ASCII)
 _CODE = re.compile(r"`([^`]+)`")
 _INNER_UNDERSCORES = re.compile(r"(?<=[^\W_])_+(?=[^\W_])")
 _STRIKE = re.compile(rf"~~({_DOT}*?)~~")
@@ -285,13 +295,82 @@ def _speak_dots(run: re.Match[str]) -> str:
     return "".join(reversed(parts))
 
 
+class CodeHider:
+    """createCodeHider in src/utils/codeHider.js, step for step: finds the code in a reply that may still be arriving,
+    a fenced block or an SVG written without a fence, so that no caller hears it. `feed` gives back what is certain so
+    far, with each block replaced by an empty line and spaces of the same length: a sentence ends before it, and every
+    position in the reply stays true. `flush` gives the rest. Only the start of a line opens a block. It keeps its
+    place instead of reading the reply again for each piece that arrives."""
+
+    def __init__(self) -> None:
+        self._held = ""
+        self._fresh = True  # `_held` starts a line
+        self._marks: int | None = None  # in code: the fence's length, 0 for an SVG
+        self._shown = 0
+
+    def _blank(self, length: int) -> str:
+        lead = "\n\n"[min(2, self._shown):min(2, self._shown + length)]
+        self._shown += length
+        return lead + " " * (length - len(lead))
+
+    def _run(self, last: bool) -> str:
+        held, out, pos = self._held, [], 0
+        while pos < len(held):
+            if self._marks == 0:
+                if end := _SVG_END.search(held, pos):
+                    out.append(self._blank(end.end() - pos))
+                    pos, self._marks, self._fresh = end.end(), None, False
+                    continue
+                sure = len(held) if last else max(pos, len(held) - len("</svg>") + 1)
+                out.append(self._blank(sure - pos))
+                pos = sure
+                break
+            if self._marks:
+                end = _FENCE_END.match(held, pos) if self._fresh else None
+                if end and (last or end.end() < len(held)) and len(end.group(1)) >= self._marks:
+                    out.append(self._blank(end.end() - pos))
+                    pos, self._marks, self._fresh = end.end(), None, False
+                    continue
+                if self._fresh and not last and _MAY_END.match(held, pos):
+                    break
+            elif self._fresh and (opens := _OPENS.match(held, pos)):
+                out.append(opens.group(1))
+                self._marks, self._shown = len(opens.group(2) or ""), 0
+                out.append(self._blank(opens.end() - opens.end(1)))
+                pos = opens.end()
+                continue
+            elif self._fresh and not last and _MAY_OPEN.match(held, pos):
+                break
+            line = held.find("\n", pos)
+            end_of_line = len(held) if line < 0 else line + 1
+            out.append(held[pos:end_of_line] if self._marks is None else self._blank(end_of_line - pos))
+            self._fresh = held[end_of_line - 1] == "\n"
+            pos = end_of_line
+        self._held = held[pos:]
+        return "".join(out)
+
+    def feed(self, delta: str) -> str:
+        self._held += delta
+        return self._run(last=False)
+
+    def flush(self) -> str:
+        out = self._run(last=True)
+        self._marks, self._fresh = None, True
+        return out
+
+
+def _hide_code(text: str) -> str:
+    hider = CodeHider()
+    return hider.feed(text) + hider.flush()
+
+
 def plain(raw: str) -> str:
     """Talk's markdownToSpeech (src/utils/markdownToSpeech.js), rule for rule and in the same order, so a caller
-    hears what Talk would say: code fences are dropped, a file name or web address is read with "dot"
+    hears what Talk would say: code is dropped (CodeHider), a file name or web address is read with "dot"
     (Architecture.md is "Architecture dot md"), emphasis loses its marks, each underscore inside a word is spoken
     ("room underscore number"), headings get a pause mark, a citation ("(page 7)") is left out. Change it only together with markdownToSpeech, and add
     the shared case."""
-    s = _FENCE.sub(" ", raw.replace("\r\n", "\n"))  # as markdownToSpeech does, first
+    s = _FENCE.sub(" ", _hide_code(raw.replace("\r\n", "\n")))  # as markdownToSpeech does, first
     s = _CODE.sub(r"\1", s)
     s = _keep_link_text(s, _IMAGE)
     s = _keep_link_text(s, _LINK)
@@ -314,6 +393,7 @@ def plain(raw: str) -> str:
 
 class SentenceSplitter:
     def __init__(self, first_clause_chars: int = 30) -> None:
+        self._hider = CodeHider()
         self._buffer = ""
         self._consumed = 0  # characters of the reply before `_buffer`
         self._joins: list[int] = []  # reply offsets where end_step left an unfinished clause: a step boundary
@@ -337,6 +417,14 @@ class SentenceSplitter:
     def _advance(self, count: int) -> None:
         self._consumed += count
         self._joins = [j for j in self._joins if j > self._consumed]
+
+    def _take(self, text: str) -> None:
+        """A piece never starts with white space, and what a long block of code leaves behind must not pile up."""
+        self._buffer += text
+        lead = len(self._buffer) - len(self._buffer.lstrip())
+        if lead:
+            self._advance(lead)
+            self._buffer = self._buffer[lead:]
 
     def _next_cut(self) -> tuple[int, int] | None:
         """Where the next piece ends, and where the one after it starts. Never inside a citation: `plain` can only
@@ -363,7 +451,7 @@ class SentenceSplitter:
 
     def feed(self, delta: str) -> list[Piece]:
         """The pieces this delta completed, in order."""
-        self._buffer += delta
+        self._take(self._hider.feed(delta))
         out: list[Piece] = []
         cut = self._next_cut()
         while cut:
@@ -377,6 +465,7 @@ class SentenceSplitter:
         """The model finished a stretch of text (before a tool call): speak what is pending now, but only if it ends
         a sentence. Talk would hold those words until the answer; a caller is better off hearing them at once. A
         clause still unfinished stays, since the text that follows the tool may well continue it."""
+        self._take(self._hider.flush())
         raw = self._buffer.rstrip()
         out: list[Piece] = []
         if not _FULL_STOP.search(raw):
@@ -391,6 +480,7 @@ class SentenceSplitter:
     def flush(self) -> list[Piece]:
         """What is left when the turn is over."""
         out: list[Piece] = []
+        self._take(self._hider.flush())
         raw = self._buffer.rstrip()
         if raw:
             self._emit(raw, out)

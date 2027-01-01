@@ -1,4 +1,5 @@
-// Client for the sandboxed diagram renderer frame (`/mermaid/frame-<hash>.html`, see src/mermaid-frame/frame.js).
+// Client for the sandboxed diagram renderer frame (`/mermaid/frame-<hash>.html`, see src/mermaid-frame/frame.js), for
+// Mermaid diagrams and, with `kind: 'svg'`, for an SVG someone wrote.
 // One frame per tab, built on the first request and kept. Requests go to it one at a time. The SVG that comes back
 // is hostile text: this file only checks types and sizes and hands the string on untouched. It never parses it or
 // puts it in the page; the caller shows it as an <img> from a blob: URL.
@@ -53,6 +54,8 @@ function cacheGet(key) {
     cache.set(key, hit);
     return hit;
 }
+
+const drawingOf = ({ svg, width, height, covered }) => ({ svg, width, height, ...(covered !== undefined && { covered }) });
 
 function cachePut(key, value) {
     const old = cache.get(key);
@@ -117,6 +120,7 @@ function onFrameMessage(event) {
             settle(req, req.reject, fail('frame', 'The diagram renderer sent back something unusable.'));
         } else {
             const value = { svg, width: clamp(width), height: clamp(height) };
+            if (req.kind === 'svg') value.covered = data.covered === true;
             cachePut(req.key, { ...value, bytes: svg.length });
             settle(req, req.resolve, value);
         }
@@ -163,7 +167,7 @@ function pump() {
         const hit = cacheGet(req.key);
         if (hit) {
             queue.shift();
-            settle(req, req.resolve, { svg: hit.svg, width: hit.width, height: hit.height });
+            settle(req, req.resolve, drawingOf(hit));
             continue;
         }
         if (!frame) buildFrame();
@@ -176,21 +180,21 @@ function pump() {
         }, LIMITS.timeoutMs);
         current = { req, timer };
         frame.el.contentWindow.postMessage(
-            { type: 'render', id: req.id, text: req.text, theme: req.theme, htmlLabels: req.htmlLabels }, '*');
+            { type: 'render', id: req.id, kind: req.kind, text: req.text, theme: req.theme, htmlLabels: req.htmlLabels }, '*');
     }
 }
 
 // `retry` forgets a remembered timeout for this diagram and really tries again.
-export function renderDiagram({ text, theme, htmlLabels, retry = false } = {}) {
+export function renderDiagram({ kind = 'mermaid', text, theme = 'default', htmlLabels, retry = false } = {}) {
     const clean = String(text ?? '').replace(/\r\n/g, '\n').trim();
     if (!clean) return Promise.reject(fail('diagram', 'This diagram is empty.'));
-    const key = `${theme}|${htmlLabels ? 1 : 0}|${clean}`;
+    const key = `${kind}|${theme}|${htmlLabels ? 1 : 0}|${clean}`;
     const hit = cacheGet(key);
-    if (hit) return Promise.resolve({ svg: hit.svg, width: hit.width, height: hit.height });
+    if (hit) return Promise.resolve(drawingOf(hit));
     if (retry) timedOut.delete(key);
     else if (timedOut.has(key)) return Promise.reject(fail('timeout', TOOK_TOO_LONG));
     return new Promise((resolve, reject) => {
-        queue.push({ id: `d${nextId++}`, key, text: clean, theme, htmlLabels: !!htmlLabels, resolve, reject, done: false });
+        queue.push({ id: `d${nextId++}`, key, kind, text: clean, theme, htmlLabels: !!htmlLabels, resolve, reject, done: false });
         pump();
     });
 }

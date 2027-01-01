@@ -545,3 +545,92 @@ describe('rendering', () => {
         for (const id of ['nrd-1', 'dnrd-1', 'nrd-2', 'dnrd-2']) expect(document.getElementById(id)).toBeNull()
     })
 })
+
+describe('an SVG someone wrote', () => {
+    const NS = 'xmlns="http://www.w3.org/2000/svg"'
+    const draw = async (text) => {
+        const { mermaid, post } = begin()
+        send({ type: 'render', kind: 'svg', id: 's1', text })
+        await flush()
+        expect(mermaid.render).not.toHaveBeenCalled()
+        return replies(post)[0]
+    }
+    const drawn = async (text) => {
+        const reply = await draw(text)
+        expect(reply).toMatchObject({ type: 'result', id: 's1' })
+        return new DOMParser().parseFromString(reply.svg, 'image/svg+xml').documentElement
+    }
+
+    it('one with broken code says so, of a drawing', async () => {
+        expect(await draw('<svg viewBox="0 0 9 9"><g><rect</svg>')).toMatchObject({
+            type: 'error', message: "This drawing can't be shown: its code is broken or not safe." })
+    })
+    it('comes back whole: gradients, filters, markers, text and its animations', async () => {
+        const root = await drawn(`<svg ${NS} viewBox="0 0 80 40"><defs><linearGradient id="g"><stop stop-color="#123"/></linearGradient>
+            <filter id="f"><feGaussianBlur stdDeviation="2"/></filter><marker id="m"><path d="M0 0"/></marker></defs>
+            <rect width="80" height="40" fill="url(#g)"/><path d="M0 0H9" marker-end="url(#m)" filter="url(#f)"/>
+            <circle r="2"><animateMotion dur="2s" repeatCount="indefinite" path="M0 0H9"/></circle>
+            <text>A \u2192 B<animate attributeName="opacity" values="1;0" dur="1s"/></text></svg>`)
+        expect(root.querySelector('rect').getAttribute('fill')).toBe('url(#g)')
+        expect(root.querySelector('path[marker-end]').getAttribute('filter')).toBe('url(#f)')
+        expect(root.querySelector('animateMotion').getAttribute('path')).toBe('M0 0H9')
+        expect(root.querySelector('animate').getAttribute('attributeName')).toBe('opacity')
+    })
+
+    it('comes back without anything that runs, loads or leads away', async () => {
+        const root = await drawn(`<svg ${NS} viewBox="0 0 9 9" onload="alert(1)"><script>alert(1)</script><style>@import "https://attacker.invalid/a.css"; rect { fill: url(https://attacker.invalid/b) }</style>
+            <image href="https://attacker.invalid/c.png"/><a href="javascript:alert(1)"><text>x</text></a><rect onclick="alert(1)"/>
+            <a><animate attributeName="href" to="javascript:alert(1)"/></a><foreignObject><iframe src="https://attacker.invalid/"></iframe></foreignObject></svg>`)
+        expect(root.outerHTML).not.toMatch(/attacker|alert|<script|<iframe|onload|onclick/)
+        expect(root.querySelector('text').textContent).toBe('x')
+    })
+
+    it('forgives a missing xmlns, an XML heading and a bare ampersand', async () => {
+        const root = await drawn('<?xml version="1.0"?>\n<!-- keys -->\n<svg viewBox="0 0 9 9"><text>Salt & pepper</text></svg>')
+        expect(root.namespaceURI).toBe('http://www.w3.org/2000/svg')
+        expect(root.textContent).toBe('Salt & pepper')
+    })
+
+    it.each([
+        ['its own size', 'width="300" height="100px" viewBox="0 0 30 10"', 300, 100, '0 0 30 10'],
+        ['its viewBox when the width is a share of the page', 'width="100%" viewBox="0 0 800 480"', 800, 480, '0 0 800 480'],
+        ['a viewBox made from its size, so that it can shrink', 'width="300" height="100"', 300, 100, '0 0 300 100'],
+        ['the height that belongs to its width', 'width="400" viewBox="0 0 20 10"', 400, 200, '0 0 20 10'],
+        ['a size to be seen at, for an icon', 'viewBox="0 0 24 24"', 240, 240, '0 0 24 24'],
+        ['the same for an icon that asks for its few pixels', 'width="24px" height="12px" viewBox="0 0 48 24"', 240, 120, '0 0 48 24'],
+        ['the same without a viewBox', 'width="16" height="32"', 120, 240, '0 0 16 32'],
+        ['a browser\'s size when it has none', '', 300, 150, '0 0 300 150'],
+        ['its viewBox, not the size in its style', 'viewBox="0 0 800 480" style="width: 100%; max-width: 90px; color: red"', 800, 480, '0 0 800 480'],
+    ])('gets %s', async (_, attributes, width, height, viewBox) => {
+        const reply = await draw(`<svg ${NS} ${attributes}><path d="M0 0"/></svg>`)
+        expect(reply).toMatchObject({ width, height })
+        const root = new DOMParser().parseFromString(reply.svg, 'image/svg+xml').documentElement
+        expect([root.getAttribute('width'), root.getAttribute('height'), root.getAttribute('viewBox')]).toEqual([String(width), String(height), viewBox])
+        expect(root.getAttribute('style') || '').not.toMatch(/width|height/)
+    })
+
+    it.each([
+        [true, '<rect width="80" height="40" fill="#123"/>'],
+        [true, '<defs><rect width="1" height="1"/></defs><rect width="100%" height="100%"/>'],
+        [true, '<rect x="-1" y="-1" width="82" height="42" style="fill: navy"/>'],
+        [false, '<rect width="80" height="40" fill="none" stroke="red"/>'],
+        [false, '<rect x="10" y="10" width="20" height="20"/><text>a</text>'],
+        [false, '<path d="M0 0H9"/>'],
+    ])('says whether it brings its own background: %s for %s', async (covered, inside) => {
+        expect((await draw(`<svg ${NS} viewBox="0 0 80 40">${inside}</svg>`)).covered).toBe(covered)
+    })
+
+    it('is refused when a few lines would grow into millions of shapes', async () => {
+        const layers = Array.from({ length: 12 }, (_, i) => `<g id="l${i + 1}">${`<use href="#l${i}"/>`.repeat(10)}</g>`).join('')
+        const reply = await draw(`<svg ${NS} viewBox="0 0 9 9"><defs><path id="l0" d="M0 0"/>${layers}</defs><use href="#l12"/></svg>`)
+        expect(reply).toEqual({ type: 'error', id: 's1', message: 'The drawing is too large to show.' })
+    })
+
+    it('is drawn when a part points at itself, which draws nothing', async () => {
+        expect((await draw(`<svg ${NS} viewBox="0 0 9 9"><g id="a"><use href="#a"/></g></svg>`)).type).toBe('result')
+    })
+
+    it('says so when the block holds no drawing', async () => {
+        expect(await draw('just words')).toEqual({ type: 'error', id: 's1', message: 'There is no drawing in this block.' })
+    })
+})

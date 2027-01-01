@@ -40,6 +40,7 @@ import ProfileCards from "./chat/ProfileCards";
 import WebOfferCard from "./chat/WebOfferCard";
 import { sourceRows } from "../lib/sourceRows";
 import { citationDocs, remarkCitations } from "../lib/citations";
+import { fenceSvg } from "../utils/svgBlock";
 import { estimateTokens } from "../hooks/inference";
 import { buildPinPreamble } from "../hooks/pins";
 import MicButton from "./chat/MicButton";
@@ -1391,6 +1392,7 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
     [citeDocId, names],
   );
   const docNames = useMemo(() => new Map(names.map((n) => [n.docId, n.name])), [names]);
+  const shown = useMemo(() => fenceSvg(content), [content]);
   const components = useMemo(
     () => ({
       p: ({ children }) => (
@@ -1472,7 +1474,7 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
           remarkPlugins={plugins}
           components={components}
         >
-          {content}
+          {shown}
         </ReactMarkdown>
       </CodeBlockContext.Provider>
     </div>

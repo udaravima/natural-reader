@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- SVG drawings show as pictures in chat replies, and in documents when they are in a code block marked `svg`, with **Show source** and **Open full size**. Before, they were code. Scripts, links and anything a drawing would load from elsewhere are taken out first. The assistant knows it may draw one when you ask for a drawing or an icon.
 - In Talk, a small model such as `gemma4:e4b` looks up the time when you ask for it. It used to say "Let me check" and stop there, or make up a time.
+- Talk and phone calls no longer read code aloud when the code has an empty line in it.
 - Reading a chat reply aloud no longer leaves text out. A long list counted as one sentence, took longer to voice than the browser waits, and was passed over without a word, often with the sentence after it. Lists and tables are now read item by item, and a very long sentence is cut at a comma, so the first sound comes sooner too. Talk does the same with bulleted lists and tables.
 - A part of a reply that gets no sound is tried again. If the voice doesn't answer, the reading pauses at that part and **Resume** goes on from there. In Talk, a message says that the rest of the reply is written in the chat, and Talk listens again. If only one part can't be voiced, a message shows which one and the reading goes on.
 - Short sentences such as "No." are read aloud in the chat. They used to be left out.

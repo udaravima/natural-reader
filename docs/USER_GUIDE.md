@@ -1705,6 +1705,13 @@ resumes from the same place, and stops. If you go to the Reader or the Library
 while the reply plays, the button goes with you. It moves with the voice; choose
 its look under **Settings → Appearance**.
 
+**Drawings.** Ask for a drawing or an icon and the reply can hold an SVG, which shows as
+a picture, animations included. **Show source** shows its code, and **Open full size**
+opens it larger than a narrow column allows. Scripts, links and anything it would load from elsewhere are taken out
+first. A drawing that has no background gets a white one in the dark theme. In a
+Markdown document, a code block marked `svg` shows the same way. An SVG in your own
+message stays as you typed it. Small models draw simple things, not always well.
+
 **When a reply fails at the provider:** the message says why. "This model is
 busy or rate-limited" (common with free models) means try again shortly or
 pick another model. "The provider refused this request" comes with the
