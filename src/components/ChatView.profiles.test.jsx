@@ -59,6 +59,7 @@ describe('ChatView — who answers', () => {
         const set = vi.fn();
         const desc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
         Object.defineProperty(Element.prototype, 'scrollTop', { configurable: true, get: () => 0, set });
+        const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900);
         try {
             const { unmount } = render(<ChatView {...baseProps()} />);
             expect(set).not.toHaveBeenCalled();
@@ -68,6 +69,7 @@ describe('ChatView — who answers', () => {
         } finally {
             if (desc) Object.defineProperty(Element.prototype, 'scrollTop', desc);
             else delete Element.prototype.scrollTop;
+            height.mockRestore();
         }
     });
 });

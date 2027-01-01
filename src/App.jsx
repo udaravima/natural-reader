@@ -1298,6 +1298,7 @@ export default function App() {
     theme,
     darkMode,
     effectiveIsMobile,
+    chatId: chatActiveSessionId,
     messages: chatMessages,
     isStreaming: chatIsStreaming,
     selectedModel,

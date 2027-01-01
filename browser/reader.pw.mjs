@@ -663,6 +663,12 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
     });
 }
 
+// Scrolls as a person does, by the wheel or the glass: to `top`, or to the end.
+const byHand = (list, top = null) => list.evaluate((el, to) => {
+    el.dispatchEvent(new WheelEvent('wheel'));
+    el.scrollTop = to ?? el.scrollHeight;
+}, top);
+
 for (const [width, height] of [[1280, 800], [390, 844]]) {
     test(`a long reply is paused from where it is being read, and in the Library, at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height });
@@ -687,15 +693,21 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
         await page.waitForFunction(() => window.clip?.currentTime > 0.1);
 
         const list = page.getByRole('region', { name: 'Conversation' });
-        await list.evaluate(el => { el.scrollTop = 200; });
+        const first = list.getByText('The keeper checks the weather every hour.').first();
+        await expect(first).toBeInViewport({ ratio: 1 });                          // the page went to where the voice begins
+        await byHand(list, 900);
         await expect(page.getByTitle('Pause reading')).not.toBeInViewport();      // the reply's own button is far below
         const pause = page.getByRole('button', { name: 'Pause the read-aloud' });
         await expect(pause).toBeInViewport({ ratio: 1 });
-        await expect(page.getByRole('button', { name: 'Latest message ↓' })).toBeVisible();
+        const back = page.getByRole('button', { name: 'Back to the voice' });
+        await expect(back).toBeVisible();
         await audit(page);
-        await pause.click();                                                       // Latest message doesn't cover it
+        await pause.click();                                                       // Back to the voice doesn't cover it
         await page.waitForFunction(() => window.clip.paused);
-        expect(await list.evaluate(el => el.scrollTop)).toBe(200);
+        expect(await list.evaluate(el => el.scrollTop)).toBe(900);
+        await back.click();
+        await expect(first).toBeInViewport({ ratio: 1 });
+        await expect(back).toHaveCount(0);
 
         await go('Library');
         await page.getByRole('button', { name: 'Resume the read-aloud' }).click();
@@ -748,6 +760,78 @@ async function inReach(page, scope) {
     }
 }
 
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+    test(`the chat follows the voice in Talk, through another view and a second question, at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await trackPlayback(page);
+        await start(page);
+        await mayTalk(page);
+        const svg = '<svg viewBox="0 0 300 400"><title>A lamp</title><rect width="300" height="400" fill="green"/></svg>';
+        const replies = [1, 2].map(turn => Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of reply ${turn} is about the lamp.\n\n`).join(''));
+        replies.push(`${replies[1]}Here it is:\n\n\`\`\`svg\n${svg}\n\`\`\``);
+        let turn = 0;
+        await page.route('**/turns', route => {
+            turn += 1;
+            const events = loadFixture('context');
+            events.find(e => e.type === 'text-delta').delta = replies[turn - 1];
+            return route.fulfill({ contentType: 'text/event-stream', body: sseText(events).replaceAll('message-id>', `message-id-${turn}>`) });
+        });
+        await page.reload();
+        const go = async name => {
+            if (width > 600) return page.getByRole('button', { name, exact: true }).click();
+            await page.getByRole('button', { name: /^View:/ }).click();
+            await page.getByRole('menu').getByText(name, { exact: true }).click();
+        };
+        // Seconds of sound for each line: on to the next one.
+        const skip = async times => {
+            for (let i = 0; i < times; i++) {
+                const was = await page.evaluate(() => window.clip.src);
+                await page.evaluate(() => { window.clip.currentTime = window.clip.duration - .05; });
+                await page.waitForFunction(src => window.clip.src !== src && window.clip.currentTime > 0, was);
+            }
+        };
+        const list = page.getByRole('region', { name: 'Conversation' });
+        const line = (n, reply) => list.getByText(`Line ${n} of reply ${reply} is about the lamp.`, { exact: true });
+
+        await go('Chat');
+        await page.getByRole('button', { name: 'Talk', exact: true }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'Listening' }).first()).toBeVisible({ timeout: 20_000 });
+        await page.evaluate(() => window.say());
+        await page.waitForFunction(() => window.clip?.currentTime > 0, null, { timeout: 15_000 });
+        await expect(line(1, 1)).toBeInViewport({ ratio: 1 });
+        await skip(24);
+        await expect(line(25, 1)).toBeInViewport({ ratio: 1 });
+        await expect(line(1, 1)).not.toBeInViewport();
+
+        // Talk goes on in another view, and the chat finds its line again.
+        await go('Library');
+        await skip(10);
+        await go('Chat');
+        await expect(line(35, 1)).toBeInViewport({ ratio: 1 });
+
+        // The next question comes into view at once: the page never goes back up the reply before.
+        await line(5, 1).evaluate(el => {
+            const list = el.closest('[role=region]');
+            window.wentBack = false;
+            list.addEventListener('scroll', () => { window.wentBack ||= el.getBoundingClientRect().bottom > list.getBoundingClientRect().top; });
+        });
+        const before = await page.evaluate(() => { window.say(); return window.clip.src; });
+        await expect(line(1, 2)).toBeInViewport({ ratio: 1, timeout: 15_000 });
+        expect(await page.evaluate(() => window.wentBack)).toBe(false);
+        await page.waitForFunction(src => window.clip.src !== src && window.clip.currentTime > 0, before);
+        await skip(24);
+        await expect(line(25, 2)).toBeInViewport({ ratio: 1 });
+        await page.getByRole('button', { name: 'End', exact: true }).or(page.getByRole('button', { name: /Talk controls$/ })).first().click();
+        const end = page.getByRole('button', { name: 'End', exact: true });
+        if (await end.count()) await end.click();
+
+        // Typed, and without a voice: the end of the reply shows, also when that is a drawing, which comes later.
+        await page.getByRole('textbox', { name: 'Message' }).fill('Draw the lamp.');
+        await page.getByTitle('Send (Enter)').click();
+        await expect(list.getByRole('img', { name: 'Drawing: A lamp' })).toBeInViewport({ ratio: .9 });
+    });
+}
+
 for (const [place, width, height] of [['Behind the text', 360, 640], ['In a slim row', 360, 640], ['In a slim row', 390, 844], ['Behind the text', 844, 390]]) {
     test(`Talk leaves a phone's screen to the text, ${place.toLowerCase()} at ${width}x${height}`, async ({ page }) => {
         const behind = place === 'Behind the text';
@@ -793,18 +877,20 @@ for (const [place, width, height] of [['Behind the text', 360, 640], ['In a slim
         const list = page.getByRole('region', { name: 'Conversation' });
         const covered = await talk.evaluate(el => el.getBoundingClientRect().height);
         expect(covered).toBeLessThan(behind ? 60 : 72);
-        const last = list.getByText('The keeper checks the weather every hour.').last();
+        const lines = list.getByText('The keeper checks the weather every hour.'), first = lines.first(), last = lines.last();
+        await expect(first).toBeInViewport({ ratio: 1 });                                // the page stays where the voice is
+        await byHand(list);
         await expect(last).toBeInViewport({ ratio: 1 });                                 // the end of the text is clear of the controls
         const end = await last.boundingBox();
         expect(end.y + end.height).toBeLessThanOrEqual((await talk.boundingBox()).y);
 
-        // Reading back: the drawing behind the text goes, and the two buttons that come up lie beside the controls.
-        await list.evaluate(el => { el.scrollTop = 100; });
-        const latest = page.getByRole('button', { name: 'Latest message ↓' });
-        const [a, b] = [await latest.boundingBox(), await talk.boundingBox()];
+        // Reading elsewhere: the drawing behind the text goes, and the button that comes up lies beside the controls.
+        const back = page.getByRole('button', { name: 'Back to the voice' });
+        const [a, b] = [await back.boundingBox(), await talk.boundingBox()];
         expect(a.x + a.width <= b.x || a.y + a.height <= b.y).toBe(true);
         if (behind) await expect(page.locator('.talk-glow')).toHaveCSS('opacity', '0');
-        await latest.click();
+        await back.click();
+        await expect(first).toBeInViewport({ ratio: 1 });
         if (behind) await expect(page.locator('.talk-glow')).toHaveCSS('opacity', '0.3');
 
         // One tap each: interrupt it, mute, and end.
@@ -821,11 +907,12 @@ for (const [place, width, height] of [['Behind the text', 360, 640], ['In a slim
         await expect(says).toHaveText('Muted');
         await expect.poll(pictures).toBe(1);
 
-        // A reply read aloud meanwhile: its button, "Latest message" and Talk's controls keep clear of one another.
+        // A reply read aloud meanwhile: its button, "Back to the voice" and Talk's controls keep clear of one another.
         await page.getByTitle('Read aloud', { exact: true }).click();
-        await list.evaluate(el => { el.scrollTop = 100; });
-        await expect(latest).toBeVisible();
-        const boxes = await Promise.all([latest, page.getByRole('group', { name: 'Reply being read aloud' }), talk].map(l => l.boundingBox()));
+        await expect(first).toBeInViewport({ ratio: 1 });
+        await byHand(list, 900);
+        await expect(back).toBeVisible();
+        const boxes = await Promise.all([back, page.getByRole('group', { name: 'Reply being read aloud' }), talk].map(l => l.boundingBox()));
         for (const [i, p] of boxes.entries()) for (const q of boxes.slice(i + 1)) {
             expect(p.x + p.width <= q.x || q.x + q.width <= p.x || p.y + p.height <= q.y || q.y + q.height <= p.y).toBe(true);
         }

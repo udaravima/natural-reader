@@ -2,6 +2,7 @@ import { createSentenceSplitter } from './sentences';
 import { speechPieces } from './pieces';
 import { createSpokenReply } from './spokenReply';
 import { heardSpeech, isEcho } from './checks';
+import { nowSaying } from './nowSaying';
 
 const SAMPLES_PER_MS = 16;   // the VAD's clips are 16 kHz
 
@@ -34,6 +35,7 @@ export function createConversation({
   // A reply that lost its voice, for the person's next message: { heard, sending, written }. Stopped with a tap, it is
   // over; while resting, it goes on being written, and `written()` says whether it is done.
   let cut = null;
+  let voice = null;         // the reply under way, for the chat to follow (nowSaying.js)
 
   const phase = () => {
     if (ended) return 'off';
@@ -69,6 +71,7 @@ export function createConversation({
     reply = null;
     cut = { sending: turn.sending, written: () => turn.written };
     turn.spoken.stop();
+    voice.end();
   };
 
   const startReply = (text, clip, heard) => {
@@ -96,6 +99,7 @@ export function createConversation({
       onSentence: (sentence) => {
         turn.said.push(sentence);
         lastSpoken = turn;
+        voice.say(sentence);
       },
       onPlaying: () => {
         clip.firstAudioAt = now();
@@ -109,6 +113,7 @@ export function createConversation({
       speechPieces(raw, sentence.end - raw.length).forEach(turn.spoken.add);
     }, { firstClauseChars: settings.first_clause_chars });
     reply = turn;
+    voice = nowSaying.begin();
     emit();
     turn.sending = Promise.resolve(send(text, {
       ...(heard ? { heard } : {}),
@@ -132,7 +137,7 @@ export function createConversation({
     });
     turn.spoken.done.then(() => {
       turn.finishedAt = now();
-      if (reply === turn) { reply = null; emit(); }
+      if (reply === turn) { reply = null; voice.end(); emit(); }
     });
     if (resting) { silence(turn); emit(); }
   };
@@ -241,6 +246,7 @@ export function createConversation({
       reply = null;
       cut = { heard: heardOf(before), sending: before.sending };
       before.spoken.stop();
+      voice.end();
       abort();
       emit();
     },
@@ -261,6 +267,7 @@ export function createConversation({
       accepted.length = 0;
       reply?.spoken.stop();
       reply = null;
+      voice?.end();
       if (writing && !resting) abort();
       emit();
     },

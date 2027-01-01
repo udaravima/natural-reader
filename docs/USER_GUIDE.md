@@ -1705,6 +1705,10 @@ resumes from the same place, and stops. If you go to the Reader or the Library
 while the reply plays, the button goes with you. It moves with the voice; choose
 its look under **Settings → Appearance**.
 
+**The chat follows the voice.** While a reply is read aloud, here or in Talk, the line
+being said stays in view. Scroll away to read something else and the page leaves you
+alone; press **Back to the voice**, or scroll back to that line, and it goes along again.
+
 **Drawings.** Ask for a drawing or an icon and the reply can hold an SVG, which shows as
 a picture, animations included. **Show source** shows its code, and **Open full size**
 opens it larger than a narrow column allows. Scripts, links and anything it would load from elsewhere are taken out
