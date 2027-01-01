@@ -277,3 +277,53 @@ describe('MermaidDiagram', () => {
     expect(onFix).toHaveBeenCalledWith({ source: CODE, error: 'nope' });
   });
 });
+
+describe('an SVG someone wrote', () => {
+  const SVG = '<svg viewBox="0 0 9 9">\n<title>Two boats</title><path d="M0 0"/></svg>';
+  const block = (props = {}, context = { complete: true, onFixDiagram: vi.fn() }) => (
+    <CodeBlockContext.Provider value={context}>
+      <CodeBlock language="svg" code={SVG} darkMode={false} surface="chat" {...props} />
+    </CodeBlockContext.Provider>
+  );
+  const picture = () => screen.findByRole('img', { name: 'Drawing: Two boats' });
+
+  it('is drawn from its own text, named by its title, with its source and full size one tap away', async () => {
+    render(block());
+    expect(await picture()).toBeTruthy();
+    expect(renderDiagram).toHaveBeenCalledWith({ kind: 'svg', text: SVG, theme: 'default', htmlLabels: false });
+    fireEvent.click(screen.getByText('Show source'));
+    expect(screen.getByText('XML')).toBeTruthy();
+    expect(renderDiagram).toHaveBeenCalledTimes(1);   // the source is code, not a second drawing
+    fireEvent.click(screen.getByText('Open full size'));
+    expect(screen.getByRole('dialog', { name: 'Drawing, full size' })).toBeTruthy();
+  });
+
+  it('is drawn when the block is marked as markup and holds nothing else, and a page is left as code', async () => {
+    const { rerender } = render(block({ language: 'xml' }));
+    expect(await picture()).toBeTruthy();
+    rerender(block({ language: 'html', code: `<body>${SVG}</body>` }));
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByText('HTML')).toBeTruthy();
+  });
+
+  it('keeps its colours in a dark theme, and gets a light sheet there when it has no background', async () => {
+    const { rerender } = render(block({ darkMode: true }));
+    expect((await picture()).className).toContain('bg-white');
+    expect(renderDiagram).toHaveBeenCalledWith({ kind: 'svg', text: SVG, theme: 'default', htmlLabels: false });
+    rerender(block({ darkMode: false }));
+    expect((await picture()).className).not.toContain('bg-white');
+    renderDiagram.mockResolvedValue({ ...drawn(), covered: true });
+    rerender(block({ darkMode: true, code: `${SVG}\n` }));
+    await waitFor(() => expect(screen.getByRole('img').className).not.toContain('bg-white'));
+  });
+
+  it('waits for the reply, and shows its source with the reason when it cannot be drawn', async () => {
+    const { rerender } = render(block({}, { complete: false, onFixDiagram: null }));
+    expect(screen.getByText('The drawing appears when the reply finishes')).toBeTruthy();
+    expect(renderDiagram).not.toHaveBeenCalled();
+    renderDiagram.mockRejectedValue(Object.assign(new Error('The drawing is too large to show.'), { kind: 'diagram' }));
+    rerender(block());
+    expect((await screen.findByRole('alert')).textContent).toBe('The drawing is too large to show.');
+    expect(screen.queryByText('Fix diagram')).toBeNull();   // that asks the model for Mermaid
+  });
+});

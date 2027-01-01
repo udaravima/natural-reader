@@ -10,6 +10,7 @@ import { addPin as addPinReducer, removePin as removePinReducer, MAX_PINS } from
 import { truncationMessage } from './inference';
 import { createReplyCutter, replyTexts } from '../lib/speech/pieces';
 import { ask, drop, onlyThisOne, partMissed, voiceOf, whySilent } from '../lib/speech/steadyVoice';
+import { nowSaying } from '../lib/speech/nowSaying';
 import { textAttachmentWire } from '../utils/attachment';
 import { useDocUse } from './useDocUse';
 import { useChatScope } from './useChatScope';
@@ -102,7 +103,13 @@ export function useChatEngine({
     messagesRef.current = messages;
     // Mirror of speakingMessageId for use inside async/then callbacks (avoids stale closures).
     const speakingMessageIdRef = useRef(null);
-    const setSpeaking = (id) => { speakingMessageIdRef.current = id; setSpeakingMessageId(id); };
+    const voiceRef = useRef(null);   // the reply being read aloud, for the chat to follow (nowSaying.js)
+    const setSpeaking = (id) => {
+        if (id === null) voiceRef.current?.end();
+        else if (speakingMessageIdRef.current === null) voiceRef.current = nowSaying.begin();
+        speakingMessageIdRef.current = id;
+        setSpeakingMessageId(id);
+    };
 
     // Prefetched playback queue. Each item:
     //   { kind: 'kokoro', text, url: Promise<blobUrl|null> }   (src/lib/speech/steadyVoice.js)
@@ -189,9 +196,11 @@ export function useChatEngine({
                     }
                     awaitedItemRef.current = null;
                     spoke = true;
+                    voiceRef.current?.say(item.text);
                     await playChatUrl(url);
                     URL.revokeObjectURL(url);
                 } else {
+                    voiceRef.current?.say(item.text);
                     await playChatSpeech(item.text);
                 }
             } catch (e) {

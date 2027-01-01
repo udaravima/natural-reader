@@ -293,7 +293,7 @@ async def test_then_the_oldest_turns_are_dropped(search):
     # at the head -- a reply with no question before it. Trimming then drops
     # that one extra turn too so the kept history starts on 'user' again:
     # 6 dropped in total, 4 remain (m6..m9).
-    built = await build_context(_turn(history=history, window=2770), ChatConfig())
+    built = await build_context(_turn(history=history, window=2800), ChatConfig())
     kept = [m for m in built.messages if m.content == "x" * 400]
     assert len(kept) == 4
     assert kept[0].role == "user"
@@ -310,7 +310,7 @@ async def test_trimming_never_leaves_a_non_user_message_at_the_head(search):
                StoredMessage("m2", "assistant", "x" * 400, []),
                StoredMessage("m3", "user", "x" * 400, []),
                StoredMessage("m4", "assistant", "x" * 400, [])]
-    built = await build_context(_turn(history=history, window=2560), ChatConfig())
+    built = await build_context(_turn(history=history, window=2590), ChatConfig())
     kept = [m for m in built.messages if m.content == "x" * 400]
     assert [m.role for m in kept] == ["user", "assistant"]
     assert built.notes == [{"kind": "trimmed", "messages": 3, "attachments": 0}]

@@ -40,11 +40,13 @@ import ProfileCards from "./chat/ProfileCards";
 import WebOfferCard from "./chat/WebOfferCard";
 import { sourceRows } from "../lib/sourceRows";
 import { citationDocs, remarkCitations } from "../lib/citations";
+import { fenceSvg } from "../utils/svgBlock";
 import { estimateTokens } from "../hooks/inference";
 import { buildPinPreamble } from "../hooks/pins";
 import MicButton from "./chat/MicButton";
 import { useVoiceInput } from "../hooks/useVoiceInput";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { useFollowReply } from "../hooks/useFollowReply";
 import TalkPanel, { TalkButton } from "./speech/TalkPanel";
 import TalkPhone, { TalkGlow } from "./speech/TalkPhone";
 import { SpeakingSwitch } from "./speech/SpeakingSwitch";
@@ -85,6 +87,7 @@ export default function ChatView({
   theme,
   darkMode,
   effectiveIsMobile,
+  chatId = null,
   messages,
   isStreaming,
   followUp,
@@ -183,29 +186,7 @@ export default function ChatView({
   const [viewingId, setViewingId] = useState(null);
   const selectedModelRef = useRef(selectedModel);
   useEffect(() => { selectedModelRef.current = selectedModel; }, [selectedModel]);
-  // Stick-to-bottom flag: when true, new messages/tokens auto-scroll the list to
-  // the bottom (live "tailing"). When the user scrolls up, this flips to false
-  // so they can read history without each token snapping them back down.
-  const stickToBottomRef = useRef(true);
-  const [awayFromLatest, setAwayFromLatest] = useState(false);
-  const STICK_THRESHOLD = 80; // px from bottom to count as "at bottom"
-
-  const handleListScroll = () => {
-    const el = listRef.current;
-    if (!el) return;
-    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-    stickToBottomRef.current = dist < STICK_THRESHOLD;
-    setAwayFromLatest(!stickToBottomRef.current);
-  };
-
-  // Follow-along auto-scroll: only fires when the user is already near the bottom. An empty chat has nothing to
-  // follow: it starts at its top, where it asks who to talk to.
-  useEffect(() => {
-    if (!stickToBottomRef.current || messages.length === 0) return;
-    const el = listRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [messages]);
+  const { away, voiced, onScroll, settle, back } = useFollowReply({ listRef, chatId, messages, voicedId: speakingMessageId });
 
   // ------ Speak a message ------
   // The transcript goes into the box at the caret as it is when the answer
@@ -261,11 +242,8 @@ export default function ChatView({
   const talkBehind = talkPhone && talkPlace !== "row";
   // Over a moving drawing the greys are too pale to read.
   const listTheme = useMemo(() => (talkBehind ? { ...theme, textSecondary: theme.text, textMuted: theme.text } : theme), [theme, talkBehind]);
-  // The list has another height now: someone at its end stays there.
-  useLayoutEffect(() => {
-    if (stickToBottomRef.current && listRef.current && messages.length > 0) listRef.current.scrollTop = listRef.current.scrollHeight;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the layout changes; new messages have their own rule
-  }, [talkPhone, talkBehind]);
+  // The list has another height now.
+  useLayoutEffect(settle, [settle, talkPhone, talkBehind]);
   const speakingSwitch = setSpeechLanguage && voice.status?.enabled === true ? (
     <SpeakingSwitch theme={theme} value={speechLanguage} onChange={setSpeechLanguage} onMore={onOpenSpeechSettings}
       options={speakingOptions(voice.status, speechLanguage, voice.status?.window?.language ?? null)} />
@@ -691,7 +669,7 @@ export default function ChatView({
       {/* An empty chat has room for the look's forest. The side panel hasn't. */}
       {messages.length === 0 && !compact && <ForestStrip scene={theme.scene} />}
 
-      {talkBehind && <TalkGlow theme={theme} look={readAloudLook} speech={speech} hidden={awayFromLatest && messages.length > 0} />}
+      {talkBehind && <TalkGlow theme={theme} look={readAloudLook} speech={speech} hidden={away} />}
 
       {/* MESSAGE LIST */}
       <div
@@ -700,7 +678,7 @@ export default function ChatView({
         aria-label="Conversation"
         tabIndex={0}
         data-over-voices={talkBehind || undefined}
-        onScroll={handleListScroll}
+        onScroll={onScroll}
         className={`flex-1 overflow-y-auto custom-scrollbar ${talkBehind ? "relative z-[1]" : ""} ${compact ? "px-3 pt-3" : "px-4 md:px-8 pt-4 md:pt-6"} ${
           speakingMessageId ? (talkBehind ? "pb-40" : "pb-28") : talkBehind ? "pb-20" : compact ? "pb-3" : "pb-4 md:pb-6"}`}
       >
@@ -779,23 +757,17 @@ export default function ChatView({
             className={`absolute ${talkBehind ? "bottom-20 right-3" : narrowComposer || talkPhone ? "bottom-14 right-3" : "bottom-3 right-6"}`} />
         </div>
       )}
-      {awayFromLatest && messages.length > 0 && (
+      {away && (
         <div className={`relative z-10 flex ${talkPhone ? "justify-start" : "justify-center"}`}>
           <button type="button" className={`absolute ${talkBehind ? "bottom-4 left-3" : talkPhone ? "bottom-1 left-3" : "bottom-1"} rounded-full px-4 py-2 text-sm font-semibold shadow-md border ${theme.border} ${theme.bgSecondary} ${theme.text}`}
-            onClick={() => {
-              const list = listRef.current;
-              list.scrollTop = list.scrollHeight;
-              stickToBottomRef.current = true;
-              setAwayFromLatest(false);
-              list.focus({ preventScroll: true });
-            }}>
-            Latest message ↓
+            onClick={back}>
+            {voiced ? "Back to the voice" : "Latest message ↓"}
           </button>
         </div>
       )}
 
       {talkPhone ? (
-        <TalkPhone {...talkProps} place={talkPlace} onPlace={onTalkPlace} readingBack={awayFromLatest && messages.length > 0}>
+        <TalkPhone {...talkProps} place={talkPlace} onPlace={onTalkPlace} readingBack={away}>
           {about}
         </TalkPhone>
       ) : (
@@ -1077,7 +1049,7 @@ function MessageBubble({
     ? savedContext.notes.findLast((n) => n?.kind === "web_offer")
     : null;
   return (
-    <div className={`conversation-turn flex gap-3 ${isUser ? "flex-row-reverse" : ""}`}>
+    <div data-message-id={message.id} className={`conversation-turn flex gap-3 ${isUser ? "flex-row-reverse" : ""}`}>
       <div
         aria-hidden="true"
         className={`turn-icon w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0 ${
@@ -1391,6 +1363,7 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
     [citeDocId, names],
   );
   const docNames = useMemo(() => new Map(names.map((n) => [n.docId, n.name])), [names]);
+  const shown = useMemo(() => fenceSvg(content), [content]);
   const components = useMemo(
     () => ({
       p: ({ children }) => (
@@ -1466,13 +1439,13 @@ export function AssistantMarkdown({ content, darkMode, citeDoc = null, citeNames
   );
 
   return (
-    <div className="text-sm leading-relaxed">
+    <div data-reply-text className="text-sm leading-relaxed">
       <CodeBlockContext.Provider value={blockContext}>
         <ReactMarkdown
           remarkPlugins={plugins}
           components={components}
         >
-          {content}
+          {shown}
         </ReactMarkdown>
       </CodeBlockContext.Provider>
     </div>

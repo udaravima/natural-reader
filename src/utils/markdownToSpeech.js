@@ -1,4 +1,5 @@
 import { CALLOUT_TITLES } from './callouts';
+import { hideCode } from './codeHider';
 import { dropCitations } from './spokenCitations';
 
 // Extensions spoken with "dot" whatever their case (R15.1), after a stem of two characters or more (R15.5), so the
@@ -154,8 +155,9 @@ export function markdownToSpeech(md) {
     // Windows line endings first: a line-start `^` also matches between \r and \n in JavaScript, and nowhere in the
     // Python twin, so the two would read a quoted CRLF line (a callout) differently.
     let s = md.replace(/\r\n/g, '\n');
-    // Drop fenced code blocks entirely — code doesn't read aloud well
-    s = s.replace(/```[\s\S]*?```/g, ' ');
+    // Code doesn't read aloud well: fenced blocks go, an SVG written without a fence too (codeHider.js), and what stands
+    // between ``` marks inside a line
+    s = hideCode(s).replace(/```[\s\S]*?```/g, ' ');
     // Inline code → keep the inner text
     s = s.replace(/`([^`]+)`/g, '$1');
     // Images ![alt](url) → keep alt text only

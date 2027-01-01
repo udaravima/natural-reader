@@ -20,6 +20,16 @@ describe('AssistantMarkdown', () => {
     rerender(view('```js\nx\n```\n\nPara more'));
     expect(container.querySelector('pre')).toBe(pre);
   });
+  it('draws an SVG the reply holds without a fence, and shows no source as text', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:test/svg');
+    URL.revokeObjectURL = vi.fn();
+    renderDiagram.mockResolvedValue({ svg: '<svg/>', width: 90, height: 90, covered: true });
+    const svg = '<svg viewBox="0 0 9 9"><title>Boats</title>\n  <g>\n\n    <text>Hi</text>\n  </g>\n</svg>';
+    const { container } = render(<AssistantMarkdown content={`Here:\n\n${svg}\n\nDone.`} darkMode={false} />);
+    expect(await screen.findByRole('img', { name: 'Drawing: Boats' })).toBeTruthy();
+    expect(renderDiagram).toHaveBeenCalledWith(expect.objectContaining({ kind: 'svg', text: svg }));
+    expect([...container.querySelectorAll('p')].map((el) => el.textContent)).toEqual(['Here:', 'Done.']);
+  });
   it('pills inline code only', () => {
     const { container } = render(<AssistantMarkdown content={'Use `a` now.\n\n```js\nx\n```'} darkMode={false} />);
     expect(container.querySelector('p code').className).toContain('rounded');

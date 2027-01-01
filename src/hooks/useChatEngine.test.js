@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
+import { nowSaying } from '../lib/speech/nowSaying';
 import { useChatEngine } from './useChatEngine';
 import { postTurn } from '../lib/chatStream';
 import { apiFetch } from '../utils/apiFetch';
@@ -382,6 +383,18 @@ describe('useChatEngine — reading a reply aloud loses nothing', () => {
         await readAloud();
         await waitFor(() => expect(result.current.speakingMessageId).toBeNull());
         expect(heard).toEqual(TEXTS);
+    });
+
+    it.each([['by itself', true], ['with the button', false]])('says which part sounds (%s), for the chat to follow', async (_, chatAutoTts) => {
+        const { synthesizeText } = voice();
+        const seen = [];
+        const { result, readAloud } = await reading({ chatAutoTts, chatTtsMode: 'streaming', synthesizeText,
+            playChatUrl: vi.fn(async () => { seen.push(nowSaying.get()); }) });
+        if (!chatAutoTts) await readAloud();
+        await waitFor(() => expect(result.current.speakingMessageId).toBeNull());
+        expect(new Set(seen).size).toBe(1);   // one reply, also after the server gave it its id
+        expect(seen[0].parts).toEqual(TEXTS);
+        expect(nowSaying.get()).toBeNull();
     });
 
     it('a part that failed once is asked for again, and is heard in its place', async () => {

@@ -56,7 +56,7 @@ describe('mermaidRenderer', () => {
         expect(el.style.height).toBe('800px');
         expect(el.style.visibility).toBe('hidden');
         expect(el.style.display).not.toBe('none');
-        expect(posts(el)).toEqual([{ type: 'render', id: expect.any(String), text: 'graph TD; A-->B', theme: 'dark', htmlLabels: true }]);
+        expect(posts(el)).toEqual([{ type: 'render', id: expect.any(String), kind: 'mermaid', text: 'graph TD; A-->B', theme: 'dark', htmlLabels: true }]);
         expect(spyOf(el).mock.calls[0][1]).toBe('*');
         ok(el, 0);
         await expect(p).resolves.toEqual({ svg: SVG, width: 100, height: 50 });
@@ -214,6 +214,17 @@ describe('mermaidRenderer', () => {
         // a different theme or label mode is a different drawing
         renderDiagram({ text: 'same', theme: 'dark', htmlLabels: false }).catch(() => {});
         expect(posts(el)).toHaveLength(2);
+    });
+
+    it('sends an SVG as one, keeps it apart from a diagram with the same text, and says whether it is covered', async () => {
+        const { p, el } = start({ kind: 'svg', text: '<svg/>' });
+        expect(posts(el)[0]).toMatchObject({ type: 'render', kind: 'svg', text: '<svg/>' });
+        ok(el, 0, { covered: true });
+        await expect(p).resolves.toEqual({ svg: SVG, width: 100, height: 50, covered: true });
+        await expect(renderDiagram({ kind: 'svg', text: '<svg/>' })).resolves.toEqual({ svg: SVG, width: 100, height: 50, covered: true });
+        const sent = posts(el).length;
+        renderDiagram({ text: '<svg/>', ...base }).catch(() => {});
+        expect(posts(el)).toHaveLength(sent + 1);
     });
 
     it('shares one cache entry between CRLF and LF text', async () => {

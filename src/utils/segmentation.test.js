@@ -30,6 +30,7 @@ describe('spoken Markdown', () => {
 
     it('announces a diagram instead of reading its source', () => {
         expect(spoken('```mermaid\nflowchart TB\n  A --> B\n```')).toEqual(['A diagram.']);
+        expect(spoken('```svg\n<svg width="9"><text>Hi</text></svg>\n```')).toEqual(['A drawing.']);
     });
 
     it('speaks list items apart, not glued into one word', () => {

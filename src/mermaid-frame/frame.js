@@ -1,6 +1,6 @@
 // The diagram renderer frame's script, for `<iframe sandbox="allow-scripts" src="/mermaid/frame-<hash>.html">`. The page
 // sends diagram text; this draws it with Mermaid and sends the SVG back as a string, which the app shows only as an
-// <img> from a blob: URL. Two things bound what a Mermaid bug could reach from here:
+// <img> from a blob: URL. An SVG someone wrote (`kind: 'svg'`) takes the same way out, without Mermaid. Two things bound what a Mermaid bug could reach from here:
 // - the CSP in frame.html: only scripts from this app's own origin load (CSP 'self'), nothing from the network;
 // - the opaque origin the sandbox gives the frame, which can't reach the app's cookies, storage or DOM. This script
 //   enforces that one itself: it starts only when its origin is opaque ('null'). Framed without the sandbox (any
@@ -73,6 +73,91 @@
         return { width, height }
     }
 
+    // An SVG someone wrote. Its own width and height count first, then its viewBox; an icon is drawn large enough to see.
+    // A viewBox always stays behind, so a narrow page scales the drawing instead of cutting it.
+    const ICON_SIDE = 240
+    const TOO_SMALL = 120 // a longer side under this, asked for by the drawing itself, is an icon's
+    function sizeWritten(svgEl) {
+        const usable = (n) => Number.isFinite(n) && n > 0
+        const length = (name) => {
+            const [, n] = /^\s*([\d.]+)(?:px)?\s*$/i.exec(svgEl.getAttribute(name) || '') || []
+            return usable(Number(n)) ? Number(n) : null
+        }
+        const box = (svgEl.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number)
+        const hasBox = box.length === 4 && box.every(Number.isFinite) && usable(box[2]) && usable(box[3])
+        const ratio = hasBox ? box[2] / box[3] : 2 // the browser's own 300x150 when nothing says otherwise
+        let width = length('width')
+        let height = length('height')
+        const seen = width === null && height === null ? ICON_SIDE : TOO_SMALL
+        if (width === null && height === null && hasBox) [width, height] = [box[2], box[3]]
+        width ??= height === null ? 300 : height * ratio
+        height ??= width / ratio
+        if (!hasBox) svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`)
+        const side = Math.max(width, height)
+        if (side < seen) [width, height] = [(width * ICON_SIDE) / side, (height * ICON_SIDE) / side]
+        svgEl.setAttribute('width', String(width))
+        svgEl.setAttribute('height', String(height))
+        // A size in its own style would win over these inside the picture.
+        for (const name of ['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height']) svgEl.style.removeProperty(name)
+        return { width, height }
+    }
+
+    // Whether the drawing brings its own background: one on its root, or a shape at its start that covers it. One that
+    // doesn't is usually black on nothing, which a dark page swallows, so the page then puts a light sheet behind it.
+    function coversItself(svgEl) {
+        if (/background/i.test(svgEl.getAttribute('style') || '')) return true
+        const [left, top, width, height] = svgEl.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number)
+        const covers = (rect) => {
+            const read = (name, whole) => {
+                const value = rect.getAttribute(name) || '0'
+                return value.trim().endsWith('%') ? (parseFloat(value) / 100) * whole : parseFloat(value)
+            }
+            const fill = `${rect.getAttribute('fill') || ''} ${rect.getAttribute('style') || ''}`
+            return !/none|transparent/i.test(fill) && read('width', width) >= width * 0.95 && read('height', height) >= height * 0.95
+                && read('x', width) <= left + width * 0.05 && read('y', height) <= top + height * 0.05
+        }
+        return [...svgEl.querySelectorAll('rect')].slice(0, 3).some((rect) => !rect.closest('defs, [transform]') && covers(rect))
+    }
+
+    // `<use>` can repeat what it points at, which can hold more of them: a few lines grow into billions of shapes, and
+    // the picture is drawn on the page's own thread, where no timeout reaches. So the shapes are counted first.
+    const MAX_SHAPES = 50000
+    const TOO_LARGE = 'The drawing is too large to show.'
+    function refuseTooMany(root) {
+        const byId = new Map()
+        const all = [root, ...root.querySelectorAll('*')]
+        for (const el of all) if (el.id && !byId.has(el.id)) byId.set(el.id, el)
+        // What a <use> repeats, found as the browser finds it. The browser also follows a name written in % codes or
+        // broken up by tabs and line ends: no real drawing does that, and its copies would go uncounted.
+        const repeated = (use) => {
+            const href = use.getAttribute('href') || use.getAttributeNS(XLINK_NS, 'href') || ''
+            let end = href.length
+            while (end > 0 && href.charCodeAt(end - 1) <= 0x20) end -= 1
+            const name = href.slice(href.indexOf('#') + 1, end)
+            if (/[%\t\n\r]/.test(name)) throw new Error(REFUSAL)
+            return byId.get(name)
+        }
+        const counts = new Map()
+        // Children come after their parents in `all`, so from the end each element's children are counted before it.
+        const count = (el, path) => {
+            if (counts.has(el)) return counts.get(el)
+            if (path.has(el)) throw new Error(REFUSAL) // parts that repeat each other: an error in SVG, and no true count
+            if (path.size > 500) throw new Error(TOO_LARGE)
+            path.add(el)
+            let total = 1
+            for (const child of el.children) total += count(child, path)
+            if (el.localName === 'use') {
+                const target = repeated(el)
+                if (target) total += count(target, path)
+            }
+            path.delete(el)
+            counts.set(el, total)
+            return total
+        }
+        for (const el of all.reverse()) count(el, new Set())
+        if (counts.get(root) > MAX_SHAPES) throw new Error(TOO_LARGE)
+    }
+
     // ---- Making the drawing inert --------------------------------------------------------------------------------
     // The page shows a drawing only as an <img>, which loads and runs nothing. But its blob: URL carries the app's own
     // origin, and a person can open it as a page ("Open image in new tab"): then the SVG runs as a same-origin
@@ -89,6 +174,7 @@
     const XMLNS_NS = 'http://www.w3.org/2000/xmlns/'
     const XML_NS = 'http://www.w3.org/XML/1998/namespace'
     const REFUSAL = 'This diagram could not be made safe to show.'
+    const REFUSED_DRAWING = "This drawing can't be shown: its code is broken or not safe."
     const NODE = Object.freeze({ ELEMENT: 1, TEXT: 3, CDATA: 4, PROCESSING_INSTRUCTION: 7, COMMENT: 8 })
     // Elements that load or run something, in any namespace; and `template`, whose children the XML parser keeps in a
     // separate `content`, out of reach of a walk over the tree.
@@ -282,15 +368,16 @@
     // way it was written and serialise it as XML. Then make inert the parse an opened page makes of that XML, and fail
     // closed: the text that leaves is parsed again, checked, and given a second pass that must change nothing.
     // `sanitize` is makeInert; the tests pass others to reach the refusals.
-    function finishSvg(svgText, win, sanitize = makeInert) {
+    // `written`: someone's own SVG, not Mermaid's. The HTML parser suits it too: it needs no xmlns, and forgives an `&`.
+    function finishSvg(svgText, win, sanitize = makeInert, written = false) {
         const svgEl = new win.DOMParser().parseFromString(String(svgText), 'text/html').querySelector('svg')
-        if (!svgEl) throw new Error('The drawing came back empty.')
+        if (!svgEl) throw new Error(written ? 'There is no drawing in this block.' : 'The drawing came back empty.')
         // The HTML parser keeps `xmlns` on HTML elements (HTML labels' <div>s) as a plain attribute, which the
         // serializer can write a second time beside its own declaration: an XML error, so a broken image.
         svgEl.querySelectorAll('*').forEach((el) => {
             if (el.namespaceURI === XHTML_NS) el.removeAttribute('xmlns')
         })
-        const size = sizeSvg(svgEl)
+        const size = written ? sizeWritten(svgEl) : sizeSvg(svgEl)
         const serializer = new win.XMLSerializer()
         const root = parseSvgDocument(serializer.serializeToString(svgEl), win)
         sanitize(root)
@@ -299,15 +386,19 @@
         if (findActive(check).length > 0) throw new Error(REFUSAL)
         sanitize(check)
         if (serializer.serializeToString(check) !== svg) throw new Error(REFUSAL)
-        return { svg, ...size }
+        if (!written) return { svg, ...size }
+        refuseTooMany(check)
+        return { svg, ...size, covered: coversItself(check) }
     }
 
     function readRequest(data) {
         if (!data || typeof data !== 'object' || data.type !== 'render') return null
-        const { id, text, theme, htmlLabels } = data
+        const { id, text, theme, htmlLabels, kind = 'mermaid' } = data
         if (typeof id !== 'string' || typeof text !== 'string') return null
+        if (kind === 'svg') return { id, text, kind }
+        if (kind !== 'mermaid') return null
         if (!THEMES.includes(theme) || typeof htmlLabels !== 'boolean') return null
-        return { id, text, theme, htmlLabels }
+        return { id, text, kind, theme, htmlLabels }
     }
 
     function errorText(err) {
@@ -333,6 +424,15 @@
         let queue = Promise.resolve()
 
         async function draw(req) {
+            if (req.kind === 'svg') {
+                try {
+                    post({ type: 'result', id: req.id, ...finishSvg(req.text, win, makeInert, true) })
+                } catch (err) {
+                    const message = errorText(err)
+                    post({ type: 'error', id: req.id, message: message === REFUSAL ? REFUSED_DRAWING : message })
+                }
+                return
+            }
             count += 1
             const renderId = `nrd-${count}`
             try {
@@ -371,7 +471,7 @@
         return stop
     }
 
-    globalThis.__nrMermaidFrame = { SECURE_KEYS, buildConfig, sizeSvg, makeInert, findActive, finishSvg, start }
+    globalThis.__nrMermaidFrame = { SECURE_KEYS, buildConfig, sizeSvg, sizeWritten, makeInert, findActive, finishSvg, start }
 
     // `origin` is the string 'null' only for an opaque origin. Anything else, including a browser that doesn't
     // report one, refuses: the page then sees no `ready` and times out, rather than the frame silently losing its
