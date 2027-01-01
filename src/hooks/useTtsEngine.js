@@ -1,13 +1,16 @@
-import { useState, useEffect, useEffectEvent, useRef, useCallback } from 'react';
+import { useState, useEffect, useEffectEvent, useMemo, useRef, useCallback } from 'react';
 import { useOfflinePages } from './useOfflinePages';
 import { KOKORO_VOICES } from '../constants';
 import { apiFetch } from '../utils/apiFetch';
 import { refusalMessage } from '../lib/apiErrors';
 import { markdownToSpeech } from '../utils/markdownToSpeech';
 import { concatWavs } from '../utils/wavConcat';
+import { sentencePieces } from '../lib/speech/pieces';
 
 const CHAT_VOICE_PATH = '/v1/chat/voice';
 const VOICE_TOAST_GAP_MS = 10000;   // one refusal toast for a run of refused sentences
+const NO_PIECE = { index: -1, piece: 0 };
+const clipKey = ({ index, piece }) => `${index}.${piece}`;
 
 /**
  * Manages TTS playback engine: audio caching, buffering, playback loop,
@@ -65,7 +68,23 @@ export function useTtsEngine({
     const [bookProgress, setBookProgress] = useState(null);
     const bookAbortRef = useRef(null);
 
-    const audioCache = useRef(new Map());
+    // A long sentence is read in pieces: whole, it took longer to voice than the time limit, so the Reader was silent
+    // through three tries and then gave up on the voice. The place in the document still counts sentences
+    // (playbackIndexRef); `pieceRef` is the piece last begun, and of which sentence.
+    const pieces = useMemo(() => textItems.map(sentencePieces), [textItems]);
+    const pieceRef = useRef(NO_PIECE);
+    // Where the reading is. After a jump to another sentence the last piece is no longer part of it.
+    const placeNow = () => (pieceRef.current.index === playbackIndexRef.current
+        ? pieceRef.current : { index: playbackIndexRef.current, piece: Infinity });
+    // The sentence's next piece, else the next sentence with something to say; past the last one, the page's end.
+    const placeAfter = ({ index, piece }) => {
+        if (piece + 1 < (pieces[index]?.length ?? 0)) return { index, piece: piece + 1 };
+        let next = index + 1;
+        while (next < pieces.length && pieces[next].length === 0) next += 1;
+        return { index: next, piece: 0 };
+    };
+
+    const audioCache = useRef(new Map());   // by clipKey
     // Bumped by clearCache: a clip whose synthesis started under an older
     // generation belongs to text that's no longer on screen (v2.2 Task B).
     const cacheGenRef = useRef(0);
@@ -85,7 +104,10 @@ export function useTtsEngine({
         const previous = loadedUrlRef.current;
         audioRef.current.src = url;
         loadedUrlRef.current = url;
-        if (previous && previous !== url) URL.revokeObjectURL(previous);
+        if (!previous || previous === url) return;
+        URL.revokeObjectURL(previous);
+        // A clip that was left before its end is still in the cache, and choosing its sentence again would play nothing.
+        audioCache.current.forEach((cached, key) => { if (cached === previous) audioCache.current.delete(key); });
     }, []);
 
     // Pure synthesis: returns a blob URL (or null on error). `synthesizeText` is Kokoro, for reader playback,
@@ -309,26 +331,28 @@ export function useTtsEngine({
 
     const offline = useOfflinePages({
         owner: readerId, docLoadId, fileName: pdfFileName, voice: selectedVoice, speed: playbackSpeed,
-        server: isLocalhost, page: currentPage, sentences: textItems,
+        server: isLocalhost, page: currentPage, sentences: pieces,
         ready: textItemsPage === currentPage && !isPlaying && !isDownloading && !bookProgress && backendAvailable !== false,
         synthesize: synthesizeText, timeout: requestTimeout, release: releaseOffline,
     });
     const { getPage } = offline;
 
-    const fetchAudio = async (index) => {
-        if (index < 0 || index >= textItems.length) return null;
-        if (audioCache.current.has(index)) return audioCache.current.get(index);
+    const fetchAudio = async (place) => {
+        const text = pieces[place.index]?.[place.piece];
+        if (!text) return null;
+        const key = clipKey(place);
+        if (audioCache.current.has(key)) return audioCache.current.get(key);
 
-        const clip = getPage(currentPage)?.[index];
+        const clip = getPage(currentPage)?.[place.index]?.[place.piece];
         if (clip) {
             const url = URL.createObjectURL(clip);
-            audioCache.current.set(index, url);
+            audioCache.current.set(key, url);
             return url;
         }
 
-        // If there's already a request in flight for this index, wait for it
-        if (pendingRequests.current.has(index)) {
-            return pendingRequests.current.get(index);
+        // If there's already a request in flight for this piece, wait for it
+        if (pendingRequests.current.has(key)) {
+            return pendingRequests.current.get(key);
         }
 
         const gen = cacheGenRef.current;
@@ -336,7 +360,7 @@ export function useTtsEngine({
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), requestTimeout * 1000);
             try {
-                const url = await synthesizeText(textItems[index], {
+                const url = await synthesizeText(text, {
                     voice: selectedVoice,
                     speed: playbackSpeed,
                     signal: controller.signal,
@@ -344,19 +368,19 @@ export function useTtsEngine({
                 if (url && gen !== cacheGenRef.current) {
                     // The page changed while this was synthesized: the clip is
                     // for text no longer shown, so it's dropped, not cached
-                    // under the same index of the new page.
+                    // under the same place of the new page.
                     URL.revokeObjectURL(url);
                     return null;
                 }
-                if (url) audioCache.current.set(index, url);
+                if (url) audioCache.current.set(key, url);
                 return url;
             } finally {
                 clearTimeout(timeoutId);
-                if (gen === cacheGenRef.current) pendingRequests.current.delete(index);
+                if (gen === cacheGenRef.current) pendingRequests.current.delete(key);
             }
         })();
 
-        pendingRequests.current.set(index, fetchPromise);
+        pendingRequests.current.set(key, fetchPromise);
         return fetchPromise;
     };
 
@@ -364,16 +388,11 @@ export function useTtsEngine({
     // start-up check found it unreachable (backendAvailable false), or it failed three times mid-read.
     const usesServerVoice = () => isLocalhost && (getPage(currentPage) || (backendAvailable !== false && !kokoroDownRef.current));
 
-    const prefetchBuffer = useCallback(async (currentIndex) => {
-        if (!usesServerVoice()) return;
-        for (let i = 1; i <= 2; i++) {
-            const target = currentIndex + i;
-            if (target < textItems.length && !audioCache.current.has(target)) {
-                fetchAudio(target);
-            }
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [textItems, selectedVoice, playbackSpeed, isLocalhost, backendAvailable, currentPage, getPage]);
+    const prefetchBuffer = (place) => {
+        const next = placeAfter(place);
+        fetchAudio(next);
+        fetchAudio(placeAfter(next));
+    };
 
     // --- PLAYBACK CONTROLS ---
     const handlePlayPause = () => {
@@ -391,6 +410,7 @@ export function useTtsEngine({
             if (!userPaused && !pausedForChat && currentSentenceIndex >= 0) {
                 playbackIndexRef.current = currentSentenceIndex < textItems.length
                     ? currentSentenceIndex - 1 : -1;
+                pieceRef.current = NO_PIECE;
             }
             setIsPlaying(true);
             retryCountRef.current = 0;
@@ -452,16 +472,32 @@ export function useTtsEngine({
         setUserPaused(false);
         setIsPlaying(false);
         playbackIndexRef.current = -1;
+        pieceRef.current = NO_PIECE;
         setCurrentSentenceIndex(-1);
         audioRef.current.pause();
         window.speechSynthesis.cancel();
         setStatus("Playback Stopped");
     };
 
-    // Skip stops the sentence being heard, and a stopped clip never fires "ended", which is what the loop
-    // continues from. So Skip restarts the loop itself (loopNonce); the loop reads the sentence after
-    // playbackIndexRef. If nothing was audible yet (the next sentence was still being generated), that one is
-    // passed over too, or Skip would only start it again.
+    // Read a sentence someone chose, now. What is being heard stops, with the rest of a long sentence, and a stopped
+    // clip never fires "ended", which is what the loop continues from. So this restarts the loop itself (loopNonce);
+    // the loop reads the sentence after playbackIndexRef.
+    const readFrom = (index) => {
+        audioRef.current.pause();
+        window.speechSynthesis.cancel();
+        pausedReaderUrl.current = null;
+        playbackIndexRef.current = index - 1;
+        pieceRef.current = NO_PIECE;
+        setCurrentSentenceIndex(index - 1);
+        setPausedForChat(false);
+        setUserPaused(false);
+        setIsPlaying(true);
+        setLoopNonce(n => n + 1);
+    };
+
+    // Skip reads the sentence after the one being heard. If nothing was audible yet (the next sentence was still being
+    // generated), that one is passed over too, or Skip would only start it again. Between two pieces of a long
+    // sentence, the rest of it is.
     const skipToNextSentence = () => {
         const heard = playbackIndexRef.current;
         if (!isPlaying) {
@@ -473,13 +509,9 @@ export function useTtsEngine({
             return;
         }
         const audible = !audioRef.current.paused || window.speechSynthesis.speaking;
-        const next = audible ? heard + 1 : heard + 2;
-        if (next > textItems.length - 1) return;
-        audioRef.current.pause();
-        window.speechSynthesis.cancel();
-        playbackIndexRef.current = next - 1;
-        setCurrentSentenceIndex(next - 1);
-        setLoopNonce(n => n + 1);
+        const coming = placeAfter(placeNow()).index;
+        const next = audible || coming === heard ? heard + 1 : coming + 1;
+        if (next <= textItems.length - 1) readFrom(next);
     };
 
     // A page turned while reading (the arrows, a chapter, a citation): the old page's sentence stops now and
@@ -493,6 +525,7 @@ export function useTtsEngine({
         // the new document's restored sentence even if its page differs.
         if (loopDocumentRef.current !== docLoadId) {
             loopDocumentRef.current = docLoadId;
+            pieceRef.current = NO_PIECE;
             loopPageRef.current = currentPage;
             pageDirectionRef.current = 1;
             return;
@@ -500,6 +533,7 @@ export function useTtsEngine({
         if (loopPageRef.current === currentPage) return;
         pageDirectionRef.current = currentPage < loopPageRef.current ? -1 : 1;
         loopPageRef.current = currentPage;
+        pieceRef.current = NO_PIECE;
         if (!isPlaying) return;
         audioRef.current.pause();
         window.speechSynthesis.cancel();
@@ -521,7 +555,7 @@ export function useTtsEngine({
             // from a page change, skip, or handoff to chat.
             const url = loadedUrlRef.current;
             if (!active || !isPlayingRef.current || !player.paused || player.ended ||
-                !url || audioCache.current.get(playbackIndexRef.current) !== url) return;
+                !url || audioCache.current.get(clipKey(placeNow())) !== url) return;
             pausedReaderUrl.current = url;
             setIsPlaying(false);
             setUserPaused(true);
@@ -530,10 +564,10 @@ export function useTtsEngine({
         player.addEventListener('pause', holdClip);
 
         const playLoop = async () => {
-            const nextIdx = playbackIndexRef.current + 1;
+            const place = placeAfter(placeNow());
 
-            if (nextIdx >= textItems.length) {
-                if (textItems.length === 0 && pageDirectionRef.current < 0 && currentPage > 1) {
+            if (place.index >= textItems.length) {
+                if (pieces.every((said) => said.length === 0) && pageDirectionRef.current < 0 && currentPage > 1) {
                     // Paging backwards by hand onto a page with nothing to read: keep going backwards, or
                     // the reader could never get past it while reading.
                     setStatus("Changing Page...");
@@ -561,26 +595,31 @@ export function useTtsEngine({
                 return;
             }
 
-            const textToRead = textItems[nextIdx];
-            prefetchBuffer(nextIdx);
+            const begin = () => {
+                playbackIndexRef.current = place.index;
+                pieceRef.current = place;
+                setCurrentSentenceIndex(place.index);
+            };
 
             if (usesServerVoice()) {
                 setStatus("Generating Voice...");
-                const url = await fetchAudio(nextIdx);
+                // Asked for first: the server voices one text at a time, in the order they come.
+                const wanted = fetchAudio(place);
+                prefetchBuffer(place);
+                const url = await wanted;
                 if (!active) return;
 
                 // Commit position only after confirming effect is still active
-                // (prevents StrictMode double-run from skipping sentences)
-                playbackIndexRef.current = nextIdx;
-                setCurrentSentenceIndex(nextIdx);
-
+                // (prevents StrictMode double-run from skipping sentences), and only with a sound: until then
+                // the loop, now or after a pause, comes back to this same piece.
                 if (url) {
+                    begin();
                     retryCountRef.current = 0;
                     setStatus("Reading...");
                     loadReaderAudio(url);
                     audioRef.current.onended = () => {
-                        // Revoked when the next sentence replaces it.
-                        audioCache.current.delete(nextIdx);
+                        // Revoked when the next clip replaces it.
+                        audioCache.current.delete(clipKey(place));
                         if (active) playLoop();
                     };
                     player.play().catch(() => {
@@ -593,11 +632,10 @@ export function useTtsEngine({
                     if (retryCountRef.current >= 3) {
                         retryCountRef.current = 0;
                         if (typeof window.speechSynthesis?.speak === 'function') {
-                            // Carry on with the browser's own voice, from this same sentence.
+                            // Carry on with the browser's own voice, from this same piece.
                             kokoroDownRef.current = true;
-                            playbackIndexRef.current = nextIdx - 1;
                             showToast('The voice server isn\'t answering. Reading with the browser\'s voice.', 6000);
-                            if (active) playLoop();
+                            playLoop();
                         } else {
                             stopPlayback();
                             setStatus("Connection failed");
@@ -606,18 +644,15 @@ export function useTtsEngine({
                     } else {
                         setStatus(`Connection Error — Retry ${retryCountRef.current}/3...`);
                         setTimeout(() => {
-                            if (!active) return;
-                            playbackIndexRef.current = nextIdx - 1;   // the same sentence again, not the next
-                            playLoop();
+                            if (active) playLoop();
                         }, 2000);
                     }
                 }
             } else {
                 // System voice — commit position immediately (no async gap)
-                playbackIndexRef.current = nextIdx;
-                setCurrentSentenceIndex(nextIdx);
+                begin();
                 setStatus("Using System Voice...");
-                const ut = new SpeechSynthesisUtterance(textToRead);
+                const ut = new SpeechSynthesisUtterance(pieces[place.index][place.piece]);
                 ut.rate = playbackSpeed;
                 ut.onend = () => {
                     if (active) playLoop();
@@ -632,7 +667,7 @@ export function useTtsEngine({
         const resume = pausedReaderUrl.current;
         pausedReaderUrl.current = null;
         if (resume && resume === loadedUrlRef.current &&
-                resume === audioCache.current.get(playbackIndexRef.current) && !audioRef.current.ended) {
+                resume === audioCache.current.get(clipKey(placeNow())) && !audioRef.current.ended) {
             audioRef.current.play().catch(() => {
                 if (!active) return;
                 pausedReaderUrl.current = resume;
@@ -653,7 +688,7 @@ export function useTtsEngine({
             // This run replaced the one that started the clip being heard (the page's text was handed over
             // again): the clip's "ended" must continue THIS loop, or the narration ends with it.
             audioRef.current.onended = () => {
-                audioCache.current.delete(playbackIndexRef.current);
+                audioCache.current.delete(clipKey(placeNow()));
                 if (active) playLoop();
             };
         } else if (speaking && utteranceRef.current) {
@@ -1145,6 +1180,7 @@ export function useTtsEngine({
         handlePlayPause,
         pauseNarration,
         stopPlayback,
+        readFrom,
         skipToNextSentence,
         readSelection,
         stopSelectionRead,

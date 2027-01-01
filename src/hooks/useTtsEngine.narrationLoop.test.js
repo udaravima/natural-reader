@@ -4,6 +4,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 vi.mock('../utils/apiFetch', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from '../utils/apiFetch';
 import { useTtsEngine } from './useTtsEngine';
+import { sentencePieces } from '../lib/speech/pieces';
 
 // The reader's narration loop continues from a sentence's "ended" event. Anything that stops the audio another
 // way (Skip, a page turned by hand) or leaves the loop nothing to play (a page with no sentences) used to end
@@ -213,6 +214,14 @@ describe('the narration loop keeps going', () => {
         expect(update(2)).toBe(1);
     });
 
+    it('a page that holds only lines counts as one with nothing to read, in both directions', async () => {
+        const h = start({ currentPage: 3 });
+        await play(h);
+        h.rerender(h.props({ currentPage: 2, textItems: ['____________'], textItemsPage: 2, currentSentenceIndex: -1 }));
+        await waitFor(() => expect(h.setCurrentPage).toHaveBeenCalled());
+        expect(h.setCurrentPage.mock.calls.at(-1)[0](2)).toBe(1);
+    });
+
     it('an empty last page ends the document instead of hanging', async () => {
         const h = start({ numPages: 2 });
         await play(h);
@@ -248,5 +257,205 @@ describe('the narration loop keeps going', () => {
         await waitFor(() => expect(spoken).toEqual(['One.']));
         expect(h.result.current.isPlaying).toBe(true);
         expect(h.showToast.mock.calls.some(([m]) => /browser/i.test(m))).toBe(true);
+    });
+
+    // Whole, a long sentence took longer to voice than the time limit: 45 s of silence, and then the browser's voice
+    // for the rest of the document.
+    describe('a long sentence', () => {
+        const LONG = `${Array.from({ length: 90 }, (_, i) => `part ${i}`).join(', ')}.`;      // over 700 characters
+        const PIECES = sentencePieces(LONG);
+        const items = ['One.', LONG, 'Three.'];
+        let holding;      // texts whose voice doesn't come until `release`
+        let release;
+        const asked = () => apiFetch.mock.calls.map(([, , , init]) => JSON.parse(init.body).text);
+        // The text of each clip that was played, by way of its blob.
+        const heard = [];
+        const finish = () => {
+            const audio = [...playing][0];
+            playing.delete(audio);
+            act(() => { audio.onended(); });
+        };
+        const nothingMore = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+
+        beforeEach(() => {
+            heard.length = 0;
+            holding = null;
+            const texts = new Map();
+            let n = 0;
+            URL.createObjectURL = vi.fn((blob) => { const url = `blob:long/${++n}`; texts.set(url, blob); return url; });
+            HTMLMediaElement.prototype.play.mockImplementation(function play() {
+                plays += 1;
+                playing.add(this);
+                heard.push(texts.get(this.src));
+                return Promise.resolve();
+            });
+            vi.stubGlobal('fetch', async (data) => ({ blob: async () => atob(data.split(',')[1]) }));   // the "clip" is its text
+            apiFetch.mockImplementation(async (host, port, path, init) => {
+                const { text } = JSON.parse(init.body);
+                if (failSynth === true || failSynth === text) throw new Error('down');
+                if (holding === text) await new Promise((resolve) => { release = resolve; });
+                return { ok: true, json: async () => ({ audio_base64: btoa(text) }) };
+            });
+        });
+        afterEach(() => { vi.unstubAllGlobals(); });
+
+        const at = async (h, count) => {
+            await waitFor(() => expect(plays).toBe(count));
+            h.rerender(h.props({ textItems: items, currentSentenceIndex: h.state.index }));
+        };
+        const begin = async (upTo = 1) => {
+            const h = start({ textItems: items });
+            act(() => { h.result.current.setIsPlaying(true); });
+            await at(h, 1);
+            for (let n = 2; n <= upTo; n += 1) { finish(); await at(h, n); }
+            return h;
+        };
+
+        it('is read in pieces, with nothing left out, and stays one sentence on the page', async () => {
+            expect(PIECES.length).toBeGreaterThan(2);
+            const h = await begin();
+            for (let n = 0; n < PIECES.length; n += 1) {
+                finish();
+                await at(h, n + 2);
+                expect(h.state.index).toBe(1);
+            }
+            finish();
+            await at(h, PIECES.length + 2);
+            expect(h.state.index).toBe(2);
+            expect(heard).toEqual(['One.', ...PIECES, 'Three.']);
+            expect(asked()).toEqual(heard);      // each once, and in the order they are read: what is waited for comes first
+        });
+
+        it('goes on with its next piece after a pause while that piece was being voiced', async () => {
+            holding = PIECES[1];
+            const h = await begin(2);
+            finish();
+            await nothingMore();
+            act(() => h.result.current.handlePlayPause());
+            await act(async () => { release(); });
+            expect(plays).toBe(2);
+            act(() => h.result.current.handlePlayPause());
+            await waitFor(() => expect(heard).toEqual(['One.', PIECES[0], PIECES[1]]));
+        });
+
+        it('goes on in the same piece after a pause in the middle of it', async () => {
+            const h = await begin(3);
+            const [audio] = playing;
+            const src = audio.src;
+            act(() => h.result.current.handlePlayPause());
+            expect(playing.size).toBe(0);
+            act(() => h.result.current.handlePlayPause());
+            await waitFor(() => expect(plays).toBe(4));
+            expect(audio.src).toBe(src);
+            finish();
+            await waitFor(() => expect(heard.at(-1)).toBe(PIECES[2]));
+        });
+
+        it('Skip leaves the rest of it out, in a piece and between two', async () => {
+            const h = await begin(2);
+            act(() => { h.result.current.skipToNextSentence(); });
+            await waitFor(() => expect(heard).toEqual(['One.', PIECES[0], 'Three.']));
+            h.unmount();
+            playing.clear();
+            plays = 0;
+            heard.length = 0;
+            holding = PIECES[1];
+            const between = await begin(2);
+            finish();
+            await nothingMore();
+            act(() => { between.result.current.skipToNextSentence(); });
+            await waitFor(() => expect(heard).toEqual(['One.', PIECES[0], 'Three.']));
+            expect(between.state.index).toBe(2);
+        });
+
+        it.each([
+            ['while it is read', () => {}],
+            ['while it is paused', (h) => h.result.current.handlePlayPause()],
+            ['after Stop', (h) => h.result.current.stopPlayback()],
+        ])('is left at once for the sentence someone chooses, %s', async (_when, before) => {
+            const h = await begin(2);
+            act(() => before(h));
+            h.rerender(h.props({ textItems: items, currentSentenceIndex: h.state.index }));
+            act(() => h.result.current.readFrom(2));
+            await waitFor(() => expect(heard).toEqual(['One.', PIECES[0], 'Three.']));
+            expect(h.state.index).toBe(2);
+            expect(playing.size).toBe(1);
+            expect(h.result.current.isPlaying).toBe(true);
+        });
+
+        it('can be chosen again after it was left: its sound is not one that was let go', async () => {
+            const h = await begin(2);
+            const gone = new Set();
+            URL.revokeObjectURL.mockImplementation((url) => gone.add(url));
+            act(() => { h.result.current.skipToNextSentence(); });
+            await waitFor(() => expect(heard.at(-1)).toBe('Three.'));
+            act(() => h.result.current.readFrom(1));
+            await waitFor(() => expect(heard.at(-1)).toBe(PIECES[0]));
+            expect(gone.has([...playing][0].src)).toBe(false);
+        });
+
+        it('starts again from its first piece when it is the one chosen', async () => {
+            const h = await begin(3);
+            act(() => h.result.current.readFrom(1));
+            await waitFor(() => expect(heard).toEqual(['One.', PIECES[0], PIECES[1], PIECES[0]]));
+            finish();
+            await waitFor(() => expect(heard.at(-1)).toBe(PIECES[1]));
+        });
+
+        it('is left behind when another sentence is chosen after the reading was halted for a document', async () => {
+            const h = await begin(2);
+            act(() => h.result.current.pauseNarration());
+            h.rerender(h.props({ textItems: items, currentSentenceIndex: 2 }));
+            act(() => h.result.current.handlePlayPause());
+            await waitFor(() => expect(heard).toEqual(['One.', PIECES[0], 'Three.']));
+        });
+
+        it('is left behind with its page: the same place on the next page is another sentence', async () => {
+            const h = await begin(2);
+            act(() => h.result.current.handlePlayPause());
+            const next = { currentPage: 2, textItemsPage: 2, textItems: ['New one.', LONG, 'New three.'] };
+            h.rerender(h.props({ ...next, currentSentenceIndex: -1 }));
+            act(() => { h.setCurrentSentenceIndex(1); });
+            h.rerender(h.props({ ...next, currentSentenceIndex: 1 }));
+            act(() => { h.result.current.setIsPlaying(true); });
+            await waitFor(() => expect(heard).toEqual(['One.', PIECES[0], 'New three.']));
+        });
+
+        it('goes on when the same page is handed over again in the middle of it', async () => {
+            const h = await begin(2);
+            h.rerender(h.props({ textItems: [...items], currentSentenceIndex: 1 }));
+            finish();
+            await waitFor(() => expect(heard).toEqual(['One.', PIECES[0], PIECES[1]]));
+        });
+
+        it('goes over to the browser voice at the piece the server had no voice for', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            failSynth = PIECES[1];
+            await begin(2);
+            finish();
+            await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
+            await waitFor(() => expect(spoken).toEqual([PIECES[1]]));
+            expect(heard).toEqual(['One.', PIECES[0]]);
+        });
+    });
+
+    it('a pause between two tries loses nothing: Play tries the same sentence again', async () => {
+        failSynth = true;
+        const h = start();
+        act(() => { h.result.current.setIsPlaying(true); });
+        await waitFor(() => expect(h.setStatus).toHaveBeenCalledWith(expect.stringContaining('Retry 1/3')));
+        act(() => h.result.current.handlePlayPause());
+        failSynth = false;
+        act(() => h.result.current.handlePlayPause());
+        await waitFor(() => expect(plays).toBe(1));
+        expect(h.state.index).toBe(0);
+    });
+
+    it('what holds no letter and no number is passed over: the voice has no sound for it', async () => {
+        const h = start({ textItems: ['____________', 'One.', '. . . . . .', 'Two.'] });
+        act(() => { h.result.current.setIsPlaying(true); });
+        await waitFor(() => expect(plays).toBe(1));
+        expect(h.state.index).toBe(1);
+        expect(apiFetch.mock.calls.map(([, , , init]) => JSON.parse(init.body).text)).toEqual(['One.', 'Two.']);
     });
 });

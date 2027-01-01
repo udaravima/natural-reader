@@ -7,9 +7,12 @@ import { createCodeHider, hideCode as hideBlocks } from '../../utils/codeHider';
  * longer than the browser waits (Settings → Voice & reading → Request timeout) and was never heard.
  *
  * A list item or a table row is a piece of its own, and a longer text is cut at a comma. Anything else is said exactly
- * as it was before. Phone calls cut their own (server/phone/sentences.py) and the Reader has src/utils/segmentation.js.
+ * as it was before. Phone calls cut their own (server/phone/sentences.py). The Reader's sentences come from
+ * src/utils/segmentation.js, and citations and highlights count them, so a long one stays one sentence there and only
+ * its sound comes in pieces (`sentencePieces`).
  */
 const MAX_CHARS = 250;   // about 3 s to make, and 15 s of sound
+const WHOLE_CHARS = 400; // the Reader's: a document's sentence up to here sounds best in one breath, and takes 4 s to make
 const MIN_CHARS = 40;    // a few words cut off at a comma sound clipped
 
 const FENCE = /```[\s\S]*?```/g;
@@ -86,6 +89,12 @@ export function speechPieces(raw, start = 0) {
       return { text, end: said > half ? start + stop : before };
     });
   });
+}
+
+/** One sentence of the Reader in the pieces it is read in: itself, unless it is long. None when it has nothing to say. */
+export function sentencePieces(sentence) {
+  const pieces = sentence.length <= WHOLE_CHARS ? [sentence] : cutLong(sentence.replace(/\s+/g, ' ').trim());
+  return pieces.filter(sayable);
 }
 
 /** What the chat says of a reply, or of a part of it: its sentences, list items and rows, in pieces. */

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- The Reader reads a very long sentence in parts, cut at a comma, and keeps the whole sentence highlighted. Before, it was silent for about 45 seconds, often from the sentence before, and then went on in the browser's own voice. Pages saved for offline listening are cut the same way.
+- The Reader asks for the sentence it needs now before it prepares the next ones, and passes over a line with nothing to say, such as a row of underscores.
+- Pausing while the Reader waits for the voice no longer loses the sentence it was waiting for.
+- Choosing a sentence, in the list or with **Continue from here**, starts it straight away. Before, if the Reader was already reading, it kept on with the old sentence. A sentence you skipped can be chosen again.
 - `WEB_SEARCH_MAX_RESPONSE_BYTES` counts a web page after unpacking. A page compressed more than once, or in another way than gzip or deflate, is not read, and a page's text encoding must be one that web pages use.
 
 ## [2.33.0] — 2027-01-01

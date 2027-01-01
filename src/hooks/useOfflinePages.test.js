@@ -5,7 +5,7 @@ import { AUDIO_LIMIT, useOfflinePages } from './useOfflinePages';
 function start(synthesize = vi.fn(async () => new Blob(['audio']))) {
     const release = vi.fn();
     const props = { owner: 'reader', fileName: 'sample.txt', docLoadId: 1, page: 1, server: true,
-        ready: true, sentences: ['One.', 'Two.'], timeout: 30, synthesize, release };
+        ready: true, sentences: [['One.'], ['Two.']], timeout: 30, synthesize, release };
     return { ...renderHook(useOfflinePages, { initialProps: props }), props, release };
 }
 
@@ -21,6 +21,15 @@ it('only saves by request, retains pages across navigation and deletes on demand
     expect(result.current.used).toBe(0);
     expect(result.current.getPage(1)).toBeUndefined();
     expect(release).toHaveBeenCalledOnce();
+});
+
+it('keeps the clips of a long sentence together, each with its own time limit', async () => {
+    const { result, props, rerender } = start(vi.fn(async (text) => new Blob([text])));
+    rerender({ ...props, sentences: [['First half,', 'second half.'], [], ['Two.']] });
+    await act(() => result.current.save());
+    const texts = await Promise.all(result.current.getPage(1).map((said) => Promise.all(said.map((clip) => clip.text()))));
+    expect(texts).toEqual([['First half,', 'second half.'], [], ['Two.']]);
+    expect(new Set(props.synthesize.mock.calls.map(([, { signal }]) => signal)).size).toBe(3);
 });
 
 it('rejects a partial page over the limit without losing an earlier page', async () => {

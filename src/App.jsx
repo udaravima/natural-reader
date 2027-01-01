@@ -723,9 +723,8 @@ export default function App() {
   };
 
   const handleMobileSentenceClick = (index) => {
-    setCurrentSentenceIndex(index - 1);
     stopSpeaking();
-    ttsEngine.setIsPlaying(true);
+    ttsEngine.readFrom(index);
     if (effectiveIsMobile) setSidebarOpen(false);
   };
 
@@ -735,10 +734,8 @@ export default function App() {
   };
 
   const continueFromHere = (sentenceIndex) => {
-    setCurrentSentenceIndex(sentenceIndex - 1);
-    playbackIndexRef.current = sentenceIndex - 1;
     stopSpeaking();
-    ttsEngine.setIsPlaying(true);
+    ttsEngine.readFrom(sentenceIndex);
     setContextMenu(null);
     setStatus(`Starting from sentence ${sentenceIndex + 1}`);
   };

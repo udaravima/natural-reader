@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export const AUDIO_LIMIT = 24 * 1024 * 1024;
 
-// Keep only complete pages, in this tab. The normal player owns the
+// Keep only complete pages, in this tab. A page is its sentences, and each sentence the clips of its
+// pieces, as the player asks for them (`sentences` comes cut the same way). The normal player owns the
 // short-lived object URLs. Deleting a page also releases those URLs.
 export function useOfflinePages({ owner, docLoadId, fileName, voice, speed, server,
     page, sentences, ready, synthesize, timeout, release }) {
@@ -57,16 +58,20 @@ export function useOfflinePages({ owner, docLoadId, fileName, voice, speed, serv
         try {
             for (const sentence of sentences) {
                 setProgress(`Saving page ${page} · ${clips.length + 1} of ${sentences.length}`);
-                const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeout * 1000)]);
-                const blob = await synthesize(sentence, { signal, asBlob: true });
-                if (controller.signal.aborted) return;
-                if (!blob?.size || signal.aborted) throw new Error();
-                size += blob.size;
-                if (used + size > AUDIO_LIMIT) {
-                    setError('Page exceeds remaining space. Delete saved audio or try a shorter page.');
-                    return;
+                const said = [];
+                for (const piece of sentence) {
+                    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeout * 1000)]);
+                    const blob = await synthesize(piece, { signal, asBlob: true });
+                    if (controller.signal.aborted) return;
+                    if (!blob?.size || signal.aborted) throw new Error();
+                    size += blob.size;
+                    if (used + size > AUDIO_LIMIT) {
+                        setError('Page exceeds remaining space. Delete saved audio or try a shorter page.');
+                        return;
+                    }
+                    said.push(blob);
                 }
-                clips.push(blob);
+                clips.push(said);
             }
             pages.current.set(page, clips);
             setUsed(used + size);

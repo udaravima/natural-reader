@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createReplyCutter, replyTexts, speechPieces } from './pieces';
+import { createReplyCutter, replyTexts, speechPieces, sentencePieces } from './pieces';
 import { markdownToSpeech } from '../../utils/markdownToSpeech';
 
 const LIST = 'What to do:\n\n- **Clean** the lens\n- Oil the hinges\n- Count the lamps\n\nThen the round begins again.';
@@ -137,5 +137,22 @@ describe('createReplyCutter: a reply read while it is written', () => {
     cutter.clear();
     expect(cutter.feed('New one. ')).toEqual(['New one.']);
     expect(cutter.flush()).toEqual([]);
+  });
+});
+
+describe('a sentence of the Reader', () => {
+  it('is read whole up to 400 characters, exactly as it stands', () => {
+    for (const text of ['Short one.', `  Two  spaces, ${'a word, '.repeat(48)}`.slice(0, 400)]) expect(sentencePieces(text)).toEqual([text]);
+  });
+  it('comes in pieces of at most 250 when it is longer, with every word in its place', () => {
+    for (const text of [`${'one two, three; '.repeat(60)}end.`, 'word '.repeat(300).trim(), 'x'.repeat(1700), '\u6f22'.repeat(900)]) {
+      const pieces = sentencePieces(text);
+      expect(pieces.length).toBeGreaterThan(1);
+      expect(Math.max(...pieces.map((piece) => piece.length))).toBeLessThanOrEqual(251);
+      expect(pieces.join('').replace(/\s/g, '')).toBe(text.replace(/\s/g, ''));
+    }
+  });
+  it('has no piece when it says nothing', () => {
+    for (const text of ['', '______', '. . . . .', `${'- '.repeat(400)}`]) expect(sentencePieces(text)).toEqual([]);
   });
 });
