@@ -367,6 +367,13 @@ SPOKEN_RULE = (
     "headings, links or symbols.")
 
 
+# Talk only. SPOKEN_RULE's short first sentence invites "Let me check.", and a small model takes that for its answer. In
+# Talk those words aren't heard before the tool's answer anyway; on the phone they are, and fill the wait.
+TALK_TOOLS_FIRST = (
+    "When an answer needs a tool, call it straight away, before any words: never say that you will check or look "
+    "something up.")
+
+
 PHONE_RULE = (
     "This is a phone call: the caller only hears you. Don't cite sources: say no page "
     "numbers, document numbers, file names or file extensions (such as .md or .pdf), links, ids or symbols, and put "
@@ -449,7 +456,7 @@ def system_rules(doc: ReadableDoc | None, tools: Iterable[_Offered], *, has_pins
     if tools:
         parts.append(_TOOL_RESULTS_ARE_DATA)
     if spoken:
-        parts.append(SPOKEN_RULE)
+        parts.append(f"{SPOKEN_RULE} {TALK_TOOLS_FIRST}" if tools and not phone else SPOKEN_RULE)
         if not phone:
             parts.append("Reply in the language of the person's latest utterance unless they request another "
                          "language. Use natural speech in that language and its usual script, even when "

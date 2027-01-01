@@ -852,6 +852,19 @@ def test_phone_rule_only_on_phone_turns():
     assert PHONE_RULE not in system_rules(None, [], has_pins=False, spoken=True)
 
 
+def test_talk_is_told_to_call_a_tool_before_it_speaks():
+    """"keep the first sentence to a few words" alone made a small model answer "Let me check." and stop there: asked
+    "and the time." it called current_time 3 times in 10, and 10 in 10 with this rule (gemma4:e4b, 2027-01-01)."""
+    from server.chat.prompt import TALK_TOOLS_FIRST
+    clock = [TOOLS["current_time"]]
+    talk = system_rules(None, clock, has_pins=False, spoken=True)
+    assert TALK_TOOLS_FIRST in talk and talk.index("keep the first sentence") < talk.index(TALK_TOOLS_FIRST)
+    assert TALK_TOOLS_FIRST not in system_rules(None, [], has_pins=False, spoken=True)      # nothing to call
+    assert TALK_TOOLS_FIRST not in system_rules(None, clock, has_pins=False)                # a written answer
+    # A caller hears the words before a tool call at once (SentenceSplitter.end_step), and they fill the wait.
+    assert TALK_TOOLS_FIRST not in system_rules(None, clock, has_pins=False, spoken=True, phone=True)
+
+
 def test_the_clock_line_comes_before_the_live_line_and_only_with_the_tool():
     """"Anything about today" sends a question to the web: a question about the time must reach the clock first."""
     with_clock = system_rules(FIELD(), [*DOC_TOOLS, *AUTO_WEB, TOOLS["current_time"]], has_pins=False)
@@ -908,8 +921,8 @@ def _chat_rules_digest() -> str:
 
 
 # Today's chat and Talk rules, taken at 2b6fe87 before F2 (print _chat_rules_digest() from a scratch script). A
-# deliberate chat wording change updates the goldens above and this digest together (last updated for the app's "message" rule).
-CHAT_RULES_DIGEST = "ac46c8e54caafcb1a1b17c697b8565292d680201c3ea78a24b03908abc31f4dc"
+# deliberate chat wording change updates the goldens above and this digest together (last updated for TALK_TOOLS_FIRST).
+CHAT_RULES_DIGEST = "0397e1e9dc11c813a0371e887f7e7feb7d518680c3d5889b1e3f985dd3c96387"
 
 
 def test_the_chat_and_talk_rules_are_unchanged_by_the_phone_rules():
