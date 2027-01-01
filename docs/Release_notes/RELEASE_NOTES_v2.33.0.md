@@ -43,7 +43,7 @@ No migration, Keycloak upgrade or reindex. Schema 048 and browser extension
 - Small models draw simple things, not always well. An SVG in a document is drawn only from a code block marked `svg`.
 - With picture generation on, a model may offer a generated picture when you ask for an icon. Say "as an SVG" to get a drawing in the chat.
 - In Talk, a vague request such as "Can we test it?" doesn't always reach the clock on a small model.
-- The **Reader** can still pass over a very long sentence in silence. This release changes the chat and Talk only.
+- In the **Reader**, a very long sentence can still mean about 45 seconds of silence. It is then read in the browser's own voice, with a message that the server can't be reached. This release changes the chat and Talk only.
 - Not tested for this release: following the voice on a real phone with a real microphone, and Safari.
 
 ## Rollback
