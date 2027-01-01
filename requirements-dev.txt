@@ -6,4 +6,4 @@ pytest>=9.2.0,<10
 pytest-asyncio>=1.5.0,<2
 respx>=0.23,<1
 # scripts/eval_*.py read .env through it when it is there; their tests need it.
-python-dotenv>=1.0,<2
+python-dotenv>=1.2.5,<2
