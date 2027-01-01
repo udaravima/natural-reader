@@ -16,9 +16,13 @@ describe('markdownToSpeech takes linear time', () => {
         ['images with no closing parenthesis', '![a]('.repeat(20000)],
         ['newlines', '\n'.repeat(20000)],
     ])('on %s', (_, text) => {
-        const started = performance.now();
-        markdownToSpeech(text);
-        // Milliseconds. Quadratic rules took 180 to 1,400 on all but the dotted chain; linear ones take a few.
-        expect(performance.now() - started).toBeLessThan(100);
+        // Milliseconds. Quadratic rules took 180 to 1,400 on all but the dotted chain; linear ones take a few. One slow
+        // run is a busy machine pausing the test, a slow rule is slow every time: so the fastest of three counts.
+        const runs = [1, 2, 3].map(() => {
+            const started = performance.now();
+            markdownToSpeech(text);
+            return performance.now() - started;
+        });
+        expect(Math.min(...runs)).toBeLessThan(100);
     });
 });
