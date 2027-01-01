@@ -1,13 +1,29 @@
 import { createCodeHider } from './codeHider';
 
 // What may stand before the drawing in its file: an XML heading, a doctype, comments.
-const STARTS = /^\s*(?:<\?xml[^>]*>\s*|<!doctype[^>]*>\s*|<!--[\s\S]*?-->\s*)*<svg[\s>]/i;
+const BEFORE = /\s*(<\?xml|<!doctype|<!--)?/iy;
+const DRAWING = /<svg[\s>]/iy;
 const TAG = /<svg[\s>]|<\/svg>/gi;
 const MARKUP = new Set(['', 'xml', 'html', 'xhtml']);
 
+// Steps over them one by one. A single pattern for all of it takes twice as long with every comment more.
+function startsWithDrawing(code) {
+  let pos = 0;
+  for (;;) {
+    BEFORE.lastIndex = pos;
+    const [all, opens] = BEFORE.exec(code);
+    pos += all.length;
+    if (!opens) { DRAWING.lastIndex = pos; return DRAWING.test(code); }
+    const closes = opens === '<!--' ? '-->' : '>';
+    const end = code.indexOf(closes, pos);
+    if (end < 0) return false;
+    pos = end + closes.length;
+  }
+}
+
 // One <svg> from its first tag to the end of the text: two of them, or a page around one, is code to read.
 function isOneDrawing(code) {
-  if (!STARTS.test(code)) return false;
+  if (!startsWithDrawing(code)) return false;
   let open = 0;
   for (const tag of code.matchAll(TAG)) {
     open += tag[0][1] === '/' ? -1 : 1;
@@ -24,8 +40,9 @@ export function isSvgBlock(language, code) {
 
 const plain = (text) => text.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
-/** The author's own title or label, else only what it is. */
-export function svgAlt(code) {
+/** The author's own title or label, else only what it is. Both stand near the start: the rest isn't searched. */
+export function svgAlt(drawing) {
+  const code = drawing.slice(0, 10_000);
   const head = /<svg[^>]*>/i.exec(code)?.[0] ?? '';
   const title = plain(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(code)?.[1] ?? '') || /\saria-label=(["'])(.*?)\1/i.exec(head)?.[2].trim();
   return title ? `Drawing: ${title}` : 'Drawing';

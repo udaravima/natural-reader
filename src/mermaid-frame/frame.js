@@ -127,17 +127,27 @@
         const byId = new Map()
         const all = [root, ...root.querySelectorAll('*')]
         for (const el of all) if (el.id && !byId.has(el.id)) byId.set(el.id, el)
+        // What a <use> repeats, found as the browser finds it. The browser also follows a name written in % codes or
+        // broken up by tabs and line ends: no real drawing does that, and its copies would go uncounted.
+        const repeated = (use) => {
+            const href = use.getAttribute('href') || use.getAttributeNS(XLINK_NS, 'href') || ''
+            let end = href.length
+            while (end > 0 && href.charCodeAt(end - 1) <= 0x20) end -= 1
+            const name = href.slice(href.indexOf('#') + 1, end)
+            if (/[%\t\n\r]/.test(name)) throw new Error(REFUSAL)
+            return byId.get(name)
+        }
         const counts = new Map()
         // Children come after their parents in `all`, so from the end each element's children are counted before it.
         const count = (el, path) => {
             if (counts.has(el)) return counts.get(el)
-            if (path.has(el)) return 1 // a loop draws nothing
+            if (path.has(el)) throw new Error(REFUSAL) // parts that repeat each other: an error in SVG, and no true count
             if (path.size > 500) throw new Error(TOO_LARGE)
             path.add(el)
             let total = 1
             for (const child of el.children) total += count(child, path)
             if (el.localName === 'use') {
-                const target = byId.get((el.getAttribute('href') || el.getAttributeNS(XLINK_NS, 'href') || '').trim().slice(1))
+                const target = repeated(el)
                 if (target) total += count(target, path)
             }
             path.delete(el)

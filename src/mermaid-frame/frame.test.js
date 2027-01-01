@@ -626,8 +626,29 @@ describe('an SVG someone wrote', () => {
         expect(reply).toEqual({ type: 'error', id: 's1', message: 'The drawing is too large to show.' })
     })
 
-    it('is drawn when a part points at itself, which draws nothing', async () => {
-        expect((await draw(`<svg ${NS} viewBox="0 0 9 9"><g id="a"><use href="#a"/></g></svg>`)).type).toBe('result')
+    // The browser finds these parts all the same (`#%61` is `#a`), so their copies can't go uncounted.
+    it.each([
+        ['% codes', '#%61'],
+        ['a tab', '#&#9;a'],
+        ['a line end', '#a&#10;b'],
+    ])('is refused when it names a part with %s', async (_, href) => {
+        expect(await draw(`<svg ${NS} viewBox="0 0 9 9"><defs><path id="a" d="M0 0"/></defs><use href="${href}"/></svg>`))
+            .toEqual({ type: 'error', id: 's1', message: "This drawing can't be shown: its code is broken or not safe." })
+    })
+
+    it.each([['a', '#a'], ['a', ' #a '], ['a b', '#a b'], ['a\u00a0', '#a\u00a0']])('counts the copies of %j named as %j', async (id, href) => {
+        const part = `<g id="${id}">${'<path d="M0 0"/>'.repeat(300)}</g>`
+        expect(await draw(`<svg ${NS} viewBox="0 0 9 9"><defs>${part}</defs>${`<use href="${href}"/>`.repeat(200)}</svg>`))
+            .toEqual({ type: 'error', id: 's1', message: 'The drawing is too large to show.' })
+    })
+
+    // A count cut short at a loop is too low, and used again it hides what the other parts repeat.
+    it.each([
+        ['itself', '<g id="a"><use href="#a"/></g>'],
+        ['each other', '<defs><g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g></defs><use href="#b"/>'],
+    ])('is refused when parts repeat %s', async (_, inside) => {
+        expect(await draw(`<svg ${NS} viewBox="0 0 9 9">${inside}</svg>`))
+            .toEqual({ type: 'error', id: 's1', message: "This drawing can't be shown: its code is broken or not safe." })
     })
 
     it('says so when the block holds no drawing', async () => {

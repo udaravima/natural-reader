@@ -19,7 +19,16 @@ describe('which blocks are drawings', () => {
     ['jsx', SVG, false],
     ['text', SVG, false],
     ['python', 'print("<svg></svg>")', false],
+    ['xml', `<?xml version="1.0"?>\n<!DOCTYPE svg>\n<!-- a > b --><!---->\n${SVG}`, true],
+    ['xml', `<!-- never closed ${SVG}`, false],
   ])('%s %j: %s', (language, code, want) => expect(isSvgBlock(language, code)).toBe(want));
+
+  // One pattern for everything before the drawing took twice as long with each comment: 30 of them, 9 seconds.
+  it('answers at once for a block that starts with many comments', () => {
+    const comments = '<!-- a note --> \n'.repeat(30);
+    expect(isSvgBlock('html', `${comments}<p>Text</p>`)).toBe(false);
+    expect(isSvgBlock('html', comments + SVG)).toBe(true);
+  });
 });
 
 describe('its name for those who cannot see it', () => {
