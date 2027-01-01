@@ -6,36 +6,36 @@
 # run the tests, then regenerate constraints.txt (docs/DEPLOYMENT.md, "Pinned versions").
 
 # Core server
-fastapi>=0.166.0,<1
-uvicorn>=0.56.0,<1
+fastapi>=0.170.2,<1
+uvicorn>=0.58.0,<1
 # FastAPI brings Starlette, but its range is ours to hold: 1.0 answered a malformed upload with a 500
 # where 1.7 answers 400 (server/routers/speech.py).
-starlette>=1.10.0,<2
+starlette>=1.11.2,<2
 
 # Postgres + pgvector for chat sessions and (later) doc embeddings
-psycopg[binary,pool]>=3.3.10,<4
+psycopg[binary,pool]>=3.3.11,<4
 pgvector>=0.5.1,<0.6
 httpx>=0.29.0,<1
 
 # Multi-user auth: OIDC Relying Party (Authlib) + signed session cookie for the
 # transient OIDC flow state (itsdangerous, via Starlette SessionMiddleware).
-authlib>=1.9.11,<2
+authlib>=1.10.0,<2
 itsdangerous>=2.1,<3
 
 # Google Cloud speech, when a deployer configures it (server/google_cloud.py): service-account tokens only;
 # the calls are plain httpx.
-google-auth[requests]>=2.63.4,<3
+google-auth[requests]>=2.63.7,<3
 
 # Required by FastAPI to parse multipart/form-data PDF uploads.
-python-multipart>=0.0.34,<0.1
+python-multipart>=0.0.37,<0.1
 
 # Server-side text extraction (A1): PDF text per page, and a CommonMark+GFM
 # parser whose top-level blocks match the reader's mdast. All MIT-compatible;
 # never PyMuPDF (AGPL). The markdown parsers are capped at the next major:
 # block boundaries decide chunk pages, pinned by the parity fixtures.
-pypdfium2>=5.15.2,<6
-markdown-it-py>=4.3.0,<5
-mdit-py-plugins>=0.7.0,<1
+pypdfium2>=5.16.1,<6
+markdown-it-py>=4.4.0,<5
+mdit-py-plugins>=0.8.0,<1
 
 # HTML → clean text extraction for the web_search tool (strips nav/ads/boilerplate).
 trafilatura>=2.4.0,<3
@@ -48,8 +48,8 @@ kokoro-onnx>=0.3.9,<1
 faster-whisper>=1.2,<2
 # server/speech/audio.py imports these directly (decoding and resampling), so they are listed rather than
 # relying on faster-whisper to bring them.
-av>=19.0,<20
-numpy>=2.5.5,<3
+av>=19.1.0,<20
+numpy>=2.6.0,<3
 # server/speech/convert.py: one worker converts a model at a time (huggingface_hub brings it too).
 filelock>=3.32.7,<4
 
