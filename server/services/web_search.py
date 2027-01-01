@@ -12,11 +12,13 @@ the app lifecycle, a Semaphore bounding the parallel page fetches, and env-drive
 from __future__ import annotations
 
 import asyncio
+import codecs
 import ipaddress
 import logging
 import os
 import re
 import socket
+import zlib
 from dataclasses import dataclass
 from typing import Callable, Mapping
 from urllib.parse import urlparse
@@ -200,6 +202,53 @@ def _for_log(url: str, file_cap: int | None) -> str:
         return "?"
 
 
+# The text encodings web pages use, by Python's names for them. Python knows others, which aren't made for whole pages.
+_PAGE_ENCODING = re.compile(
+    r"ascii|utf-(8|16|32)(-sig|-[lb]e)?|iso8859-\d+|cp\d+|koi8-[rut]|mac-\w+|tis-620|gbk?|gb2312|gb18030|hz|big5(hkscs)?"
+    r"|euc_\w+|shift_jis\w*|iso2022_\w+|johab|kz1048|ptcp154")
+
+
+def _page_text(raw: bytes, encoding: str | None) -> str:
+    """The page's bytes as text, in the encoding it names when that is one pages use, else UTF-8."""
+    try:
+        name = codecs.lookup(encoding or "utf-8").name
+    except (LookupError, ValueError):
+        name = "utf-8"
+    return raw.decode(name if _PAGE_ENCODING.fullmatch(name) else "utf-8", errors="ignore")
+
+
+# A page is sent compressed at most once, in a way the standard library unpacks a little at a time.
+_PACKED = {"", "identity", "gzip", "x-gzip", "deflate"}
+
+
+async def _page_body(resp: httpx.Response) -> bytes:
+    """The first MAX_RESPONSE_BYTES of a page, counted after unpacking. It is unpacked here, in steps, and no further
+    than that: with `aiter_bytes` the HTTP library decides how much is unpacked."""
+    packing = resp.headers.get("content-encoding", "").strip().lower()
+    if packing not in _PACKED:
+        raise httpx.DecodingError(f"compressed as {packing[:40]!r}")
+    body = bytearray()
+    unpacker = zlib.decompressobj(zlib.MAX_WBITS | 32) if packing not in ("", "identity") else None   # gzip or zlib
+    async for chunk in resp.aiter_raw():
+        if unpacker is None:
+            body += chunk
+        else:
+            room = MAX_RESPONSE_BYTES - len(body)   # never 0 here, which would mean no limit
+            try:
+                body += unpacker.decompress(chunk, room)
+            except zlib.error as e:
+                if body or packing != "deflate":
+                    raise httpx.DecodingError(str(e)) from e
+                unpacker = zlib.decompressobj(-zlib.MAX_WBITS)   # "deflate" without its header, as some servers send it
+                try:
+                    body += unpacker.decompress(chunk, room)
+                except zlib.error as again:
+                    raise httpx.DecodingError(str(again)) from again
+        if len(body) >= MAX_RESPONSE_BYTES or (unpacker is not None and unpacker.eof):
+            break
+    return bytes(body[:MAX_RESPONSE_BYTES])
+
+
 async def _fetch_capped(url: str, file_cap: int | None = None) -> tuple[bytes, str] | None:
     """Walk redirects (SSRF-checked at every hop, and called at the address that was checked) and stream
     the final hop, stopping as soon as MAX_RESPONSE_BYTES is reached instead
@@ -234,8 +283,7 @@ async def _hop(current: str, addresses: list[str], file_cap: int | None = None) 
     shown = _for_log(current, file_cap)
     for n, ip in enumerate(addresses, start=1):
         target, headers, extensions = _pinned(current, ip)
-        if file_cap is not None:
-            headers["Accept-Encoding"] = "identity"
+        headers["Accept-Encoding"] = "gzip, deflate" if file_cap is None else "identity"
         try:
             async with client.stream(
                 "GET", target, headers=headers, extensions=extensions,
@@ -247,27 +295,25 @@ async def _hop(current: str, addresses: list[str], file_cap: int | None = None) 
                 if not resp.is_success:
                     logger.warning("Non-2xx for %s: %s", shown, resp.status_code)
                     return None
-                if file_cap is None and not _looks_like_text(resp.headers.get("content-type", "")):
+                if file_cap is None:
+                    if not _looks_like_text(resp.headers.get("content-type", "")):
+                        return None
+                    return await _page_body(resp), resp.encoding
+                # A picture gains nothing from compression, and `file_cap` counts what is sent.
+                if resp.headers.get("content-encoding", "identity").strip().lower() != "identity":
+                    logger.warning("Refused a compressed file from %s", shown)
                     return None
-                if file_cap is not None:
-                    # A picture gains nothing from compression, and `file_cap` counts what is sent.
-                    if resp.headers.get("content-encoding", "identity").strip().lower() != "identity":
-                        logger.warning("Refused a compressed file from %s", shown)
-                        return None
-                    length = resp.headers.get("content-length", "")
-                    if length.isdecimal() and int(length) > file_cap:
-                        logger.warning("Refused a file over %d bytes from %s", file_cap, shown)
-                        return None
+                length = resp.headers.get("content-length", "")
+                if length.isdecimal() and int(length) > file_cap:
+                    logger.warning("Refused a file over %d bytes from %s", file_cap, shown)
+                    return None
                 content = bytearray()
                 async for chunk in resp.aiter_bytes():
                     content.extend(chunk)
-                    if file_cap is not None:
-                        if len(content) > file_cap:   # refused, not cut: half a picture is a broken one
-                            logger.warning("Refused a file over %d bytes from %s", file_cap, shown)
-                            return None
-                    elif len(content) >= MAX_RESPONSE_BYTES:
-                        break
-                return bytes(content if file_cap is not None else content[:MAX_RESPONSE_BYTES]), resp.encoding
+                    if len(content) > file_cap:   # refused, not cut: half a picture is a broken one
+                        logger.warning("Refused a file over %d bytes from %s", file_cap, shown)
+                        return None
+                return bytes(content), resp.encoding
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             if n < len(addresses):
                 continue
@@ -311,7 +357,7 @@ async def fetch_page_text(url: str) -> str | None:
     if fetched is None:
         return None
     raw, encoding = fetched
-    html = raw.decode(encoding or "utf-8", errors="ignore")
+    html = _page_text(raw, encoding)
     import trafilatura
     # favor_recall keeps short pages from being dropped by trafilatura's
     # precision heuristic — we'd rather read a thin page than lose it.

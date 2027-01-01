@@ -1,10 +1,12 @@
 import asyncio
+import gzip
 import logging
 import os
 import socket
 import subprocess
 import sys
 import time
+import zlib
 from pathlib import Path
 
 import httpx
@@ -136,8 +138,17 @@ async def test_fetch_page_text_blocks_private_url_without_request():
 def _mock_transport_client(handler) -> httpx.AsyncClient:
     """An AsyncClient wired straight to a MockTransport handler, for tests that
     need to control the response body's timing/shape (endless/slow streams)
-    beyond what respx's canned responses can do."""
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    beyond what respx's canned responses can do. A body given as bytes arrives as one piece, still to be read, as
+    from a real site: httpx counts it as read already."""
+    async def streamed(request):
+        response = handler(request)
+        if asyncio.iscoroutine(response):
+            response = await response
+        if response.is_stream_consumed:
+            response = httpx.Response(response.status_code, headers=response.headers, stream=httpx.ByteStream(response.content))
+        return response
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(streamed))
 
 
 async def test_fetch_page_text_streams_and_stops_at_the_cap(monkeypatch, resolve_pub_test):
@@ -220,6 +231,121 @@ async def test_fetch_page_text_skips_non_text_content_type_without_reading_body(
         await client.aclose()
     assert text is None
     assert body_was_read is False
+
+
+PAGE = ("<html><body><article><h1>Findings</h1><p>The core measured value in this study is 42 caf\u00e9s across all "
+        "trials. The experiment was repeated ten times with consistent results.</p></article></body></html>")
+
+
+async def _fetched(monkeypatch, headers: dict, pieces) -> tuple[str | None, httpx.Request]:
+    """What a page sent as these raw pieces becomes, and the request that asked for it."""
+    seen = []
+
+    async def body():
+        for piece in pieces:
+            yield piece
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, headers={"content-type": "text/html; charset=utf-8", **headers}, content=body())
+
+    async with _mock_transport_client(handler) as client:
+        monkeypatch.setattr(ws, "_client", client)
+        return await ws.fetch_page_text("http://pub.test/page"), seen[0]
+
+
+def _raw_deflate(data: bytes) -> bytes:
+    packer = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    return packer.compress(data) + packer.flush()
+
+
+@pytest.mark.parametrize("packing,pack", [
+    ("gzip", gzip.compress), ("GZIP", gzip.compress), ("x-gzip", gzip.compress), ("deflate", zlib.compress),
+    ("deflate", _raw_deflate), ("identity", bytes), ("", bytes)])
+@pytest.mark.parametrize("size", [1, 7, 65536])
+async def test_an_ordinary_compressed_page_is_read(monkeypatch, resolve_pub_test, packing, pack, size):
+    packed = pack(PAGE.encode())
+    if pack is _raw_deflate and size == 1:
+        size = 2   # the first two bytes say that it has no header
+    text, request = await _fetched(monkeypatch, {"content-encoding": packing},
+                                   [packed[i:i + size] for i in range(0, len(packed), size)])
+    assert "42 caf\u00e9s" in text
+    assert request.headers["accept-encoding"] == "gzip, deflate"
+
+
+async def test_a_page_is_never_unpacked_past_the_cap(monkeypatch, resolve_pub_test):
+    """50 MB of nothing in 50 KB, in one piece."""
+    asked = []
+    real = zlib.decompressobj
+
+    class Counted:
+        def __init__(self, *args):
+            self.inner = real(*args)
+            self.eof = False
+
+        def decompress(self, data, limit=0):
+            out = self.inner.decompress(data, limit)
+            asked.append((limit, len(out)))
+            self.eof = self.inner.eof
+            return out
+
+    monkeypatch.setattr(ws.zlib, "decompressobj", Counted)
+    monkeypatch.setattr(ws, "MAX_RESPONSE_BYTES", 20_000)
+    packed = gzip.compress(PAGE.encode() + b" " * 50_000_000)
+    assert len(packed) < 60_000
+    text, _ = await _fetched(monkeypatch, {"content-encoding": "gzip"}, [packed])
+    assert "42 caf\u00e9s" in text
+    assert asked == [(20_000, 20_000)]
+
+
+@pytest.mark.parametrize("packing", ["gzip, gzip", "gzip,deflate", "gzip, identity, gzip", "br", "zstd"])
+async def test_a_page_compressed_twice_or_in_an_unknown_way_is_refused_unread(monkeypatch, resolve_pub_test, packing):
+    read = []
+
+    def pieces():
+        read.append(1)
+        yield gzip.compress(gzip.compress(PAGE.encode()))
+
+    text, _ = await _fetched(monkeypatch, {"content-encoding": packing}, pieces())
+    assert text is None and read == []
+
+
+async def test_a_page_with_broken_compression_is_refused(monkeypatch, resolve_pub_test):
+    for packing in ("gzip", "deflate"):
+        assert (await _fetched(monkeypatch, {"content-encoding": packing}, [b"\xff\xffnot compressed"]))[0] is None
+
+
+async def test_what_follows_the_compressed_page_is_not_collected(monkeypatch, resolve_pub_test):
+    sent = []
+
+    def pieces():
+        yield gzip.compress(PAGE.encode())
+        for _ in range(1000):
+            sent.append(1)
+            yield b"x" * 1000
+
+    text, _ = await _fetched(monkeypatch, {"content-encoding": "gzip"}, pieces())
+    assert "42 caf\u00e9s" in text and len(sent) <= 1
+
+
+@pytest.mark.parametrize("named,python", [
+    ("utf-8", "utf-8"), ("UTF8", "utf-8"), ("iso-8859-1", "latin-1"), ("windows-1252", "cp1252"), ("latin1", "latin-1"),
+    ("us-ascii", "ascii"), ("utf-16", "utf-16"), ("shift_jis", "shift_jis"), ("euc-jp", "euc_jp"), ("gbk", "gbk"),
+    ("gb2312", "gb2312"), ("gb18030", "gb18030"), ("big5", "big5"), ("euc-kr", "euc_kr"), ("koi8-r", "koi8_r"),
+    ("iso-2022-jp", "iso2022_jp"), ("macintosh", "mac_roman"), ("tis-620", "tis_620")])
+def test_a_page_is_read_in_the_encoding_it_names(named, python):
+    words = {"shift_jis": "\u65e5\u672c", "euc_jp": "\u65e5\u672c", "iso2022_jp": "\u65e5\u672c", "gbk": "\u4e2d\u6587",
+             "gb2312": "\u4e2d\u6587", "gb18030": "\u4e2d\u6587", "big5": "\u4e2d\u6587", "euc_kr": "\ud55c\uad6d",
+             "koi8_r": "\u041c\u0438\u0440", "tis_620": "\u0e44\u0e17\u0e22",
+             "ascii": "plain"}.get(python, "caf\u00e9")
+    assert ws._page_text(words.encode(python), named) == words
+
+
+@pytest.mark.parametrize("named", ["punycode", "idna", "unicode_escape", "raw_unicode_escape", "utf-7", "hex", "zlib", "rot13",
+                                   "undefined", "no-such", "", None, "utf-8\x00"])
+def test_an_encoding_no_page_uses_is_read_as_utf_8(named):
+    """Python has decoders for more than web pages use."""
+    assert ws._page_text("caf\u00e9 \\x41".encode(), named) == "caf\u00e9 \\x41"
 
 
 async def test_fetch_page_text_still_extracts_normal_html_via_mock_transport(monkeypatch, resolve_pub_test):

@@ -1209,7 +1209,7 @@ stream.
 | `WEB_SEARCH_MAX_CONCURRENCY` | `4` fetches | Pages fetched at once when the assistant reads results, 1-32. |
 | `WEB_SEARCH_FETCH_TIMEOUT_S` | `8` seconds | Per request: the SearXNG query and each redirect hop of a page fetch, 1-120. |
 | `WEB_SEARCH_FETCH_TOTAL_S` | `15` seconds | Whole deadline for one page, redirects and body included, 1-300. |
-| `WEB_SEARCH_MAX_RESPONSE_BYTES` | `2000000` bytes | Largest page body read, 10000-50000000. |
+| `WEB_SEARCH_MAX_RESPONSE_BYTES` | `2000000` bytes | Largest page body read, counted after unpacking, 10000-50000000. |
 | `WEB_SEARCH_SUMMARY_MODEL`, `WEB_SEARCH_SUMMARY_TIMEOUT_S` | none | Old names, kept as fallbacks for `READER_MODEL` and `READER_TIMEOUT_S`. With `READER_TIMEOUT_S` and `WEB_SEARCH_SUMMARY_TIMEOUT_S` both unset, the reader uses 60 seconds. |
 
 ### How web search asks

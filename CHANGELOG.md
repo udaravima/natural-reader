@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `WEB_SEARCH_MAX_RESPONSE_BYTES` counts a web page after unpacking. A page compressed more than once, or in another way than gzip or deflate, is not read, and a page's text encoding must be one that web pages use.
+
 ## [2.33.0] — 2027-01-01
 
 [Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.33.0.md)
