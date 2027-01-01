@@ -147,15 +147,20 @@ def one_sender_at_a_time(media) -> bool:
     return True
 
 
-async def a_verified_call(svc, line, caller) -> Keyer:
+async def a_verified_call(pool, svc, line, caller) -> Keyer:
     """A call on `line` that keys in as `caller`, asks the question once let in, hears the answer and hangs up."""
     media = Keyer(line.id, [(caller.phone_id, caller.pin)])
     running = asyncio.create_task(svc.handle(media))
     await until(lambda: VERIFIED in media.heard())
     media.speak(START, END)                      # after the keys: the question must still be heard (R46)
-    # The fake voice sends a 200 ms sentence in 20 ms frames. Hanging up
-    # after its first frame can cancel the turn before the reply is saved.
+    # The fake voice sends a 200 ms sentence in 20 ms frames. A caller who hangs up before the reply is saved cuts it,
+    # and on a busy machine that can be after they have heard all of it.
     await until(lambda: any(v >= 100 and media.frames_of(v) >= 10 for v in media.heard()))
+
+    async def saved():
+        [call] = await calls_of(pool, line.id)
+        return (await messages_of(pool, call["session_id"]))[-1][2] == "complete"
+    await until(saved)
     media.caller_hangs_up()
     await asyncio.wait_for(running, 5)
     return media
@@ -239,13 +244,13 @@ async def test_personal_welcome_after_verification(pool, real_call, line, member
         return await real_call.voice(text, voice)
 
     monkeypatch.setattr(service.voice, "render", render)
-    media = await a_verified_call(service.PhoneService(CFG), line, member)
+    media = await a_verified_call(pool, service.PhoneService(CFG), line, member)
     assert played(media)[:4] == [GREETED, ASK_ID, ASK_PIN, VERIFIED]
     assert spoken[:2] == [intro, "Hello, Ana! How can I help?"]
 
 
 async def test_a_verified_call_is_the_callers_chat(pool, real_call, line, member):
-    media = await a_verified_call(service.PhoneService(CFG), line, member)
+    media = await a_verified_call(pool, service.PhoneService(CFG), line, member)
     await no_audio_after_the_hang_up(media)
     heard = played(media)
     assert heard[:4] == [GREETED, ASK_ID, ASK_PIN, VERIFIED] and heard[4] >= 100      # then the answer
@@ -282,7 +287,7 @@ async def test_a_verified_call_logs_its_step_timings_without_the_pin_or_the_call
     caplog.set_level(logging.INFO)
     await switch(True)
     try:
-        await a_verified_call(service.PhoneService(CFG), line, member)
+        await a_verified_call(pool, service.PhoneService(CFG), line, member)
     finally:
         await switch(None)
     [call] = await calls_of(pool, line.id)
@@ -322,7 +327,7 @@ async def test_a_verified_call_reads_the_prompt_ahead(pool, real_call, line, mem
         read_at.append(loop.time())
         return await real_read(*args)
     real_call.router.read_prompt = noted
-    media = await a_verified_call(service.PhoneService(CFG), line, member)
+    media = await a_verified_call(pool, service.PhoneService(CFG), line, member)
     first_verified = media.sent_at[next(i for i, f in enumerate(media.frames)
                                         if np.frombuffer(f, dtype="<i2")[0] == VERIFIED)]
     assert len(read_at) == 1 and read_at[0] < first_verified          # before the keypad phase ended
@@ -339,7 +344,7 @@ async def test_a_verified_line_ignores_the_lines_budget(pool, real_call):
         await inference_budget.record_usage(conn, line.service_user_id, 6, 4, model=line.model_id, kind="chat",
                                             estimated=False)
         member = await seed_caller(conn, line.project_id)
-    await a_verified_call(service.PhoneService(CFG), line, member)
+    await a_verified_call(pool, service.PhoneService(CFG), line, member)
     [call] = await calls_of(pool, line.id)
     assert (call["end_reason"], call["caller_user_id"], call["turns"]) == ("caller", member.user_id, 1)
     async with pool.connection() as conn:
@@ -736,7 +741,7 @@ async def test_a_web_turn_during_the_call_is_sorry_not_a_crash(pool, real_call, 
 async def test_deleting_the_line_keeps_the_callers_chat(pool, real_call, line, member):
     # Spec 5.8: the call rows go with the line; the caller's chat stays, still a phone call, its title still naming
     # the line.
-    await a_verified_call(service.PhoneService(CFG), line, member)
+    await a_verified_call(pool, service.PhoneService(CFG), line, member)
     [call] = await calls_of(pool, line.id)
     async with pool.connection() as conn:
         cur = await conn.execute("SELECT created_by::text FROM phone_lines WHERE id = %s", (line.id,))

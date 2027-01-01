@@ -59,9 +59,12 @@ def test_plain_takes_linear_time(text):
     """plain() runs on the event loop every live call shares, and Asterisk drops a call after 2 s with no audio, so
     one long degenerate reply must not stall it (R15.5). Quadratic rules took 1 to 17 s on all but the dotted chain
     (figures in .superpowers/sdd/2026-11-20-phone-lines-phase1/task-16-report.md)."""
-    started = time.perf_counter()
-    plain(text)
-    assert time.perf_counter() - started < 0.5
+    def seconds():
+        started = time.perf_counter()
+        plain(text)
+        return time.perf_counter() - started
+    # One slow run is a busy machine pausing the test; a slow rule is slow every time. So the fastest of three counts.
+    assert min(seconds() for _ in range(3)) < 0.5
 
 
 def test_end_step_speaks_words_before_a_tool():

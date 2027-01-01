@@ -130,7 +130,8 @@ async def until(check, timeout: float = 10.0) -> None:
 # --- the caller, and the fakes ---
 
 class FakeMedia:
-    """The PBX's end of one call. `say` is (seconds after the call's events start, Audio) pairs. The caller hangs up
+    """The PBX's end of one call. `say` is (when, Audio) pairs: seconds after the call's events start, or a check to
+    wait for. A caller who speaks during a reply cuts it, so one who shouldn't waits to hear it. The caller hangs up
     when the test says (`caller_hangs_up`); we hang up with `hang_up()`. Like the AudioSocket adapter, a send after
     the end raises ConnectionError, and hanging up twice is harmless. Any send tried once our hang-up has begun is
     counted in `after_hang_up`: on the wire it would follow the 0x00."""
@@ -152,7 +153,10 @@ class FakeMedia:
         loop = asyncio.get_running_loop()
         t0 = loop.time()
         for at, event in self.say:
-            await asyncio.sleep(max(0.0, t0 + at - loop.time()))
+            if callable(at):
+                await until(at)
+            else:
+                await asyncio.sleep(max(0.0, t0 + at - loop.time()))
             if self.gone.is_set():
                 break
             yield event
@@ -836,7 +840,13 @@ async def test_two_calls_transcribe_concurrently(pool, real_call, caplog):
     real_call.ears.seconds = 0.5
     line = await make_line(pool, max_calls=2)
     svc = service.PhoneService(CFG)
-    medias = [FakeMedia(line.id, say=[(0.3, START), (0.4, END)]) for _ in range(2)]
+    medias = [FakeMedia(line.id) for _ in range(2)]
+
+    def both_greeted():
+        now = asyncio.get_running_loop().time()
+        return all(m.first_sound_at is not None and now > m.first_sound_at + 0.3 for m in medias)
+    for media in medias:         # at a fixed time, a call that connected late on a slow machine missed the other
+        media.say = [(both_greeted, START), (0.0, END)]
     running = [asyncio.create_task(svc.handle(m)) for m in medias]
 
     async def both_answered():
@@ -965,7 +975,10 @@ async def test_after_small_talk_a_question_still_reaches_the_model_with_its_pass
     real_call.ears = SaysInTurn(["Good morning.", QUESTION])
     router = real_call.router = FakeRouter(steps=[reply("Good morning to you."), reply("We open at nine.")])
     line = await make_line_with_hours(pool)
-    media = FakeMedia(line.id, say=[(0.3, START), (0.4, END), (2.0, START), (2.1, END)])
+    media = FakeMedia(line.id)
+    # The question comes once the first answer (FakeVoice's first sentence, tone 101: 0.2 s, ten frames) has played.
+    # At a fixed time, a slow machine was still answering: the question cut that turn, and the replies ran out of step.
+    media.say = [(0.3, START), (0.4, END), (lambda: media.frames_of(101) >= 10, START), (0.0, END)]
     running = asyncio.create_task(service.PhoneService(CFG).handle(media))
 
     async def answered():
