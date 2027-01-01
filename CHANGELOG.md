@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.33.0] — 2027-01-01
+
+[Upgrade and rollback notes](docs/Release_notes/RELEASE_NOTES_v2.33.0.md)
+
 - SVG drawings show as pictures in chat replies, and in documents when they are in a code block marked `svg`, with **Show source** and **Open full size**. Before, they were code. Scripts, links and anything a drawing would load from elsewhere are taken out first. The assistant knows it may draw one when you ask for a drawing or an icon.
 - The chat follows the voice, in Talk and when a reply is read aloud: the line being said stays in view. Before, the page stood still or ran ahead to the end of the reply. Scroll away and it leaves you alone; **Back to the voice** or scrolling back takes you along again.
 - A diagram or drawing at the end of a new reply comes into view. It used to land partly below the screen.
